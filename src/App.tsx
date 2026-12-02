@@ -5,7 +5,7 @@ import {
   MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X, Square
 } from "lucide-react";
 
-import { HybridEngine } from "./ai/HybridEngine";
+import { createNexoraCore } from "./core/NexoraCore.ts";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
