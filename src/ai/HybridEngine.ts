@@ -6,7 +6,7 @@ import {
   type EngineMode,
   type GenerateOptions,
   type GenerateResult
-} from "./types";
+} from "./types.ts";
 
 export interface HybridEngineOptions {
   local?: AIEngine;

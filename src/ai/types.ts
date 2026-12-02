@@ -28,7 +28,7 @@ export interface GenerateResult {
 }
 
 export interface AIEngine {
-  readonly id: "local" | "cloud";
+  readonly id: "local" | "cloud" | string;
   isAvailable(): Promise<boolean>;
   generate(
     prompt: string,

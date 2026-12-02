@@ -1,6 +1,6 @@
-import { CloudEngine } from "./CloudEngine";
-import { LocalEngine } from "./LocalEngine";
-import type { AIEngine } from "./types";
+import { CloudEngine } from "./CloudEngine.ts";
+import { LocalEngine } from "./LocalEngine.ts";
+import type { AIEngine } from "./types.ts";
 
 /**
  * Registro de provedores de IA.
