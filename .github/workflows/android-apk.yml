@@ -1,3 +1,4 @@
+
 name: Build NEXORA AI APK
 
 on:
@@ -5,6 +6,7 @@ on:
   push:
     branches:
       - main
+      - teste-NEXORA-ia
     paths:
       - "src/**"
       - "native/**"
@@ -24,10 +26,11 @@ permissions:
 
 jobs:
   build:
+    name: Build Android APK
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout
+      - name: Checkout repository
         uses: actions/checkout@v4
 
       - name: Set up Node.js
@@ -37,38 +40,36 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      # Capacitor 6 + AGP 8.2.1 requerem JDK 17.
+      # Capacitor 6 e Android Gradle Plugin 8 precisam de JDK 17.
+      # Cache Gradle desativado porque o projeto Android é gerado depois.
       - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
-          cache: gradle
 
       - name: Install dependencies
-        # `npm ci` exige package-lock.json consistente; `npm install` é o fallback.
         run: npm ci || npm install
 
-      - name: Typecheck (app + Nexora Dev Intelligence)
+      - name: Typecheck
         run: npm run typecheck
 
-      - name: Unit tests
+      - name: Run tests
         run: npm test
 
-      - name: Build web app
+      - name: Build web application
         run: npm run build
 
       - name: Generate Android project
         run: npx cap add android
 
       - name: Prepare native integration
-        # Kotlin, plugin LocalAI, MainActivity, permissões e manifesto — verificado.
         run: node scripts/prepare-android.mjs android .
 
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Re-verify native integration after sync
+      - name: Verify native integration
         run: node scripts/prepare-android.mjs android .
 
       - name: Apply NEXORA app icon
@@ -81,14 +82,17 @@ jobs:
             echo "Custom icon archive not found. Using default icon."
           fi
 
-      - name: Show native integration
+      - name: Verify native files
         run: |
           echo "=== MAIN ACTIVITY ==="
           cat android/app/src/main/java/br/com/edrim2/nexoraai/MainActivity.java
-          echo "=== LOCAL AI PLUGIN (Kotlin) ==="
+
+          echo "=== LOCAL AI PLUGIN ==="
           cat android/app/src/main/kotlin/br/com/edrim2/nexoraai/LocalAIPlugin.kt
+
           echo "=== KOTLIN CONFIG ==="
           grep -n "kotlin" android/build.gradle android/app/build.gradle
+
           echo "=== MANIFEST ==="
           cat android/app/src/main/AndroidManifest.xml
 
@@ -98,17 +102,19 @@ jobs:
           chmod +x gradlew
           ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Verify APK exists
+      - name: Verify APK
         run: |
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
           if [ ! -f "$APK" ]; then
-            echo "APK não encontrado em $APK"
-            find android/app/build/outputs -maxdepth 4 -type f 2>/dev/null | head -20
+            echo "APK não encontrado: $APK"
+            find android/app/build/outputs -maxdepth 5 -type f 2>/dev/null || true
             exit 1
           fi
-          ls -l "$APK"
 
-      - name: Upload APK
+          ls -lh "$APK"
+
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-AI-APK
