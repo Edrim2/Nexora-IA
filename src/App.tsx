@@ -30,10 +30,7 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 
 const localEngine = new LocalEngine();
 
-const engine = new HybridEngine({
-  local: localEngine,
-  mode: "local"
-});
+const core = createNexoraCore();
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
