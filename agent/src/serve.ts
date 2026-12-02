@@ -20,11 +20,25 @@ const root = path.resolve(process.argv[2] ?? ".");
 const port = Number(process.argv[3] ?? 9932);
 const runner = new NodeCommandRunner(root);
 
+// CORS para a WebView Capacitor (origem https://localhost) e web local.
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization"
+};
+
 const server = http.createServer((req, res) => {
   const url = new URL(req.url ?? "/", `http://127.0.0.1:${port}`);
 
+  // preflight CORS não-bloqueante
+  if (req.method === "OPTIONS") {
+    res.writeHead(204, CORS);
+    res.end();
+    return;
+  }
+
   if (req.method === "GET" && url.pathname === "/health") {
-    res.writeHead(200, { "Content-Type": "application/json" });
+    res.writeHead(200, { "Content-Type": "application/json", ...CORS });
     res.end(JSON.stringify({ ok: true, name: "NEXORA DEV CORE", root, version: "0.1.0" }));
     return;
   }
@@ -40,7 +54,7 @@ const server = http.createServer((req, res) => {
           };
 
           if (typeof parsed.command !== "string" || parsed.command.trim() === "") {
-            res.writeHead(400, { "Content-Type": "application/json" });
+            res.writeHead(400, { "Content-Type": "application/json", ...CORS });
             res.end(JSON.stringify({ status: "not-authorized", reason: "command obrigatório" }));
             return;
           }
@@ -52,10 +66,10 @@ const server = http.createServer((req, res) => {
             env: sanitizeEnv(parsed.env)
           });
 
-          res.writeHead(200, { "Content-Type": "application/json" });
+          res.writeHead(200, { "Content-Type": "application/json", ...CORS });
           res.end(JSON.stringify(result));
         } catch (error) {
-          res.writeHead(400, { "Content-Type": "application/json" });
+          res.writeHead(400, { "Content-Type": "application/json", ...CORS });
           res.end(JSON.stringify({
             status: "not-authorized",
             reason: error instanceof Error ? error.message : "erro"
@@ -66,7 +80,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  res.writeHead(404, { "Content-Type": "application/json" });
+  res.writeHead(404, { "Content-Type": "application/json", ...CORS });
   res.end(JSON.stringify({ error: "not found" }));
 });
 

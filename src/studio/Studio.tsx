@@ -7,6 +7,7 @@ import {
 
 import { HybridEngine } from "../ai/HybridEngine.ts";
 import { useDialog } from "../app/dialogs.tsx";
+import { appFetch } from "../app/capacitorFetch.ts";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
 import {
@@ -121,7 +122,7 @@ export default function Studio() {
   );
 
   const commandRunner: CommandRunner = useMemo(() => {
-    if (bridgeUrl.trim()) return new LocalAgentBridgeRunner(bridgeUrl.trim());
+    if (bridgeUrl.trim()) return new LocalAgentBridgeRunner(bridgeUrl.trim(), undefined, appFetch);
     return new UnavailableCommandRunner(
       "Nenhum Nexora Dev Core local configurado. Testes não podem ser executados neste ambiente."
     );
