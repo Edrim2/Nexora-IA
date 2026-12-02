@@ -68,7 +68,7 @@ class LocalAIPlugin : Plugin() {
             var model: String? = null
 
             try {
-                val health = httpGet("$SERVER/health", 3000)
+                val health = httpGet("$SERVER/health", 10000)
                 available = health.code in 200..299
                 message = if (available) "Servidor local conectado." else "Servidor local indisponível."
             } catch (error: Exception) {
@@ -79,7 +79,7 @@ class LocalAIPlugin : Plugin() {
             if (available) {
                 // Só preenche `model` com um nome real vindo do servidor.
                 try {
-                    val models = JSONObject(httpGet("$SERVER/v1/models", 3000).body)
+                    val models = JSONObject(httpGet("$SERVER/v1/models", 10000).body)
                     val data = models.optJSONArray("data")
                     if (data != null && data.length() > 0) {
                         val id = data.optJSONObject(0)?.optString("id").orEmpty()
