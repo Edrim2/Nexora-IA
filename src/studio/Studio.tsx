@@ -64,6 +64,7 @@ export default function Studio() {
   const [bridgeUrl, setBridgeUrl] = useState(() => localStorage.getItem("nexora.devcore.url") ?? "");
   const [testSummary, setTestSummary] = useState<TestRunSummary | null>(null);
   const [testsBusy, setTestsBusy] = useState(false);
+  const [testsAuthorized, setTestsAuthorized] = useState(false);
 
   // ---- github
   const [ghToken, setGhToken] = useState("");
@@ -248,7 +249,7 @@ export default function Studio() {
       const analysisNow = await new RepoAnalyzer(workspace).analyze();
       const runner = new TestRunner(commandRunner);
       const plans = runner.planTests(analysisNow, workspace.root);
-      const summary = await runner.runAll(plans, { authorized: true });
+      const summary = await runner.runAll(plans, { authorized: testsAuthorized });
       setTestSummary(summary);
     } finally { setTestsBusy(false); }
   }
@@ -448,7 +449,9 @@ export default function Studio() {
 
       {tab === "tests" && (
         <div className="panel">
-          <div className="panel-head"><b>Painel de testes</b><button className="primary small" disabled={testsBusy || !project} onClick={runTests}>Executar autorizado</button></div>
+          <div className="panel-head"><b>Painel de testes</b><button className="primary small" disabled={testsBusy || !project || !testsAuthorized} onClick={runTests}>Executar autorizado</button></div>
+          <label className="check"><input type="checkbox" checked={testsAuthorized} onChange={e => setTestsAuthorized(e.target.checked)} />
+            Autorizo executar os comandos de teste detectados</label>
           <label className="field">Nexora Dev Core local (opcional, executor de comandos)
             <input value={bridgeUrl} placeholder="http://127.0.0.1:9932"
               onChange={e => { setBridgeUrl(e.target.value); localStorage.setItem("nexora.devcore.url", e.target.value); }} />
