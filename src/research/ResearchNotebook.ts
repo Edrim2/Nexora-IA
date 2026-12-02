@@ -148,13 +148,20 @@ export class ResearchNotebook {
   }
 }
 
-/** Tenta obter o conteúdo de uma URL. Falha honestamente (CORS/rede). */
-export async function fetchSourceText(url: string): Promise<{ ok: boolean; text: string; error?: string }> {
+/** Fetch injetável (appFetch no Android evita CORS via CapacitorHttp). */
+export type SourceFetcher = (url: string) => Promise<{ ok: boolean; status: number; text: string }>;
+
+const defaultFetcher: SourceFetcher = async (url) => {
+  const response = await fetch(url);
+  return { ok: response.ok, status: response.status, text: await response.text() };
+};
+
+/** Tenta obter o conteúdo de uma URL. Falha honestamente (CORS/rede/HTTP). */
+export async function fetchSourceText(url: string, fetcher: SourceFetcher = defaultFetcher): Promise<{ ok: boolean; text: string; error?: string }> {
   try {
-    const response = await fetch(url);
+    const response = await fetcher(url);
     if (!response.ok) return { ok: false, text: "", error: `HTTP ${response.status}` };
-    const raw = await response.text();
-    return { ok: true, text: stripHtml(raw).slice(0, 20000) };
+    return { ok: true, text: stripHtml(response.text).slice(0, 20000) };
   } catch (error) {
     return { ok: false, text: "", error: error instanceof Error ? error.message : "Falha de rede/CORS" };
   }
