@@ -4,6 +4,7 @@ import { BookOpen, Download, Link2, Plus, RefreshCw, Search, ShieldCheck, Trash2
 import { HybridEngine } from "../ai/HybridEngine.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
 import { useDialog } from "../app/dialogs.tsx";
+import { appFetch } from "../app/capacitorFetch.ts";
 import { NO_WEB_SEARCH_MESSAGE, NoSearchProvider, SearXngProvider, type SearchProvider, type SearchResult } from "./SearchProvider.ts";
 import { fetchSourceText, ResearchNotebook, type ResearchTopic, type SourceKind } from "./ResearchNotebook.ts";
 
@@ -56,7 +57,7 @@ export default function Research() {
     if (!topic) return;
     const url = await dialog.prompt("URL da fonte");
     if (!url) return;
-    const result = await fetchSourceText(url);
+    const result = await fetchSourceText(url, async (u) => { const r = await appFetch(u); return { ok: r.ok, status: r.status, text: r.text }; });
     if (result.ok) {
       notebook.addSource(topic.id, { kind: "url", title: url, url, excerpt: result.text.slice(0, 2000) });
       setFetchNote("Fonte adicionada com trecho obtido. Marque como verificada após conferir.");
