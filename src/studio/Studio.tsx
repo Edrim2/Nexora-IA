@@ -11,7 +11,7 @@ import { appFetch } from "../app/capacitorFetch.ts";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
 import {
-  DevBrain, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
+  DevBrain, FunctionCodeAssistant, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
   ProjectMemory, RepoAnalyzer, TestRunner, UnavailableCommandRunner, unifiedDiff,
   type CommandRunner, type DevReport, type FileChange, type GitHubRepository,
   type PreparedCommit, type RepoAnalysis, type TestRunSummary
@@ -213,9 +213,19 @@ export default function Studio() {
 
   // --------------------------------------------------------------- agente
 
-  function makeBrain(): DevBrain | null {
+  async function makeBrain(): Promise<DevBrain | null> {
     if (!workspace) return null;
-    const brain = new DevBrain(workspace, commandRunner, { memory });
+    // Liga o motor local (llama.cpp) como CodeAssistant para plano + correção validada.
+    // Sem motor local disponível, `assistant` fica undefined -> aiAssisted=false, determinístico.
+    const localReady = await chatEngine.getStatus().then(st => st.local).catch(() => false);
+    const assistant = localReady ? new FunctionCodeAssistant(async (promptText, systemPrompt) => {
+      const result = await chatEngine.generate(promptText, [
+        { role: "system", content: systemPrompt ?? "Retorne apenas o pedido. Não invente." }
+      ], undefined, { maxTokens: CHAT_DEFAULT_MAX_TOKENS });
+      return result.text;
+    }) : undefined;
+
+    const brain = new DevBrain(workspace, commandRunner, { memory, assistant });
     brain.control.onChange(setAgentState);
     return brain;
   }
@@ -224,7 +234,7 @@ export default function Studio() {
     if (!workspace || running) return;
     if (!goal.trim()) { dialog.alert("Descreva o objetivo do agente.", "warn"); return; }
 
-    const brain = makeBrain();
+    const brain = await makeBrain();
     if (!brain) return;
     brainRef.current = brain;
     setRunning(true);
