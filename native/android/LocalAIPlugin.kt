@@ -41,6 +41,9 @@ class LocalAIPlugin : Plugin() {
         private const val CONTRACT_VERSION = "1.0.0"
         private const val ENGINE = "llama.cpp"
 
+        private const val HEALTH_TIMEOUT_MS = 10000
+        private const val MODELS_TIMEOUT_MS = 10000
+
         private const val MAX_PROMPT_CHARS = 32000
         private const val MAX_MESSAGE_CHARS = 32000
         private const val MAX_HISTORY_ENTRIES = 100
@@ -63,32 +66,42 @@ class LocalAIPlugin : Plugin() {
     @PluginMethod
     fun getStatus(call: PluginCall) {
         executor.execute {
+            val startedAt = System.currentTimeMillis()
             var available = false
+            var stage = "/health"
             var message = "Servidor local indisponível."
             var model: String? = null
 
             try {
-                val health = httpGet("$SERVER/health", 10000)
+                val health = httpGet("$SERVER/health", HEALTH_TIMEOUT_MS)
+                val healthMs = System.currentTimeMillis() - startedAt
                 available = health.code in 200..299
-                message = if (available) "Servidor local conectado." else "Servidor local indisponível."
+                message = if (available) {
+                    "Servidor local conectado. /health respondeu HTTP ${health.code} em ${healthMs} ms."
+                } else {
+                    "/health respondeu HTTP ${health.code} em ${healthMs} ms."
+                }
             } catch (error: Exception) {
                 available = false
-                message = error.message ?: "Falha de conexão."
+                message = describeFailure(stage, error, System.currentTimeMillis() - startedAt)
             }
 
             if (available) {
-                // Só preenche `model` com um nome real vindo do servidor.
+                stage = "/v1/models"
                 try {
-                    val models = JSONObject(httpGet("$SERVER/v1/models", 10000).body)
+                    val models = JSONObject(httpGet("$SERVER/v1/models", MODELS_TIMEOUT_MS).body)
                     val data = models.optJSONArray("data")
                     if (data != null && data.length() > 0) {
                         val id = data.optJSONObject(0)?.optString("id").orEmpty()
                         if (id.isNotEmpty()) model = id
                     }
                 } catch (ignored: Exception) {
+                    // O nome do modelo é opcional: sem ele o servidor continua disponível.
                     model = null
                 }
             }
+
+            val elapsedMs = System.currentTimeMillis() - startedAt
 
             val result = JSObject()
             result.put("available", available)
@@ -97,6 +110,8 @@ class LocalAIPlugin : Plugin() {
             result.put("message", message)
             result.put("server", SERVER)
             result.put("contractVersion", CONTRACT_VERSION)
+            result.put("stage", stage)
+            result.put("elapsedMs", elapsedMs)
             call.resolve(result)
         }
     }
@@ -178,8 +193,7 @@ class LocalAIPlugin : Plugin() {
     // ------------------------------------------------------------------
 
     class ContractException(message: String) : Exception(message)
-
-    data class LocalAIRequest(
+        data class LocalAIRequest(
         val prompt: String,
         val messages: JSONArray,
         val maxTokens: Int,
@@ -334,6 +348,17 @@ class LocalAIPlugin : Plugin() {
             .put("promptTokens", promptTokens)
             .put("completionTokens", completionTokens)
             .put("totalTokens", totalTokens)
+    }
+
+    /**
+     * Descreve uma falha de conexão com a etapa, o tipo do erro,
+     * a mensagem original e o tempo gasto. Ex.:
+     * "etapa /health, SocketTimeoutException: connect timed out (10004 ms). Servidor esperado em ..."
+     */
+    private fun describeFailure(stage: String, error: Exception, elapsedMs: Long): String {
+        val kind = error.javaClass.simpleName
+        val detail = error.message ?: "sem detalhe"
+        return "etapa $stage, $kind: $detail (${elapsedMs} ms). Servidor esperado em $SERVER."
     }
 
     private data class HttpResult(val code: Int, val body: String)
