@@ -28,8 +28,10 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
 
+const localEngine = new LocalEngine();
+
 const engine = new HybridEngine({
-  local: new LocalEngine(),
+  local: localEngine,
   mode: "local"
 });
 
@@ -41,6 +43,9 @@ export default function App() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [localConfigured, setLocalConfigured] = useState(false);
+  const [localStatusMessage, setLocalStatusMessage] = useState(
+    "Verificando motor local..."
+  );
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -102,10 +107,18 @@ export default function App() {
 
     initializeRuntime();
 
-    engine.getStatus().then(status => {
-      if (active) setLocalConfigured(status.local);
-    }).catch(() => {
-      if (active) setLocalConfigured(false);
+    localEngine.getStatus().then(status => {
+      if (active) {
+        setLocalConfigured(status.available);
+        setLocalStatusMessage(status.message);
+      }
+    }).catch(error => {
+      if (active) {
+        setLocalConfigured(false);
+        setLocalStatusMessage(
+          error instanceof Error ? error.message : String(error)
+        );
+      }
     });
 
     return () => {
@@ -116,8 +129,12 @@ export default function App() {
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
-      endRef.current?.scrollIntoView({ behavior: loading ? "auto" : "smooth", block: "end" });
+      endRef.current?.scrollIntoView({
+        behavior: loading ? "auto" : "smooth",
+        block: "end"
+      });
     });
+
     return () => cancelAnimationFrame(frame);
   }, [messages, loading]);
 
@@ -130,8 +147,8 @@ export default function App() {
 
     if (!content || loading) return;
 
-    // Cancela qualquer geração anterior antes de iniciar outra.
     abortRef.current?.abort();
+
     const controller = new AbortController();
     abortRef.current = controller;
 
@@ -147,7 +164,12 @@ export default function App() {
     setLoading(true);
 
     try {
-      const result = await engine.generate(content, history, controller.signal, { maxTokens });
+      const result = await engine.generate(
+        content,
+        history,
+        controller.signal,
+        { maxTokens }
+      );
 
       if (controller.signal.aborted) return;
 
@@ -159,9 +181,13 @@ export default function App() {
         }
       ]);
     } catch (err) {
-      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
-        return; // cancelado pelo usuário: sem erro
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
       }
+
       const message = err instanceof Error
         ? err.message
         : "Não foi possível conectar ao motor local.";
@@ -244,7 +270,6 @@ export default function App() {
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-
               </button>
             );
           })}
@@ -263,6 +288,12 @@ export default function App() {
                   ? "Motor local conectado"
                   : "Aguardando NEXORA Core"}
               </small>
+
+              {!localConfigured && (
+                <small className="muted-note" role="status">
+                  {localStatusMessage}
+                </small>
+              )}
             </div>
 
             <i />
@@ -303,169 +334,218 @@ export default function App() {
         </header>
 
         {section === "studio" ? (
-          <section className="content studio-content"><ErrorBoundary label="Studio" resetKey={section}><Studio /></ErrorBoundary></section>
+          <section className="content studio-content">
+            <ErrorBoundary label="Studio" resetKey={section}>
+              <Studio />
+            </ErrorBoundary>
+          </section>
         ) : section === "research" ? (
-          <section className="content studio-content"><ErrorBoundary label="Pesquisa" resetKey={section}><Research /></ErrorBoundary></section>
+          <section className="content studio-content">
+            <ErrorBoundary label="Pesquisa" resetKey={section}>
+              <Research />
+            </ErrorBoundary>
+          </section>
         ) : section === "tools" ? (
-          <section className="content studio-content"><ErrorBoundary label="Ferramentas" resetKey={section}><Tools /></ErrorBoundary></section>
+          <section className="content studio-content">
+            <ErrorBoundary label="Ferramentas" resetKey={section}>
+              <Tools />
+            </ErrorBoundary>
+          </section>
         ) : (
-        <section className={`content ${
-          section === "chat" && messages.length > 0
-            ? "has-messages"
-            : ""
-        }`}>
-          {messages.length > 0 ? (
-            <div className="chat-thread">
-              <div className="chat-messages" aria-live="polite">
-                {messages.map((message, index) => (
-                  <div
-                    key={index}
-                    className={`message-row ${message.role}`}
-                  >
-                    <div className="message-avatar">
-                      {message.role === "assistant"
-                        ? <BrainCircuit size={17} />
-                        : <Bot size={17} />}
-                    </div>
-
-                    <div className="message-bubble">
-                      <div className="message-meta">
+          <section className={`content ${
+            section === "chat" && messages.length > 0
+              ? "has-messages"
+              : ""
+          }`}>
+            {messages.length > 0 ? (
+              <div className="chat-thread">
+                <div className="chat-messages" aria-live="polite">
+                  {messages.map((message, index) => (
+                    <div
+                      key={index}
+                      className={`message-row ${message.role}`}
+                    >
+                      <div className="message-avatar">
                         {message.role === "assistant"
-                          ? "NEXORA"
-                          : "VOCÊ"}
+                          ? <BrainCircuit size={17} />
+                          : <Bot size={17} />}
                       </div>
-                      <div className="message-text">
-                        {message.content}
-                      </div>
-                    </div>
-                  </div>
-                ))}
 
-                {loading && (
-                  <div className="message-row assistant">
-                    <div className="message-avatar">
-                      <BrainCircuit size={17} />
-                    </div>
+                      <div className="message-bubble">
+                        <div className="message-meta">
+                          {message.role === "assistant"
+                            ? "NEXORA"
+                            : "VOCÊ"}
+                        </div>
 
-                    <div className="message-bubble">
-                      <div className="message-meta">NEXORA</div>
-                      <div className="typing-indicator">
-                        <span />
-                        <span />
-                        <span />
+                        <div className="message-text">
+                          {message.content}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  ))}
 
-                <div ref={endRef} />
+                  {loading && (
+                    <div className="message-row assistant">
+                      <div className="message-avatar">
+                        <BrainCircuit size={17} />
+                      </div>
+
+                      <div className="message-bubble">
+                        <div className="message-meta">NEXORA</div>
+                        <div className="typing-indicator">
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={endRef} />
+                </div>
               </div>
-            </div>
-          ) : (
-            <div className="welcome">
-              <div className="eyebrow">
-                <Sparkles size={13} />
-                SEU ESPAÇO DE CRIAÇÃO
-              </div>
+            ) : (
+              <div className="welcome">
+                <div className="eyebrow">
+                  <Sparkles size={13} />
+                  SEU ESPAÇO DE CRIAÇÃO
+                </div>
 
-              <div className="hero-icon">
-                <BrainCircuit size={36} />
-              </div>
+                <div className="hero-icon">
+                  <BrainCircuit size={36} />
+                </div>
 
-              <h1>
-                O próximo passo
-                <br />
-                <span>começa com uma ideia.</span>
-              </h1>
+                <h1>
+                  O próximo passo
+                  <br />
+                  <span>começa com uma ideia.</span>
+                </h1>
 
-              <p>
-                A NEXORA está tomando forma. Um espaço para pensar,
-                investigar e transformar ideias em projetos.
-              </p>
+                <p>
+                  A NEXORA está tomando forma. Um espaço para pensar,
+                  investigar e transformar ideias em projetos.
+                </p>
 
-              <div className="cards">
-                <button onClick={() => setSection("studio")}>
-                  <Code2 />
-                  <b>Criar um projeto</b>
-                  <small>Transforme uma ideia em software</small>
-                </button>
-
-                <button onClick={() => setSection("research")}>
-                  <Search />
-                  <b>Investigar</b>
-                  <small>Organize perguntas e evidências</small>
-                </button>
-
-                <button onClick={() => setSection("tools")}>
-                  <BrainCircuit />
-                  <b>Explorar ferramentas</b>
-                  <small>Conheça os módulos da NEXORA</small>
-                </button>
-              </div>
-
-              {runtimeError && <span className="muted-note">Diagnóstico: {runtimeError}</span>}            </div>
-          )}
-
-          <div className="composer-area">
-            <div className="composer-label">
-              <span>ASSISTENTE</span>
-              <span className="offline">
-                <i />
-                {localConfigured
-                  ? "IA LOCAL CONECTADA"
-                  : "AGUARDANDO MOTOR LOCAL"}
-              </span>
-            </div>
-
-            <form className="composer" onSubmit={sendMessage}>
-              <textarea
-                value={prompt}
-                onChange={event => setPrompt(event.target.value)}
-                placeholder="Escreva sua ideia..."
-                rows={2}
-                disabled={loading}
-              />
-
-              <div className="composer-bottom">
-                <span className="speed-row">
-                  {loading
-                    ? "NEXORA está processando..."
-                    : "IA executada localmente neste dispositivo."}
-                  <label className="tokens" title="Menos tokens = resposta mais rápida">
-                    tokens
-                    <input type="number" min={1} max={4096} step={16} value={maxTokens}
-                      onChange={e => setMaxTokens(Math.max(1, Math.min(4096, Number(e.target.value) || CHAT_DEFAULT_MAX_TOKENS)))} />
-                  </label>
-                </span>
-
-                {loading ? (
-                  <button type="button" className="stop-button" onClick={stopGeneration} aria-label="Parar geração" title="Parar">
-                    <Square size={14} />
+                <div className="cards">
+                  <button onClick={() => setSection("studio")}>
+                    <Code2 />
+                    <b>Criar um projeto</b>
+                    <small>Transforme uma ideia em software</small>
                   </button>
-                ) : (
-                  <button
-                    type="submit"
-                    disabled={!prompt.trim()}
-                    aria-label="Enviar mensagem"
-                  >
-                    <ArrowUp size={19} />
-                  </button>
-                )}
-              </div>
-            </form>
 
-            {error && (
-              <div className="chat-error" role="alert">
-                <b>Não foi possível obter uma resposta.</b>
-                <span>{error}</span>
+                  <button onClick={() => setSection("research")}>
+                    <Search />
+                    <b>Investigar</b>
+                    <small>Organize perguntas e evidências</small>
+                  </button>
+
+                  <button onClick={() => setSection("tools")}>
+                    <BrainCircuit />
+                    <b>Explorar ferramentas</b>
+                    <small>Conheça os módulos da NEXORA</small>
+                  </button>
+                </div>
+
+                {runtimeError && (
+                  <span className="muted-note">
+                    Diagnóstico: {runtimeError}
+                  </span>
+                )}
               </div>
             )}
 
-            <p className="footnote">
-              NEXORA AI · Respostas reais, sem simulações.
-            </p>
-          </div>
-        </section>
+            <div className="composer-area">
+              <div className="composer-label">
+                <span>ASSISTENTE</span>
+                <span className="offline">
+                  <i />
+                  {localConfigured
+                    ? "IA LOCAL CONECTADA"
+                    : "AGUARDANDO MOTOR LOCAL"}
+                </span>
+              </div>
+
+              <form className="composer" onSubmit={sendMessage}>
+                <textarea
+                  value={prompt}
+                  onChange={event => setPrompt(event.target.value)}
+                  placeholder="Escreva sua ideia..."
+                  rows={2}
+                  disabled={loading}
+                />
+
+                <div className="composer-bottom">
+                  <span className="speed-row">
+                    {loading
+                      ? "NEXORA está processando..."
+                      : "IA executada localmente neste dispositivo."}
+
+                    <label
+                      className="tokens"
+                      title="Menos tokens = resposta mais rápida"
+                    >
+                      tokens
+                      <input
+                        type="number"
+                        min={1}
+                        max={4096}
+                        step={16}
+                        value={maxTokens}
+                        onChange={e => setMaxTokens(
+                          Math.max(
+                            1,
+                            Math.min(
+                              4096,
+                              Number(e.target.value) || CHAT_DEFAULT_MAX_TOKENS
+                            )
+                          )
+                        )}
+                      />
+                    </label>
+                  </span>
+
+                  {loading ? (
+                    <button
+                      type="button"
+                      className="stop-button"
+                      onClick={stopGeneration}
+                      aria-label="Parar geração"
+                      title="Parar"
+                    >
+                      <Square size={14} />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!prompt.trim()}
+                      aria-label="Enviar mensagem"
+                    >
+                      <ArrowUp size={19} />
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {!localConfigured && (
+                <div className="chat-error" role="status">
+                  <b>Diagnóstico do motor local</b>
+                  <span>{localStatusMessage}</span>
+                </div>
+              )}
+
+              {error && (
+                <div className="chat-error" role="alert">
+                  <b>Não foi possível obter uma resposta.</b>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <p className="footnote">
+                NEXORA AI · Respostas reais, sem simulações.
+              </p>
+            </div>
+          </section>
         )}
       </main>
     </div>
