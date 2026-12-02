@@ -4,6 +4,7 @@ import {
   type AIEngine,
   type ChatMessage,
   type EngineMode,
+  type GenerateOptions,
   type GenerateResult
 } from "./types";
 
@@ -44,7 +45,8 @@ export class HybridEngine {
   async generate(
     prompt: string,
     history: ChatMessage[] = [],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    extra: Partial<Omit<GenerateOptions, "history" | "signal">> = {}
   ): Promise<GenerateResult> {
     const cleanPrompt = prompt.trim();
 
@@ -57,23 +59,23 @@ export class HybridEngine {
     }
 
     if (this.mode === "local") {
-      return this.runEngine(this.local, "local", cleanPrompt, history, signal);
+      return this.runEngine(this.local, "local", cleanPrompt, history, signal, extra);
     }
 
     if (this.mode === "cloud") {
-      return this.runEngine(this.cloud, "cloud", cleanPrompt, history, signal);
+      return this.runEngine(this.cloud, "cloud", cleanPrompt, history, signal, extra);
     }
 
     if (this.local && await this.local.isAvailable()) {
       try {
-        return await this.local.generate(cleanPrompt, { history, signal });
+        return await this.local.generate(cleanPrompt, { history, signal, ...extra });
       } catch (error) {
         if (signal?.aborted) throw error;
         if (!this.cloud || !(await this.cloud.isAvailable())) throw error;
       }
     }
 
-    return this.runEngine(this.cloud, "cloud", cleanPrompt, history, signal);
+    return this.runEngine(this.cloud, "cloud", cleanPrompt, history, signal, extra);
   }
 
   private async runEngine(
@@ -81,12 +83,13 @@ export class HybridEngine {
     name: "local" | "cloud",
     prompt: string,
     history: ChatMessage[],
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    extra: Partial<Omit<GenerateOptions, "history" | "signal">> = {}
   ): Promise<GenerateResult> {
     if (!engine || !(await engine.isAvailable())) {
       throw new EngineUnavailableError(name);
     }
 
-    return engine.generate(prompt, { history, signal });
+    return engine.generate(prompt, { history, signal, ...extra });
   }
 }

@@ -7,6 +7,7 @@ import type { LocalAIStatus } from "../ai/localAiContract.ts";
 import { diffStat, unifiedDiff } from "../devintelligence/diff.ts";
 import { scanTextForSecrets } from "../devintelligence/secrets.ts";
 import { nexoraRuntime } from "../runtime/Runtime.ts";
+import { useDialog } from "../app/dialogs.tsx";
 import type { DeviceInfo, AppStorageInfo } from "../services/DeviceService.ts";
 import type { CompatibilityResult } from "../compatibility/CompatibilityTypes.ts";
 import { backupLocalStorage, clearLocalStorage, listLocalStorage, prettyJson, type StorageItem } from "./localTools.ts";
@@ -187,6 +188,7 @@ function SecretsTool() {
 // ---------------------------------------------------------- armazenamento
 
 function StorageTool() {
+  const dialog = useDialog();
   const [items, setItems] = useState<StorageItem[]>([]);
   const refresh = () => setItems(listLocalStorage());
   useEffect(refresh, []);
@@ -207,7 +209,7 @@ function StorageTool() {
         {items.length === 0 && <p className="muted small">Vazio.</p>}
       </div>
       <p className="muted small">Projetos, pesquisa e preferências ficam no dispositivo. Nenhum token GitHub é salvo aqui.</p>
-      <button className="danger small" onClick={() => { if (window.confirm("Apagar todos os dados locais?")) { clearLocalStorage(); refresh(); } }}>
+      <button className="danger small" onClick={async () => { if (await dialog.confirm("Apagar todos os dados locais?", { danger: true })) { clearLocalStorage(); refresh(); } }}>
         <Trash2 size={12} /> Limpar armazenamento local</button>
     </div>
   );

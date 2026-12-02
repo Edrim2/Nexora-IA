@@ -3,12 +3,14 @@ import { BookOpen, Download, Link2, Plus, RefreshCw, Search, ShieldCheck, Trash2
 
 import { HybridEngine } from "../ai/HybridEngine.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
+import { useDialog } from "../app/dialogs.tsx";
 import { NO_WEB_SEARCH_MESSAGE, NoSearchProvider, SearXngProvider, type SearchProvider, type SearchResult } from "./SearchProvider.ts";
 import { fetchSourceText, ResearchNotebook, type ResearchTopic, type SourceKind } from "./ResearchNotebook.ts";
 
 const notebook = new ResearchNotebook();
 
 export default function Research() {
+  const dialog = useDialog();
   const [topics, setTopics] = useState<ResearchTopic[]>([]);
   const [topicId, setTopicId] = useState<string | null>(null);
   const [query, setQuery] = useState("");
@@ -52,7 +54,7 @@ export default function Research() {
 
   async function fetchAndAdd() {
     if (!topic) return;
-    const url = window.prompt("URL da fonte");
+    const url = await dialog.prompt("URL da fonte");
     if (!url) return;
     const result = await fetchSourceText(url);
     if (result.ok) {
@@ -116,13 +118,13 @@ export default function Research() {
       <div className="studio-grid">
         <div className="panel">
           <div className="panel-head"><b>Tópicos</b>
-            <button className="small" onClick={() => { const title = window.prompt("Título do tópico"); if (title) { const t = notebook.create(title, query); refresh(); setTopicId(t.id); } }}><Plus size={13} /></button></div>
+            <button className="small" onClick={async () => { const title = await dialog.prompt("Título do tópico"); if (title) { const t = notebook.create(title, query); refresh(); setTopicId(t.id); } }}><Plus size={13} /></button></div>
           <div className="project-list">
             {topics.length === 0 && <p className="muted small">Nenhum tópico.</p>}
             {topics.map(t => (
               <div key={t.id} className="project-row">
                 <button className="project-name" onClick={() => setTopicId(t.id)}><b>{t.title}</b><small>{t.sources.length} fonte(s) · {t.findings.length} conclusão(ões)</small></button>
-                <button className="small" onClick={() => { if (window.confirm("Apagar tópico?")) { notebook.remove(t.id); refresh(); if (topicId === t.id) setTopicId(null); } }}><Trash2 size={12} /></button>
+                <button className="small" onClick={async () => { if (await dialog.confirm("Apagar tópico?", { danger: true })) { notebook.remove(t.id); refresh(); if (topicId === t.id) setTopicId(null); } }}><Trash2 size={12} /></button>
               </div>
             ))}
           </div>
@@ -132,7 +134,7 @@ export default function Research() {
           <div className="panel">
             <div className="panel-head"><b>{topic.title}</b>
               <div className="row">
-                <button className="small" onClick={() => { const name = window.prompt("Novo título", topic.title); if (name) { notebook.update(topic.id, { title: name }); refresh(); } }}>Renomear</button>
+                <button className="small" onClick={async () => { const name = await dialog.prompt("Novo título", topic.title); if (name) { notebook.update(topic.id, { title: name }); refresh(); } }}>Renomear</button>
                 <button className="small" onClick={fetchAndAdd}><Link2 size={12} /> Adicionar URL</button>
                 <button className="small" onClick={() => download(`${topic.title}.md`, notebook.exportMarkdown(topic))}><Download size={12} /> MD</button>
                 <button className="small" onClick={() => download(`${topic.title}.json`, notebook.exportJSON(topic))}><Download size={12} /> JSON</button>
@@ -158,17 +160,17 @@ export default function Research() {
             ))}
 
             <h4>Perguntas</h4>
-            <button className="small" onClick={() => { const q = window.prompt("Nova pergunta"); if (q) { notebook.addQuestion(topic.id, q); refresh(); } }}><Plus size={12} /> pergunta</button>
+            <button className="small" onClick={async () => { const q = await dialog.prompt("Nova pergunta"); if (q) { notebook.addQuestion(topic.id, q); refresh(); } }}><Plus size={12} /> pergunta</button>
             {topic.questions.map(q => (
               <div key={q.id} className="change-row">
                 <b>{q.text}</b> <small className="muted">({q.status})</small>
                 {q.answer && <p className="muted small">{q.answer}</p>}
-                <button className="small" onClick={() => { const a = window.prompt("Resposta", q.answer ?? ""); if (a !== null) { notebook.answerQuestion(topic.id, q.id, a, topic.sources.map(s => s.id)); refresh(); } }}>responder</button>
+                <button className="small" onClick={async () => { const a = await dialog.prompt("Resposta", q.answer ?? ""); if (a !== null) { notebook.answerQuestion(topic.id, q.id, a, topic.sources.map(s => s.id)); refresh(); } }}>responder</button>
               </div>
             ))}
 
             <h4>Conclusões</h4>
-            <button className="small" onClick={() => { const f = window.prompt("Conclusão"); if (f) { notebook.addFinding(topic.id, f, topic.sources.filter(s => s.verified).map(s => s.id), topic.sources.some(s => s.verified) ? "medium" : "unverified"); refresh(); } }}><Plus size={12} /> conclusão</button>
+            <button className="small" onClick={async () => { const f = await dialog.prompt("Conclusão"); if (f) { notebook.addFinding(topic.id, f, topic.sources.filter(s => s.verified).map(s => s.id), topic.sources.some(s => s.verified) ? "medium" : "unverified"); refresh(); } }}><Plus size={12} /> conclusão</button>
             {topic.findings.map(f => (
               <div key={f.id} className="change-row"><b>{f.text}</b><small className="muted"> · {f.confidence} · {f.sourceIds.length} fonte(s)</small></div>
             ))}

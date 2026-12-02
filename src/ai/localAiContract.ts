@@ -297,3 +297,24 @@ export function extractModel(response: unknown): string | null {
     ? response.model
     : null;
 }
+
+// ------------------------------------------------------------ velocidade
+
+/** Padrão de tokens para chat: menos tokens = resposta mais rápida. */
+export const CHAT_DEFAULT_MAX_TOKENS = 256;
+
+/** Recorta histórico para reduzir tempo de processamento do prompt. */
+export function trimHistory(
+  history: LocalAIMessage[],
+  maxEntries = 12,
+  maxCharsPerMessage = 4000
+): LocalAIMessage[] {
+  return history
+    .slice(-maxEntries)
+    .map(message => ({
+      role: message.role,
+      content: message.content.length > maxCharsPerMessage
+        ? message.content.slice(0, maxCharsPerMessage) + "…"
+        : message.content
+    }));
+}
