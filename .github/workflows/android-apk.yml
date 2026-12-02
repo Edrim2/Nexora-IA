@@ -1,4 +1,3 @@
-
 name: Build NEXORA AI APK
 
 on:
@@ -9,11 +8,15 @@ on:
     paths:
       - "src/**"
       - "native/**"
+      - "agent/**"
+      - "scripts/**"
       - "assets/**"
       - "nexora-android-icon.zip"
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.ts"
+      - "tsconfig.json"
+      - "vite.config.ts"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -31,15 +34,26 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Set up Java
+      # Capacitor 6 + AGP 8.2.1 requerem JDK 17.
+      - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Install dependencies
-        run: npm install
+        # `npm ci` exige package-lock.json consistente; `npm install` é o fallback.
+        run: npm ci || npm install
+
+      - name: Typecheck (app + Nexora Dev Intelligence)
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
 
       - name: Build web app
         run: npm run build
@@ -47,49 +61,15 @@ jobs:
       - name: Generate Android project
         run: npx cap add android
 
-      - name: Configure Kotlin
-        run: |
-          sed -i "/classpath 'com.android.tools.build:gradle:8.2.1'/a\\        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'" android/build.gradle
-
-          sed -i "/apply plugin: 'com.android.application'/a apply plugin: 'kotlin-android'" android/app/build.gradle
-
-      - name: Install NEXORA native files
-        run: |
-          JAVA_DIR="android/app/src/main/java/br/com/edrim2/nexoraai"
-          KOTLIN_DIR="android/app/src/main/kotlin/br/com/edrim2/nexoraai"
-
-          mkdir -p "$JAVA_DIR" "$KOTLIN_DIR"
-
-          cp native/android/MainActivity.java "$JAVA_DIR/"
-          cp native/android/LocalAIPlugin.kt "$KOTLIN_DIR/"
+      - name: Prepare native integration
+        # Kotlin, plugin LocalAI, MainActivity, permissões e manifesto — verificado.
+        run: node scripts/prepare-android.mjs android .
 
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Configure Android network access
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-
-          if "android.permission.INTERNET" not in s:
-              s = s.replace(
-                  "<application",
-                  '<uses-permission android:name="android.permission.INTERNET" />\n<application',
-                  1
-              )
-
-          if "android:usesCleartextTraffic" not in s:
-              s = s.replace(
-                  "<application",
-                  '<application android:usesCleartextTraffic="true"',
-                  1
-              )
-
-          p.write_text(s)
-          PY
+      - name: Re-verify native integration after sync
+        run: node scripts/prepare-android.mjs android .
 
       - name: Apply NEXORA app icon
         run: |
@@ -101,14 +81,14 @@ jobs:
             echo "Custom icon archive not found. Using default icon."
           fi
 
-      - name: Verify native integration
+      - name: Show native integration
         run: |
           echo "=== MAIN ACTIVITY ==="
           cat android/app/src/main/java/br/com/edrim2/nexoraai/MainActivity.java
-
-          echo "=== LOCAL AI PLUGIN ==="
+          echo "=== LOCAL AI PLUGIN (Kotlin) ==="
           cat android/app/src/main/kotlin/br/com/edrim2/nexoraai/LocalAIPlugin.kt
-
+          echo "=== KOTLIN CONFIG ==="
+          grep -n "kotlin" android/build.gradle android/app/build.gradle
           echo "=== MANIFEST ==="
           cat android/app/src/main/AndroidManifest.xml
 
@@ -116,7 +96,17 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleDebug
+
+      - name: Verify APK exists
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          if [ ! -f "$APK" ]; then
+            echo "APK não encontrado em $APK"
+            find android/app/build/outputs -maxdepth 4 -type f 2>/dev/null | head -20
+            exit 1
+          fi
+          ls -l "$APK"
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

@@ -9,6 +9,10 @@ import { HybridEngine } from "./ai/HybridEngine";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 
+import Studio from "./studio/Studio";
+import Research from "./research/Research";
+import Tools from "./tools/Tools";
+
 import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
@@ -160,11 +164,6 @@ export default function App() {
     setDrawer(false);
   }
 
-  function formatGB(value: number | null | undefined): string {
-    if (value === null || value === undefined) return "Não identificado";
-    return `${value.toFixed(2)} GB`;
-  }
-
   return (
     <div className="app">
       {drawer && (
@@ -218,7 +217,7 @@ export default function App() {
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-                {item.id !== "chat" && <small>EM BREVE</small>}
+
               </button>
             );
           })}
@@ -244,9 +243,8 @@ export default function App() {
 
           <button
             className="nav-item settings"
-            onClick={() => alert(
-              "As configurações do motor serão adicionadas na próxima etapa."
-            )}
+            onClick={() => setSection("tools")}
+            title="Ferramentas e diagnóstico"
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -277,12 +275,19 @@ export default function App() {
           </div>
         </header>
 
+        {section === "studio" ? (
+          <section className="content studio-content"><Studio /></section>
+        ) : section === "research" ? (
+          <section className="content studio-content"><Research /></section>
+        ) : section === "tools" ? (
+          <section className="content studio-content"><Tools /></section>
+        ) : (
         <section className={`content ${
           section === "chat" && messages.length > 0
             ? "has-messages"
             : ""
         }`}>
-          {section === "chat" && messages.length > 0 ? (
+          {messages.length > 0 ? (
             <div className="chat-thread">
               <div className="chat-messages" aria-live="polite">
                 {messages.map((message, index) => (
@@ -371,88 +376,7 @@ export default function App() {
                 </button>
               </div>
 
-              {section === "tools" ? (
-                <div className="module-note">
-                  <Cpu size={20} />
-                  <div>
-                    <b>NEXORA Core · Diagnóstico do dispositivo</b>
-
-                    <span>
-                      Runtime: {runtimeReady ? "Inicializado" : "Aguardando"}
-                    </span>
-
-                    {runtimeError && (
-                      <span>Erro: {runtimeError}</span>
-                    )}
-
-                    <span>
-                      Plataforma: {deviceInfo?.platform ?? "Não identificada"}
-                    </span>
-
-                    <span>
-                      Execução nativa: {deviceInfo
-                        ? deviceInfo.native ? "Sim" : "Não"
-                        : "Não identificada"}
-                    </span>
-
-                    <span>
-                      Núcleos lógicos: {deviceInfo?.logicalCores ?? "Não identificados"}
-                    </span>
-
-                    <span>
-                      RAM estimada: {formatGB(deviceInfo?.memoryEstimateGB)}
-                    </span>
-
-                    <span>
-                      Armazenamento da aplicação: {formatGB(appStorage?.usageGB)}
-                    </span>
-
-                    <span>
-                      Cota estimada da aplicação: {formatGB(appStorage?.quotaGB)}
-                    </span>
-
-                    <span>
-                      Conexão: {deviceInfo
-                        ? deviceInfo.online ? "Online" : "Offline"
-                        : "Não identificada"}
-                    </span>
-
-                    <span>
-                      Compatibilidade NCS: {
-                        compatibility?.level ?? "Não testada"
-                      }
-                    </span>
-
-                    {compatibility?.passed.map((item, index) => (
-                      <span key={`passed-${index}`}>✓ {item}</span>
-                    ))}
-
-                    {compatibility?.unknown.map((item, index) => (
-                      <span key={`unknown-${index}`}>? {item}</span>
-                    ))}
-
-                    {compatibility?.failed.map((item, index) => (
-                      <span key={`failed-${index}`}>✕ {item}</span>
-                    ))}
-
-                    <small>
-                      Diagnóstico inicial. Algumas informações podem não estar
-                      disponíveis no navegador ou Android WebView.
-                    </small>
-                  </div>
-                </div>
-              ) : section !== "chat" ? (
-                <div className="module-note">
-                  <Sparkles size={18} />
-                  <div>
-                    <b>{title} está no roteiro.</b>
-                    <span>
-                      Este módulo ainda não foi implementado.
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-            </div>
+              {runtimeError && <span className="muted-note">Diagnóstico: {runtimeError}</span>}            </div>
           )}
 
           <div className="composer-area">
@@ -504,6 +428,7 @@ export default function App() {
             </p>
           </div>
         </section>
+        )}
       </main>
     </div>
   );

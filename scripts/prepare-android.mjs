@@ -1,0 +1,141 @@
+#!/usr/bin/env node
+/**
+ * prepare-android.mjs
+ *
+ * Prepara o projeto Android gerado pelo Capacitor para o NEXORA AI.
+ * Substitui `sed` frágil por transformações verificáveis.
+ *
+ * Faz:
+ *  - Kotlin (kotlin-gradle-plugin) no classpath do projeto;
+ *  - `apply plugin: 'kotlin-android'` no app;
+ *  - cria src/main/kotlin/<package> e copia native/android/*.kt;
+ *  - copia native/android/MainActivity.java sobre o gerado (registra LocalAI);
+ *  - AndroidManifest: INTERNET + usesCleartextTraffic para 127.0.0.1 local;
+ *  - valida que nenhum placeholder ficou;
+ *  - NÃO adiciona permissões desnecessárias (câmera, localização, contatos...).
+ *
+ * Uso: node scripts/prepare-android.mjs [androidDir] [repoRoot]
+ */
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const repoRoot = path.resolve(process.argv[3] ?? path.resolve(path.dirname(fileURLToPath(import.meta.url)), ".."));
+const androidDir = path.resolve(process.argv[2] ?? path.join(repoRoot, "android"));
+
+const KOTLIN_PLUGIN_VERSION = "1.9.24";
+const APP_PACKAGE = "br.com.edrim2.nexoraai";
+
+function log(message) { process.stdout.write(`[prepare-android] ${message}\n`); }
+
+async function exists(p) { try { await fs.access(p); return true; } catch { return false; } }
+
+async function main() {
+  if (!(await exists(androidDir))) throw new Error(`Diretório Android não encontrado: ${androidDir}`);
+
+  const nativeDir = path.join(repoRoot, "native", "android");
+  if (!(await exists(nativeDir))) throw new Error(`native/android não encontrado: ${nativeDir}`);
+
+  // ---------------- project-level build.gradle
+  const projectGradle = path.join(androidDir, "build.gradle");
+  let project = await fs.readFile(projectGradle, "utf8");
+  if (!/org\.jetbrains\.kotlin:kotlin-gradle-plugin/.test(project)) {
+    const kotlinLine = `        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:${KOTLIN_PLUGIN_VERSION}'\n`;
+    if (/classpath 'com\.android\.tools\.build:gradle:[^']+'\n/.test(project)) {
+      project = project.replace(/(classpath 'com\.android\.tools\.build:gradle:[^']+'\n)/, `$1${kotlinLine}`);
+    } else {
+      project = project.replace(/(buildscript\s*\{[\s\S]*?dependencies\s*\{\n)/, `$1${kotlinLine}`);
+    }
+    await fs.writeFile(projectGradle, project, "utf8");
+    log("kotlin-gradle-plugin adicionado");
+  } else {
+    log("kotlin-gradle-plugin já presente");
+  }
+
+  // ---------------- app build.gradle
+  const appGradle = path.join(androidDir, "app", "build.gradle");
+  let app = await fs.readFile(appGradle, "utf8");
+  if (!/apply plugin:\s*['"]kotlin-android['"]/.test(app)) {
+    app = app.replace(
+      /(apply plugin:\s*['"]com\.android\.application['"]\s*\n)/,
+      `$1apply plugin: 'kotlin-android'\n`
+    );
+    await fs.writeFile(appGradle, app, "utf8");
+    log("kotlin-android aplicado");
+  } else {
+    log("kotlin-android já aplicado");
+  }
+
+  // ---------------- Kotlin sources
+  const javaDir = path.join(androidDir, "app", "src", "main", "java", ...APP_PACKAGE.split("."));
+  const kotlinDir = path.join(androidDir, "app", "src", "main", "kotlin", ...APP_PACKAGE.split("."));
+  await fs.mkdir(javaDir, { recursive: true });
+  await fs.mkdir(kotlinDir, { recursive: true });
+
+  const entries = await fs.readdir(nativeDir);
+  for (const entry of entries) {
+    const source = path.join(nativeDir, entry);
+    const stat = await fs.stat(source);
+    if (!stat.isFile()) continue;
+    if (entry.endsWith(".kt")) {
+      await fs.copyFile(source, path.join(kotlinDir, entry));
+      log(`Kotlin: ${entry}`);
+    } else if (entry.endsWith(".java")) {
+      await fs.copyFile(source, path.join(javaDir, entry));
+      log(`Java: ${entry}`);
+    }
+  }
+
+  // ---------------- AndroidManifest
+  const manifestPath = path.join(androidDir, "app", "src", "main", "AndroidManifest.xml");
+  let manifest = await fs.readFile(manifestPath, "utf8");
+
+  if (!manifest.includes("android.permission.INTERNET")) {
+    manifest = manifest.replace("<application", '<uses-permission android:name="android.permission.INTERNET" />\n\n    <application');
+  }
+
+  // llama.cpp roda em http://127.0.0.1 (cleartext local), nunca em rede externa.
+  if (!/android:usesCleartextTraffic=/.test(manifest)) {
+    manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"');
+  }
+
+  await fs.writeFile(manifestPath, manifest, "utf8");
+  log("AndroidManifest atualizado (INTERNET + cleartext local)");
+
+  // ---------------- sanity checks
+  const finalManifest = await fs.readFile(manifestPath, "utf8");
+  if (!finalManifest.includes("android.permission.INTERNET")) throw new Error("INTERNET não adicionada.");
+  if (!/android:usesCleartextTraffic="true"/.test(finalManifest)) throw new Error("usesCleartextTraffic não aplicada.");
+
+  const forbidden = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
+    "android.permission.READ_CONTACTS", "android.permission.RECORD_AUDIO", "android.permission.READ_SMS"];
+  for (const permission of forbidden) {
+    if (finalManifest.includes(permission)) throw new Error(`Permissão desnecessária presente: ${permission}`);
+  }
+
+  const mainActivity = await fs.readFile(path.join(javaDir, "MainActivity.java"), "utf8");
+  if (!mainActivity.includes("registerPlugin(LocalAIPlugin.class)")) {
+    throw new Error("MainActivity não registra LocalAIPlugin.");
+  }
+
+  const pluginKt = await fs.readFile(path.join(kotlinDir, "LocalAIPlugin.kt"), "utf8");
+  if (!pluginKt.includes('@CapacitorPlugin(name = "LocalAI")')) {
+    throw new Error("LocalAIPlugin.kt sem @CapacitorPlugin(name=\"LocalAI\").");
+  }
+  // contrato único
+  if (!/optString\("prompt"/.test(pluginKt) && !/getString\("prompt"/.test(pluginKt)) {
+    throw new Error("Plugin não lê `prompt`.");
+  }
+  if (/getString\("payload"|optString\("payload"|optJSONObject\("payload"/.test(pluginKt)) {
+    throw new Error("Plugin ainda lê `payload`.");
+  }
+
+  const finalProject = await fs.readFile(projectGradle, "utf8");
+  if (!/org\.jetbrains\.kotlin:kotlin-gradle-plugin/.test(finalProject)) throw new Error("kotlin-gradle-plugin ausente.");
+  const finalApp = await fs.readFile(appGradle, "utf8");
+  if (!/apply plugin:\s*['"]kotlin-android['"]/.test(finalApp)) throw new Error("kotlin-android ausente.");
+
+  log("OK — Kotlin, plugin registrado, permissões e contrato verificados.");
+}
+
+main().catch(error => { process.stderr.write(`[prepare-android] ERRO: ${error.message}\n`); process.exit(1); });

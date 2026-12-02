@@ -1,0 +1,478 @@
+import { redactSecrets } from "./secrets.ts";
+import { unifiedDiff } from "./diff.ts";
+import { normalizePath, assertWritablePath } from "./paths.ts";
+import {
+  AuthorizationRequiredError,
+  type GitHubRepository,
+  type PreparedCommit,
+  type PreparedCommitFile,
+  type WorkspaceFs
+} from "./types.ts";
+
+/**
+ * GitHubConnector: integração com GitHub.
+ *
+ * Segurança:
+ * - token fornecido pelo usuário, mantido apenas em memória;
+ * - nunca gravado em código, logs, memória de projeto ou repositório;
+ * - nunca incluído em mensagens de erro (`redactSecrets`);
+ * - `clearToken()`;
+ * - permissões mínimas (ver `MINIMUM_TOKEN_PERMISSIONS`);
+ * - **nada é enviado sem `authorized: true` explícito** em `push()`.
+ */
+
+export const GITHUB_API_BASE = "https://api.github.com";
+export const GITHUB_API_VERSION = "2022-11-28";
+
+export const MINIMUM_TOKEN_PERMISSIONS = {
+  readOnly: {
+    "Metadata": "read",
+    "Contents": "read"
+  },
+  push: {
+    "Metadata": "read",
+    "Contents": "read and write"
+  }
+} as const;
+
+export interface HttpResponse {
+  ok: boolean;
+  status: number;
+  text: string;
+  json(): Promise<unknown>;
+}
+
+/** Porta HTTP. No app usa `fetch`; em Android pode usar CapacitorHttp. */
+export interface HttpClient {
+  request(url: string, init: {
+    method: string;
+    headers: Record<string, string>;
+    body?: string;
+  }): Promise<HttpResponse>;
+}
+
+export class FetchHttpClient implements HttpClient {
+  async request(url: string, init: { method: string; headers: Record<string, string>; body?: string }): Promise<HttpResponse> {
+    const response = await fetch(url, { method: init.method, headers: init.headers, body: init.body });
+    const text = await response.text();
+    return {
+      ok: response.ok,
+      status: response.status,
+      text,
+      json: async () => { try { return JSON.parse(text); } catch { return null; } }
+    };
+  }
+}
+
+export class GitHubError extends Error {
+  readonly status?: number;
+  constructor(message: string, status?: number) {
+    super(redactSecrets(message));
+    this.name = "GitHubError";
+    this.status = status;
+  }
+}
+
+export interface GitHubConnectorConfig {
+  /** Chamado a cada requisição. Token nunca é armazenado pelo connector. */
+  tokenProvider: () => string | null;
+  http?: HttpClient;
+  apiBase?: string;
+}
+
+export class GitHubConnector {
+  private readonly http: HttpClient;
+  private readonly apiBase: string;
+  private tokenProvider: () => string | null;
+
+  constructor(config: GitHubConnectorConfig) {
+    this.tokenProvider = config.tokenProvider;
+    this.http = config.http ?? new FetchHttpClient();
+    this.apiBase = (config.apiBase ?? GITHUB_API_BASE).replace(/\/+$/, "");
+  }
+
+  /** Define/atualiza o token em memória. Nunca é persistido. */
+  setTokenProvider(provider: () => string | null): void { this.tokenProvider = provider; }
+
+  /** Remove o token da memória. */
+  clearToken(): void { this.tokenProvider = () => null; }
+
+  hasToken(): boolean {
+    const token = this.tokenProvider();
+    return typeof token === "string" && token.length > 0;
+  }
+
+  // ---------------------------------------------------------------- leitura
+
+  async listRepositories(options: { perPage?: number; maxPages?: number; includePrivate?: boolean } = {}): Promise<GitHubRepository[]> {
+    this.requireToken();
+    const perPage = Math.min(100, Math.max(1, options.perPage ?? 100));
+    const maxPages = options.maxPages ?? 5;
+    const repos: GitHubRepository[] = [];
+
+    for (let page = 1; page <= maxPages; page++) {
+      const data = await this.api<unknown[]>(
+        "GET",
+        `/user/repos?per_page=${perPage}&page=${page}&sort=updated&affiliation=owner,collaborator,organization_member`
+      );
+      if (!Array.isArray(data) || data.length === 0) break;
+
+      for (const raw of data) {
+        const repo = mapRepository(raw);
+        if (!repo) continue;
+        if (repo.private && options.includePrivate === false) continue;
+        repos.push(repo);
+      }
+
+      if (data.length < perPage) break;
+    }
+
+    return repos;
+  }
+
+  async getRepository(owner: string, repo: string): Promise<GitHubRepository> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const raw = await this.api<unknown>("GET", `/repos/${owner}/${repo}`);
+    const mapped = mapRepository(raw);
+    if (!mapped) throw new GitHubError("Resposta de repositório inválida.");
+    return mapped;
+  }
+
+  /** Estrutura de arquivos. `ref` = branch/sha. */
+  async listTree(owner: string, repo: string, ref?: string): Promise<Array<{ path: string; type: string; sha: string; size: number }>> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const branch = ref ?? (await this.getRepository(owner, repo)).defaultBranch;
+    const data = await this.api<{ tree?: Array<{ path: string; type: string; sha: string; size?: number }> }>(
+      "GET", `/repos/${owner}/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`
+    );
+    return (data.tree ?? []).map(item => ({
+      path: item.path, type: item.type, sha: item.sha, size: item.size ?? 0
+    }));
+  }
+
+  /** Análise de estrutura real do repositório remoto. */
+  async analyzeStructure(owner: string, repo: string, ref?: string): Promise<{
+    totalFiles: number; totalDirectories: number; topLevel: string[]; extensions: Record<string, number>;
+  }> {
+    const tree = await this.listTree(owner, repo, ref);
+    const files = tree.filter(item => item.type === "blob");
+    const dirs = new Set<string>();
+    const extensions: Record<string, number> = {};
+
+    for (const file of files) {
+      const parts = file.path.split("/");
+      for (let i = 1; i < parts.length; i++) dirs.add(parts.slice(0, i).join("/"));
+      const name = parts[parts.length - 1];
+      const dot = name.lastIndexOf(".");
+      const ext = dot > 0 ? name.slice(dot + 1).toLowerCase() : "(sem extensão)";
+      extensions[ext] = (extensions[ext] ?? 0) + 1;
+    }
+
+    const topLevel = [...new Set(tree.map(item => item.path.split("/")[0]))].sort();
+    return { totalFiles: files.length, totalDirectories: dirs.size, topLevel, extensions };
+  }
+
+  /** Leitura de arquivo. Decodifica base64 do GitHub. */
+  async readFile(owner: string, repo: string, path: string, ref?: string): Promise<string> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const clean = normalizePath(path);
+    const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
+    const data = await this.api<{ content?: string; encoding?: string; type?: string }>(
+      "GET", `/repos/${owner}/${repo}/contents/${clean.split("/").map(encodeURIComponent).join("/")}${query}`
+    );
+
+    if (data.type && data.type !== "file") throw new GitHubError(`Não é um arquivo: ${clean}`);
+    if (typeof data.content !== "string") throw new GitHubError(`Arquivo sem conteúdo: ${clean}`);
+
+    if (data.encoding === "base64") return decodeBase64(data.content.replace(/\s/g, ""));
+    return data.content;
+  }
+
+  /** Lê vários arquivos. Falhas individuais são reportadas, não silenciadas. */
+  async readFiles(owner: string, repo: string, paths: string[], ref?: string): Promise<Array<{ path: string; content: string | null; error?: string }>> {
+    const out: Array<{ path: string; content: string | null; error?: string }> = [];
+    for (const path of paths) {
+      try {
+        out.push({ path, content: await this.readFile(owner, repo, path, ref) });
+      } catch (error) {
+        out.push({ path, content: null, error: error instanceof Error ? redactSecrets(error.message) : "erro" });
+      }
+    }
+    return out;
+  }
+
+  async getBranchSha(owner: string, repo: string, branch: string): Promise<string> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const data = await this.api<{ object?: { sha?: string } }>(
+      "GET", `/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`
+    );
+    const sha = data.object?.sha;
+    if (!sha) throw new GitHubError(`Branch não encontrada: ${branch}`);
+    return sha;
+  }
+
+  // -------------------------------------------------------------- escrita
+
+  /** Cria branch. NÃO envia commits. */
+  async createBranch(owner: string, repo: string, baseBranch: string, newBranch: string): Promise<{ branch: string; sha: string }> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    if (!isValidBranchName(newBranch)) throw new GitHubError(`Nome de branch inválido: ${newBranch}`);
+
+    const sha = await this.getBranchSha(owner, repo, baseBranch);
+    await this.api("POST", `/repos/${owner}/${repo}/git/refs`, {
+      ref: `refs/heads/${newBranch}`, sha
+    });
+    return { branch: newBranch, sha };
+  }
+
+  /**
+   * Prepara um commit SEM enviar. Monta o payload real da Git Data API.
+   * `diff` mostra exatamente o que seria enviado.
+   */
+  async prepareCommit(options: {
+    owner: string;
+    repo: string;
+    branch: string;
+    message: string;
+    changes: Array<{ path: string; after: string | null; before?: string | null }>;
+    author?: { name: string; email: string };
+  }): Promise<PreparedCommit> {
+    this.requireToken();
+    assertRepoName(options.owner, options.repo);
+
+    if (typeof options.message !== "string" || options.message.trim().length === 0) {
+      throw new GitHubError("Mensagem de commit obrigatória.");
+    }
+    if (options.message.length > 4096) throw new GitHubError("Mensagem de commit muito longa.");
+    if (options.changes.length === 0) throw new GitHubError("Nenhuma alteração para commitar.");
+
+    const files: PreparedCommitFile[] = [];
+    const diffParts: string[] = [];
+
+    for (const change of options.changes) {
+      const path = normalizePath(change.path);
+      assertWritablePath(path);
+      if (containsForbidden(change.after ?? "")) {
+        throw new GitHubError(`Alteração em ${path} parece conter segredo. Commit recusado.`);
+      }
+
+      files.push({
+        path,
+        content: change.after === null ? null : change.after,
+        mode: "100644"
+      });
+
+      diffParts.push(unifiedDiff(change.before ?? "", change.after ?? "", {
+        fromFile: `a/${path}`,
+        toFile: change.after === null ? "/dev/null" : `b/${path}`
+      }).trimEnd());
+    }
+
+    const baseSha = await this.getBranchSha(options.owner, options.repo, options.branch);
+
+    return {
+      owner: options.owner,
+      repo: options.repo,
+      branch: options.branch,
+      baseSha,
+      message: options.message.trim(),
+      files,
+      diff: diffParts.filter(Boolean).join("\n"),
+      author: options.author,
+      requiresAuthorization: true,
+      createdAt: Date.now()
+    };
+  }
+
+  /** Visualização de alterações sem enviar. */
+  previewDiff(changes: Array<{ path: string; before: string | null; after: string | null }>): string {
+    return changes.map(change => unifiedDiff(change.before ?? "", change.after ?? "", {
+      fromFile: `a/${change.path}`,
+      toFile: change.after === null ? "/dev/null" : `b/${change.path}`
+    }).trimEnd()).filter(Boolean).join("\n");
+  }
+
+  /**
+   * ENVIO AUTORIZADO. Sem `authorized: true` explícito, recusa.
+   * Nenhuma chamada de rede é feita antes da verificação.
+   */
+  async push(prepared: PreparedCommit, options: { authorized: boolean }): Promise<{ sha: string; url: string | null }> {
+    if (!options.authorized) throw new AuthorizationRequiredError("enviar commits ao GitHub");
+    this.requireToken();
+    if (!prepared.requiresAuthorization) throw new AuthorizationRequiredError("enviar commits ao GitHub");
+    if (prepared.files.length === 0) throw new GitHubError("Commit sem alterações.");
+
+    const { owner, repo, branch, baseSha } = prepared;
+
+    // 1. blobs
+    const tree: Array<{ path: string; mode: string; type: string; sha?: string | null }> = [];
+    for (const file of prepared.files) {
+      if (file.content === null) {
+        tree.push({ path: file.path, mode: file.mode, type: "blob", sha: null });
+        continue;
+      }
+      const blob = await this.api<{ sha?: string }>("POST", `/repos/${owner}/${repo}/git/blobs`, {
+        content: file.content, encoding: "utf-8"
+      });
+      if (!blob.sha) throw new GitHubError(`Falha ao criar blob para ${file.path}.`);
+      tree.push({ path: file.path, mode: file.mode, type: "blob", sha: blob.sha });
+    }
+
+    // 2. tree
+    const treeResult = await this.api<{ sha?: string }>("POST", `/repos/${owner}/${repo}/git/trees`, {
+      base_tree: baseSha, tree
+    });
+    if (!treeResult.sha) throw new GitHubError("Falha ao criar árvore.");
+
+    // 3. commit
+    const commit = await this.api<{ sha?: string; html_url?: string }>("POST", `/repos/${owner}/${repo}/git/commits`, {
+      message: prepared.message,
+      tree: treeResult.sha,
+      parents: [baseSha],
+      ...(prepared.author ? { author: prepared.author } : {})
+    });
+    if (!commit.sha) throw new GitHubError("Falha ao criar commit.");
+
+    // 4. atualiza ref (fast-forward, sem force)
+    await this.api("PATCH", `/repos/${owner}/${repo}/git/refs/heads/${encodeURIComponent(branch)}`, {
+      sha: commit.sha, force: false
+    });
+
+    return { sha: commit.sha, url: commit.html_url ?? null };
+  }
+
+  // ------------------------------------------------------- workspace local
+
+  /** Importa um repositório remoto para um `WorkspaceFs`. */
+  async importInto(fs: WorkspaceFs, owner: string, repo: string, ref?: string, maxFiles = 300): Promise<{ imported: number; skipped: number }> {
+    const tree = await this.listTree(owner, repo, ref);
+    const files = tree.filter(item => item.type === "blob").slice(0, maxFiles);
+    let imported = 0;
+    let skipped = 0;
+
+    for (const file of files) {
+      try {
+        const content = await this.readFile(owner, repo, file.path, ref);
+        await fs.write(file.path, content);
+        imported++;
+      } catch {
+        skipped++;
+      }
+    }
+
+    return { imported, skipped };
+  }
+
+  // ------------------------------------------------------------------ API
+
+  private requireToken(): void {
+    if (!this.hasToken()) {
+      throw new GitHubError(
+        "Token GitHub ausente. Informe um token com permissões mínimas " +
+        `(${JSON.stringify(MINIMUM_TOKEN_PERMISSIONS.readOnly)} para leitura).`
+      );
+    }
+  }
+
+  private async api<T>(method: string, path: string, body?: unknown): Promise<T> {
+    const token = this.tokenProvider();
+    const headers: Record<string, string> = {
+      "Accept": "application/vnd.github+json",
+      "X-GitHub-Api-Version": GITHUB_API_VERSION,
+      "Content-Type": "application/json",
+      "User-Agent": "NEXORA-AI-DevIntelligence"
+    };
+    // Token nunca aparece em logs nem em mensagens de erro.
+    if (token) headers["Authorization"] = `Bearer ${token}`;
+
+    let response: HttpResponse;
+    try {
+      response = await this.http.request(`${this.apiBase}${path}`, {
+        method, headers, body: body === undefined ? undefined : JSON.stringify(body)
+      });
+    } catch (error) {
+      throw new GitHubError(redactSecrets(error instanceof Error ? error.message : "Falha de rede."));
+    }
+
+    if (!response.ok) {
+      const safe = redactSecrets(response.text).slice(0, 500);
+      throw new GitHubError(`GitHub respondeu HTTP ${response.status}. ${safe}`, response.status);
+    }
+
+    if (response.text === "") return undefined as T;
+    try {
+      return await response.json() as T;
+    } catch {
+      throw new GitHubError("Resposta do GitHub não é JSON válido.");
+    }
+  }
+}
+
+// ------------------------------------------------------------------ helpers
+
+function assertRepoName(owner: string, repo: string): void {
+  if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
+    throw new GitHubError(`owner/repo inválido: ${owner}/${repo}`);
+  }
+}
+
+export function isValidBranchName(name: string): boolean {
+  if (name.length === 0 || name.length > 255) return false;
+  if (name.startsWith("-") || name.endsWith(".lock") || name.endsWith("/")) return false;
+  if (name.includes("..") || name.includes("~") || name.includes("^") || name.includes(":")) return false;
+  if (name.includes("?") || name.includes("*") || name.includes("[") || name.includes("\\")) return false;
+  if (name.includes("@{") || name.includes(" ")) return false;
+  return true;
+}
+
+function containsForbidden(content: string): boolean {
+  return /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/.test(content);
+}
+
+function decodeBase64(input: string): string {
+  if (typeof atob === "function") {
+    const binary = atob(input);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    return new TextDecoder().decode(bytes);
+  }
+  // Node
+  const BufferCtor = (globalThis as { Buffer?: { from(s: string, e: string): { toString(e: string): string } } }).Buffer;
+  if (BufferCtor) return BufferCtor.from(input, "base64").toString("utf-8");
+  throw new GitHubError("Não foi possível decodificar base64.");
+}
+
+interface GitHubRepoRaw {
+  id?: number; name?: string; full_name?: string; private?: boolean;
+  default_branch?: string; description?: string | null; html_url?: string;
+  clone_url?: string; updated_at?: string;
+  owner?: { login?: string };
+  permissions?: { admin?: boolean; push?: boolean; pull?: boolean };
+}
+
+function mapRepository(raw: unknown): GitHubRepository | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as GitHubRepoRaw;
+  if (typeof r.name !== "string" || typeof r.full_name !== "string") return null;
+
+  return {
+    id: typeof r.id === "number" ? r.id : 0,
+    name: r.name,
+    fullName: r.full_name,
+    owner: r.owner?.login ?? r.full_name.split("/")[0] ?? "",
+    private: r.private === true,
+    defaultBranch: r.default_branch ?? "main",
+    description: r.description ?? null,
+    htmlUrl: r.html_url ?? "",
+    cloneUrl: r.clone_url ?? "",
+    updatedAt: r.updated_at ?? "",
+    permissions: r.permissions
+      ? { admin: r.permissions.admin === true, push: r.permissions.push === true, pull: r.permissions.pull === true }
+      : undefined
+  };
+}
