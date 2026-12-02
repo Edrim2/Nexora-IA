@@ -110,18 +110,29 @@ export class UnavailableCommandRunner implements CommandRunner {
 }
 
 /** Delega para um Nexora Dev Core local (HTTP) quando o usuário o configura. */
+export interface BridgeHttpResponse { ok: boolean; status: number; text: string; json(): Promise<unknown>; }
+export type BridgeFetch = (url: string, init?: { method?: string; headers?: Record<string, string>; body?: string }) => Promise<BridgeHttpResponse>;
+
+const defaultBridgeFetch: BridgeFetch = async (url, init) => {
+  const response = await fetch(url, init);
+  const text = await response.text();
+  return { ok: response.ok, status: response.status, text, json: async () => { try { return JSON.parse(text); } catch { return null; } } };
+};
+
 export class LocalAgentBridgeRunner implements CommandRunner {
   private readonly bridgeUrl: string;
   private readonly policy: TestPolicy;
+  private readonly httpFetch: BridgeFetch;
 
-  constructor(bridgeUrl: string, policy: TestPolicy = DEFAULT_TEST_POLICY) {
+  constructor(bridgeUrl: string, policy: TestPolicy = DEFAULT_TEST_POLICY, httpFetch: BridgeFetch = defaultBridgeFetch) {
     this.bridgeUrl = bridgeUrl;
     this.policy = policy;
+    this.httpFetch = httpFetch;
   }
 
   async available(): Promise<boolean> {
     try {
-      const response = await fetch(`${this.bridgeUrl.replace(/\/+$/, "")}/health`);
+      const response = await this.httpFetch(`${this.bridgeUrl.replace(/\/+$/, "")}/health`);
       return response.ok;
     } catch {
       return false;
@@ -143,7 +154,7 @@ export class LocalAgentBridgeRunner implements CommandRunner {
 
     const started = Date.now();
     try {
-      const response = await fetch(`${this.bridgeUrl.replace(/\/+$/, "")}/run`, {
+      const response = await this.httpFetch(`${this.bridgeUrl.replace(/\/+$/, "")}/run`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
