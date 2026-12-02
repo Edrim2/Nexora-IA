@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 
 import { createNexoraCore } from "./core/NexoraCore.ts";
+import { runChatTurn } from "./chat/chatService.ts";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
@@ -160,10 +161,10 @@ export default function App() {
     setLoading(true);
 
     try {
-      const result = await core.generate(
+      const result = await runChatTurn(
         content,
         { history, signal: controller.signal, maxTokens },
-        "local"
+        core
       );
 
       if (controller.signal.aborted) return;
