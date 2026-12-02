@@ -28,6 +28,7 @@ export type { SearchReplaceEdit, LineRangeEdit, CodeWriterOptions } from "./Code
 export { Debugger, debuggerEngine } from "./Debugger.ts";
 export { AutoFix } from "./AutoFix.ts";
 export type { CodeAssistant } from "./AutoFix.ts";
+export { FunctionCodeAssistant } from "./FunctionCodeAssistant.ts";
 export {
   TestRunner,
   UnavailableCommandRunner,
