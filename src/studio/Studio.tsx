@@ -154,10 +154,22 @@ export default function Studio() {
 
   async function saveFile() {
     if (!workspace || !selectedPath) return;
+    const before = await workspace.read(selectedPath).catch(() => null);
     await workspace.write(selectedPath, editorValue);
     setDirty(false);
     persistWorkspace();
     setTick(t => t + 1);
+
+    if (before !== editorValue) {
+      const path = selectedPath;
+      setChanges(prev => [{
+        id: `manual-${Date.now().toString(36)}`,
+        kind: before === null ? "create" : "update",
+        path, before, after: editorValue,
+        diff: unifiedDiff(before ?? "", editorValue, { fromFile: `a/${path}`, toFile: `b/${path}` }),
+        at: Date.now(), author: "user", message: "Edição manual no Studio"
+      }, ...prev]);
+    }
   }
 
   async function createFile() {
@@ -270,7 +282,8 @@ export default function Studio() {
       const analysisNow = await new RepoAnalyzer(workspace).analyze();
       void analysisNow;
       const local = workspace.toJSON();
-      // Compara com um snapshot vazio: tudo no workspace local será enviado.
+      // Envia todos os arquivos locais; nada é removido no remoto
+      // (`base_tree` preserva o que não for listado).
       const changes = Object.entries(local).map(([path, content]) => ({ path, after: content }));
       const commit = await connector.prepareCommit({
         owner: ghOwner, repo: ghRepo, branch: ghBranch,
@@ -554,6 +567,7 @@ export default function Studio() {
             <div className="commit-box">
               <h4>Commit preparado — nada enviado ainda</h4>
               <p><b>{prepared.message}</b> · {prepared.files.length} arquivo(s) · base {prepared.baseSha.slice(0, 7)} → {prepared.branch}</p>
+              <small className="muted">Todos os arquivos locais serão incluídos; <b>nada é removido</b> no remoto. Revise o diff antes de autorizar.</small>
               <label className="check"><input type="checkbox" checked={ghAuthorized} onChange={e => setGhAuthorized(e.target.checked)} />
                 Autorizo explicitamente enviar este commit para <code>{prepared.owner}/{prepared.repo}@{prepared.branch}</code></label>
               <button className="danger" disabled={!ghAuthorized || ghBusy} onClick={ghPush}>Enviar commit autorizado</button>
