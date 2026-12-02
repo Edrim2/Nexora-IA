@@ -301,7 +301,7 @@ export function extractModel(response: unknown): string | null {
 // ------------------------------------------------------------ velocidade
 
 /** Padrão de tokens para chat: menos tokens = resposta mais rápida. */
-export const CHAT_DEFAULT_MAX_TOKENS = 256;
+export const CHAT_DEFAULT_MAX_TOKENS = 512;
 
 /** Recorta histórico para reduzir tempo de processamento do prompt. */
 export function trimHistory(
@@ -318,3 +318,4 @@ export function trimHistory(
         : message.content
     }));
 }
+ 
