@@ -1,10 +1,14 @@
+// NEXORA AI — MainActivity
+// Registra o plugin nativo LocalAI antes de `super.onCreate`.
 package br.com.edrim2.nexoraai;
 
+import android.os.Bundle;
 import com.getcapacitor.BridgeActivity;
 
 public class MainActivity extends BridgeActivity {
+
     @Override
-    public void onCreate(android.os.Bundle savedInstanceState) {
+    public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LocalAIPlugin.class);
         super.onCreate(savedInstanceState);
     }

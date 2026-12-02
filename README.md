@@ -96,6 +96,7 @@ Compatibilidade| NEXORA Compatibility System
 - [x] Navegação entre áreas planejadas.
 - [x] Layout adaptável para celular.
 - [x] Workflow do GitHub Actions para APK de depuração.
+- [x] NEXORA DEV INTELLIGENCE (Studio real + GitHub Connector + agente local).
 - [ ] NEXORA Embedded Runtime.
 - [ ] Self-Hosted Core.
 - [ ] Banco de dados e memória local.
@@ -105,7 +106,7 @@ Compatibilidade| NEXORA Compatibility System
 - [ ] Suporte Desktop.
 - [ ] Compatibilidade Legacy.
 
-Importante: o motor de IA ainda não está conectado. O chat não simula respostas.
+Importante: o app não embute LLM nem modelo estatístico. Sem `llama.cpp` local em `127.0.0.1:9931`, o chat não gera resposta e não simula. Sem executor, testes não rodam.
 
 🛠️ Requisitos de desenvolvimento
 
@@ -162,3 +163,50 @@ O APK de depuração é destinado a testes. Para distribuição pública, será 
 ---
 
 NEXORA AI: sua inteligência, sua máquina, sua infraestrutura.
+
+---
+
+## 🤖 NEXORA DEV INTELLIGENCE
+
+Sistema de desenvolvimento autônomo assistido. Ver [`docs/dev-intelligence.md`](docs/dev-intelligence.md).
+
+### Módulos
+
+`DevBrain` · `RepoAnalyzer` · `CodeWriter` · `Debugger` · `AutoFix` · `TestRunner` · `GitHubConnector` · `ProjectMemory`
+
+Em `src/devintelligence/`. Studio usa os mesmos módulos. `nexora-agent` (`agent/`) roda o mesmo core em Node.
+
+### Regras
+
+- **Nada é enviado ao GitHub sem autorização explícita.**
+- **Nenhum comando é executado sem autorização** + allowlist.
+- **Nenhum token é gravado** em código, logs ou repositório; permissões mínimas.
+- **Execução gratuita e local**; nenhum provedor pago; `llama.cpp` em `127.0.0.1:9931`.
+- Sem motor local / sem executor, o app diz isso. **Nenhum resultado é simulado.**
+- O modelo estatístico experimental **não** é apresentado como LLM.
+
+### Studio (real)
+
+Gerenciador de projetos · Conexão GitHub · Explorador de arquivos · Chat de programação ·
+Histórico de alterações · Painel de testes · Relatórios de diagnóstico · Prévia de alterações (diff) ·
+Controle de execução do agente.
+
+### Pesquisa (real)
+
+Caderno persistente · perguntas · fontes (com verificação) · conclusões com nível de confiança ·
+busca web opcional via **SearXNG self-hosted** (gratuito) · export Markdown/JSON ·
+resumo por IA local que usa **apenas** fontes registradas. Sem provedor, não busca. Nada inventado.
+
+### Ferramentas (real)
+
+Diagnóstico de dispositivo · compatibilidade NCS · status do motor local ·
+diff viewer · JSON formatter/validator · scanner de segredos · armazenamento local + backup.
+
+### LocalAI
+
+Contrato único **v1.0.0**. Ver [`native/android/LocalAIContract.md`](native/android/LocalAIContract.md) e
+[`docs/local-ai-contract.md`](docs/local-ai-contract.md).
+
+### Android
+
+Ver [`docs/android-build.md`](docs/android-build.md). Workflow `.github/workflows/android-apk.yml`.
