@@ -190,7 +190,7 @@ export class LocalEngine implements AIEngine {
   ): Promise<GenerateResult> {
     if (signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
 
-    const result = await LocalAI.generate({
+    const nativePromise = LocalAI.generate({
       prompt: request.prompt,
       history: request.history,
       maxTokens: request.maxTokens,
@@ -199,6 +199,12 @@ export class LocalEngine implements AIEngine {
       requestId: request.requestId
     });
 
+    // Não bloqueia a UI: cancela a espera. A chamada nativa segue em background.
+    const result = signal
+      ? await Promise.race([nativePromise, abortRace(signal)])
+      : await nativePromise;
+
+    if (signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
     if (!result.text?.trim()) {
       throw new Error("O motor local não retornou uma resposta.");
     }
@@ -247,4 +253,12 @@ export class LocalEngine implements AIEngine {
       return null;
     }
   }
+}
+
+function abortRace(signal: AbortSignal): Promise<never> {
+  return new Promise((_resolve, reject) => {
+    if (signal.aborted) { reject(new DOMException("Operação cancelada.", "AbortError")); return; }
+    const onAbort = () => reject(new DOMException("Operação cancelada.", "AbortError"));
+    signal.addEventListener("abort", onAbort, { once: true });
+  });
 }

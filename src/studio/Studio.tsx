@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 
 import { HybridEngine } from "../ai/HybridEngine.ts";
+import { useDialog } from "../app/dialogs.tsx";
+import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
 import {
   DevBrain, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
@@ -93,6 +95,8 @@ export default function Studio() {
   const [chatMessages, setChatMessages] = useState<Array<{ role: "user" | "assistant"; content: string }>>([]);
   const [chatBusy, setChatBusy] = useState(false);
   const [chatError, setChatError] = useState("");
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const dialog = useDialog();
 
   const project = useMemo(() => projects.find(p => p.id === projectId) ?? null, [projects, projectId]);
 
@@ -175,19 +179,19 @@ export default function Studio() {
 
   async function createFile() {
     if (!workspace) return;
-    const name = window.prompt("Caminho do novo arquivo (ex.: src/novo.ts)");
+    const name = await dialog.prompt("Caminho do novo arquivo (ex.: src/novo.ts)");
     if (!name) return;
     try {
       await workspace.write(name, "");
       persistWorkspace();
       setTick(t => t + 1);
       setSelectedPath(name);
-    } catch (error) { alert(error instanceof Error ? error.message : "Falha ao criar arquivo."); }
+    } catch (error) { dialog.alert(error instanceof Error ? error.message : "Falha ao criar arquivo.", "error"); }
   }
 
   async function deleteFile(path: string) {
     if (!workspace) return;
-    if (!window.confirm(`Remover ${path}?`)) return;
+    if (!(await dialog.confirm(`Remover ${path}?`, { danger: true }))) return;
     await workspace.remove(path);
     persistWorkspace();
     if (selectedPath === path) setSelectedPath(null);
@@ -196,14 +200,14 @@ export default function Studio() {
 
   async function renameFile(path: string) {
     if (!workspace) return;
-    const to = window.prompt("Novo caminho", path);
+    const to = await dialog.prompt("Novo caminho", path);
     if (!to || to === path) return;
     try {
       await workspace.rename(path, to);
       persistWorkspace();
       if (selectedPath === path) setSelectedPath(to);
       setTick(t => t + 1);
-    } catch (error) { alert(error instanceof Error ? error.message : "Falha ao renomear."); }
+    } catch (error) { dialog.alert(error instanceof Error ? error.message : "Falha ao renomear.", "error"); }
   }
 
   // --------------------------------------------------------------- agente
@@ -217,7 +221,7 @@ export default function Studio() {
 
   async function runAgent() {
     if (!workspace || running) return;
-    if (!goal.trim()) { alert("Descreva o objetivo do agente."); return; }
+    if (!goal.trim()) { dialog.alert("Descreva o objetivo do agente.", "warn"); return; }
 
     const brain = makeBrain();
     if (!brain) return;
@@ -333,19 +337,29 @@ export default function Studio() {
   async function sendChat() {
     const text = chatInput.trim();
     if (!text || chatBusy) return;
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
+
     setChatBusy(true); setChatError("");
     setChatMessages(prev => [...prev, { role: "user", content: text }]);
     setChatInput("");
     try {
-      const context = workspace ? `\n\nArquivos do projeto:\n${workspace.paths().slice(0, 50).join("\n")}` : "";
+      // Contexto mínimo = mais rápido. Não despeja a árvore inteira.
+      const files = workspace ? workspace.paths().slice(0, 25).join("\n") : "";
+      const context = files ? `\n\nArquivos do projeto (parcial):\n${files}` : "";
       const result = await chatEngine.generate(text + context, [
         { role: "system", content: CODING_SYSTEM_PROMPT },
-        ...chatMessages.slice(-10).map(m => ({ role: m.role, content: m.content }))
-      ]);
+        ...trimHistory(chatMessages.slice(-8).map(m => ({ role: m.role, content: m.content })))
+      ], controller.signal, { maxTokens: CHAT_DEFAULT_MAX_TOKENS });
+      if (controller.signal.aborted) return;
       setChatMessages(prev => [...prev, { role: "assistant", content: result.text }]);
     } catch (error) {
+      if (controller.signal.aborted) return;
       setChatError(error instanceof Error ? error.message : "Motor local indisponível.");
-    } finally { setChatBusy(false); }
+    } finally {
+      if (chatAbortRef.current === controller) { chatAbortRef.current = null; setChatBusy(false); }
+    }
   }
 
   // ----------------------------------------------------------------- render
@@ -368,12 +382,12 @@ export default function Studio() {
       {tab === "projects" && (
         <ProjectsPanel
           projects={projects}
-          onCreate={() => { const name = window.prompt("Nome do projeto"); if (name) { const p = createProject(name); refreshProjects(); openProject(p.id); } }}
+          onCreate={async () => { const name = await dialog.prompt("Nome do projeto"); if (name) { const p = createProject(name); refreshProjects(); openProject(p.id); } }}
           onOpen={openProject}
-          onDelete={id => { if (window.confirm("Apagar projeto local?")) { deleteProject(id); refreshProjects(); if (projectId === id) { setProjectId(null); } } }}
+          onDelete={async id => { if (await dialog.confirm("Apagar projeto local?", { danger: true })) { deleteProject(id); refreshProjects(); if (projectId === id) { setProjectId(null); } } }}
           onDuplicate={id => { duplicateProject(id); refreshProjects(); }}
           onExport={id => { const p = getProject(id); if (p) downloadJson(`${p.name}.nexora.json`, exportProject(p)); }}
-          onImport={async file => { try { const p = importProject(await file.text()); refreshProjects(); openProject(p.id); } catch (e) { alert(e instanceof Error ? e.message : "Backup inválido."); } }}
+          onImport={async file => { try { const p = importProject(await file.text()); refreshProjects(); openProject(p.id); } catch (e) { dialog.alert(e instanceof Error ? e.message : "Backup inválido.", "error"); } }}
         />
       )}
 

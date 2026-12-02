@@ -2,16 +2,18 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
-  MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X
+  MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X, Square
 } from "lucide-react";
 
 import { HybridEngine } from "./ai/HybridEngine";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
+import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
 
 import Studio from "./studio/Studio";
 import Research from "./research/Research";
 import Tools from "./tools/Tools";
+import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 
 import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
@@ -48,6 +50,8 @@ export default function App() {
     useState<CompatibilityResult | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const [maxTokens, setMaxTokens] = useState<number>(CHAT_DEFAULT_MAX_TOKENS);
 
   const title =
     sections.find(item => item.id === section)?.label ?? "Conversar";
@@ -106,11 +110,15 @@ export default function App() {
 
     return () => {
       active = false;
+      abortRef.current?.abort();
     };
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const frame = requestAnimationFrame(() => {
+      endRef.current?.scrollIntoView({ behavior: loading ? "auto" : "smooth", block: "end" });
+    });
+    return () => cancelAnimationFrame(frame);
   }, [messages, loading]);
 
   async function sendMessage(
@@ -122,7 +130,12 @@ export default function App() {
 
     if (!content || loading) return;
 
-    const history = [...messages];
+    // Cancela qualquer geração anterior antes de iniciar outra.
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const history = trimHistory([...messages]);
 
     setMessages(previous => [
       ...previous,
@@ -134,7 +147,9 @@ export default function App() {
     setLoading(true);
 
     try {
-      const result = await engine.generate(content, history);
+      const result = await engine.generate(content, history, controller.signal, { maxTokens });
+
+      if (controller.signal.aborted) return;
 
       setMessages(previous => [
         ...previous,
@@ -144,14 +159,26 @@ export default function App() {
         }
       ]);
     } catch (err) {
+      if (controller.signal.aborted || (err instanceof DOMException && err.name === "AbortError")) {
+        return; // cancelado pelo usuário: sem erro
+      }
       const message = err instanceof Error
         ? err.message
         : "Não foi possível conectar ao motor local.";
 
       setError(message);
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
+  }
+
+  function stopGeneration() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
   }
 
   function newChat() {
@@ -276,11 +303,11 @@ export default function App() {
         </header>
 
         {section === "studio" ? (
-          <section className="content studio-content"><Studio /></section>
+          <section className="content studio-content"><ErrorBoundary label="Studio" resetKey={section}><Studio /></ErrorBoundary></section>
         ) : section === "research" ? (
-          <section className="content studio-content"><Research /></section>
+          <section className="content studio-content"><ErrorBoundary label="Pesquisa" resetKey={section}><Research /></ErrorBoundary></section>
         ) : section === "tools" ? (
-          <section className="content studio-content"><Tools /></section>
+          <section className="content studio-content"><ErrorBoundary label="Ferramentas" resetKey={section}><Tools /></ErrorBoundary></section>
         ) : (
         <section className={`content ${
           section === "chat" && messages.length > 0
@@ -400,19 +427,30 @@ export default function App() {
               />
 
               <div className="composer-bottom">
-                <span>
+                <span className="speed-row">
                   {loading
                     ? "NEXORA está processando..."
                     : "IA executada localmente neste dispositivo."}
+                  <label className="tokens" title="Menos tokens = resposta mais rápida">
+                    tokens
+                    <input type="number" min={1} max={4096} step={16} value={maxTokens}
+                      onChange={e => setMaxTokens(Math.max(1, Math.min(4096, Number(e.target.value) || CHAT_DEFAULT_MAX_TOKENS)))} />
+                  </label>
                 </span>
 
-                <button
-                  type="submit"
-                  disabled={!prompt.trim() || loading}
-                  aria-label="Enviar mensagem"
-                >
-                  <ArrowUp size={19} />
-                </button>
+                {loading ? (
+                  <button type="button" className="stop-button" onClick={stopGeneration} aria-label="Parar geração" title="Parar">
+                    <Square size={14} />
+                  </button>
+                ) : (
+                  <button
+                    type="submit"
+                    disabled={!prompt.trim()}
+                    aria-label="Enviar mensagem"
+                  >
+                    <ArrowUp size={19} />
+                  </button>
+                )}
               </div>
             </form>
 
