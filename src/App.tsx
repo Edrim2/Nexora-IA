@@ -6,6 +6,10 @@ import {
 
 import { createNexoraCore } from "./core/NexoraCore.ts";
 import { runChatTurn } from "./chat/chatService.ts";
+import {
+  type Conversation, type StoredMessage, deleteConversation, loadConversations,
+  newConversationId, saveConversations, titleFrom, upsertConversation
+} from "./chat/conversations.ts";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
@@ -36,7 +40,9 @@ export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<StoredMessage[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
+  const [currentId, setCurrentId] = useState<string>(() => newConversationId());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [localConfigured, setLocalConfigured] = useState(false);
@@ -125,6 +131,20 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (messages.length === 0) return;
+    setConversations(previous => {
+      const next = upsertConversation(previous, {
+        id: currentId,
+        title: titleFrom(messages),
+        updatedAt: Date.now(),
+        messages
+      });
+      saveConversations(next);
+      return next;
+    });
+  }, [messages, currentId]);
+
+  useEffect(() => {
     const frame = requestAnimationFrame(() => {
       endRef.current?.scrollIntoView({
         behavior: loading ? "auto" : "smooth",
@@ -173,7 +193,9 @@ export default function App() {
         ...previous,
         {
           role: "assistant",
-          content: result.text
+          content: result.text,
+          sources: result.sources,
+          failures: result.failures
         }
       ]);
     } catch (err) {
@@ -203,9 +225,35 @@ export default function App() {
     setLoading(false);
   }
 
+  function openConversation(conv: Conversation) {
+    if (loading) return;
+    setCurrentId(conv.id);
+    setMessages(conv.messages);
+    setPrompt("");
+    setError("");
+    setSection("chat");
+    setDrawer(false);
+  }
+
+  function removeConversation(id: string) {
+    if (loading) return;
+    setConversations(previous => {
+      const next = deleteConversation(previous, id);
+      saveConversations(next);
+      return next;
+    });
+    if (id === currentId) {
+      setCurrentId(newConversationId());
+      setMessages([]);
+      setPrompt("");
+      setError("");
+    }
+  }
+
   function newChat() {
     if (loading) return;
 
+    setCurrentId(newConversationId());
     setMessages([]);
     setPrompt("");
     setError("");
@@ -268,6 +316,47 @@ export default function App() {
               </button>
             );
           })}
+        </nav>
+
+        <div className="section-label">RECENTES</div>
+
+        <nav>
+          {conversations.length === 0 && (
+            <small className="muted-note">Nenhuma conversa salva ainda.</small>
+          )}
+
+          {conversations.slice(0, 12).map(conv => (
+            <div
+              key={conv.id}
+              className="nav-item"
+              style={{ display: "flex", alignItems: "center", gap: 6 }}
+            >
+              <button
+                onClick={() => openConversation(conv)}
+                style={{
+                  flex: 1,
+                  textAlign: "left",
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  font: "inherit",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap"
+                }}
+              >
+                {conv.title}
+              </button>
+              <button
+                aria-label="Apagar conversa"
+                title="Apagar"
+                onClick={() => removeConversation(conv.id)}
+                style={{ background: "none", border: "none", color: "inherit", padding: 2 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
         </nav>
 
         <div className="sidebar-bottom">
@@ -376,6 +465,18 @@ export default function App() {
                         <div className="message-text">
                           {message.content}
                         </div>
+
+                        {message.sources && message.sources.length > 0 && (
+                          <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
+                            Fonte: {message.sources.join(", ")}
+                          </small>
+                        )}
+
+                        {message.failures && message.failures.length > 0 && (
+                          <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
+                            Não consegui abrir: {message.failures.join("; ")}
+                          </small>
+                        )}
                       </div>
                     </div>
                   ))}
