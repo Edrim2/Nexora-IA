@@ -7,6 +7,7 @@ import type { ChatMessage } from "../ai/types.ts";
 import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
+import { stripMarkdown } from "./markdown.ts";
 
 export interface ChatTurnOptions {
   history: ChatMessage[];
@@ -18,7 +19,10 @@ export interface ChatTurnOptions {
 
 export interface ChatTurnResult {
   text: string;
+  /** Endereços lidos com sucesso e usados como fonte nesta resposta. */
   sources: string[];
+  /** Endereços que o app tentou abrir e não conseguiu, com o motivo. */
+  failures: string[];
   kind: "answer" | "memory-saved" | "memory-cleared";
 }
 
@@ -35,16 +39,16 @@ export async function runChatTurn(
   const command = parseMemoryCommand(message);
   if (command?.type === "remember") {
     saveFact(command.fact, options.store);
-    return { text: `Anotado. Vou lembrar disso: ${command.fact}`, sources: [], kind: "memory-saved" };
+    return { text: `Anotado. Vou lembrar disso: ${command.fact}`, sources: [], failures: [], kind: "memory-saved" };
   }
   if (command?.type === "forget") {
     clearFacts(options.store);
-    return { text: "Memória apagada.", sources: [], kind: "memory-cleared" };
+    return { text: "Memória apagada.", sources: [], failures: [], kind: "memory-cleared" };
   }
 
   const sources: string[] = [];
-  const pageBlocks: string[] = [];
   const failures: string[] = [];
+  const pageBlocks: string[] = [];
 
   for (const url of extractUrls(message)) {
     try {
@@ -52,7 +56,7 @@ export async function runChatTurn(
       sources.push(page.url);
       pageBlocks.push(`[${page.url}]\n${page.text}`);
     } catch (error) {
-      failures.push(`${url} (${error instanceof Error ? error.message : String(error)})`);
+      failures.push(`${url}: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 
@@ -61,13 +65,13 @@ export async function runChatTurn(
     prompt += `\n\nConteúdo das páginas consultadas (use somente isto como fonte):\n\n${pageBlocks.join("\n\n")}`;
   }
   if (failures.length > 0) {
-    prompt += `\n\nO app não conseguiu abrir: ${failures.join("; ")}. Informe isso ao usuário.`;
+    prompt += `\n\nO app NÃO conseguiu abrir estes endereços, então você não tem o conteúdo deles: ${failures.join("; ")}. Diga isso ao usuário e não descreva o conteúdo.`;
   }
 
   const result = await core.generate(
     prompt,
     {
-      history: options.history,
+      history: options.history.map(({ role, content }) => ({ role, content })),
       signal: options.signal,
       maxTokens: options.maxTokens,
       systemPrompt: buildSystemPrompt(loadFacts(options.store))
@@ -75,5 +79,5 @@ export async function runChatTurn(
     "local"
   );
 
-  return { text: result.text, sources, kind: "answer" };
+  return { text: stripMarkdown(result.text), sources, failures, kind: "answer" };
 }
