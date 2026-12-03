@@ -10,16 +10,25 @@ export type EngineMode = "auto" | "local" | "cloud";
 export interface GenerateOptions {
   history: ChatMessage[];
   signal?: AbortSignal;
+  /** LocalAI v1.0.0: 1..4096, padrão 512. */
+  maxTokens?: number;
+  /** LocalAI v1.0.0: 0..2, padrão 0.7. */
+  temperature?: number;
+  /** LocalAI v1.0.0: instrução de sistema adicional. */
+  systemPrompt?: string;
+  /** LocalAI v1.0.0: correlação, ecoada na resposta. */
+  requestId?: string;
 }
 
 export interface GenerateResult {
   text: string;
   provider: "local" | "cloud";
-  model?: string;
+  /** Nome real do modelo informado pelo servidor, ou `null`/ausente. Nunca inventado. */
+  model?: string | null;
 }
 
 export interface AIEngine {
-  readonly id: "local" | "cloud";
+  readonly id: "local" | "cloud" | string;
   isAvailable(): Promise<boolean>;
   generate(
     prompt: string,

@@ -3,17 +3,23 @@ name: Build NEXORA AI APK
 
 on:
   workflow_dispatch:
+
   push:
     branches:
       - main
+      - teste-NEXORA-ia
     paths:
       - "src/**"
       - "native/**"
+      - "agent/**"
+      - "scripts/**"
       - "assets/**"
       - "nexora-android-icon.zip"
       - "package.json"
       - "package-lock.json"
       - "capacitor.config.ts"
+      - "tsconfig.json"
+      - "vite.config.ts"
       - ".github/workflows/android-apk.yml"
 
 permissions:
@@ -21,104 +27,123 @@ permissions:
 
 jobs:
   build:
+    name: Build NEXORA AI Android APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
 
     steps:
-      - name: Checkout
+      # 1. Baixar o repositório
+      - name: Checkout repository
         uses: actions/checkout@v4
 
+      # 2. Configurar Node.js
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
 
-      - name: Set up Java
+      # 3. Configurar Java 17
+      # Cache Gradle desativado porque o Android será gerado depois.
+      - name: Set up Java 17
         uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
 
+      # 4. Instalar dependências
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm ci || npm install
 
-      - name: Build web app
+      # 5. Instalar executor de testes TypeScript
+      - name: Install TypeScript test runner
+        run: npm install --no-save --package-lock=false tsx
+
+      # 6. Verificar TypeScript
+      - name: Typecheck
+        run: npm run typecheck
+
+      # 7. Executar testes do aplicativo
+      - name: Run application tests
+        run: npx tsx --test tests/*.test.ts
+
+      # 8. Executar testes do agente
+      - name: Run agent tests
+        run: npx tsx --test agent/test/*.test.ts
+
+      # 9. Compilar aplicativo web
+      - name: Build web application
         run: npm run build
 
+      # 10. Criar projeto Android
       - name: Generate Android project
         run: npx cap add android
 
-      - name: Configure Kotlin
-        run: |
-          sed -i "/classpath 'com.android.tools.build:gradle:8.2.1'/a\\        classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'" android/build.gradle
+      # 11. Preparar integração nativa
+      - name: Prepare native integration
+        run: node scripts/prepare-android.mjs android .
 
-          sed -i "/apply plugin: 'com.android.application'/a apply plugin: 'kotlin-android'" android/app/build.gradle
-
-      - name: Install NEXORA native files
-        run: |
-          JAVA_DIR="android/app/src/main/java/br/com/edrim2/nexoraai"
-          KOTLIN_DIR="android/app/src/main/kotlin/br/com/edrim2/nexoraai"
-
-          mkdir -p "$JAVA_DIR" "$KOTLIN_DIR"
-
-          cp native/android/MainActivity.java "$JAVA_DIR/"
-          cp native/android/LocalAIPlugin.kt "$KOTLIN_DIR/"
-
+      # 12. Sincronizar Capacitor
       - name: Sync Capacitor
         run: npx cap sync android
 
-      - name: Configure Android network access
-        run: |
-          python3 - <<'PY'
-          from pathlib import Path
+      # 13. Verificar novamente os arquivos nativos
+      - name: Verify native integration
+        run: node scripts/prepare-android.mjs android .
 
-          p = Path("android/app/src/main/AndroidManifest.xml")
-          s = p.read_text()
-
-          if "android.permission.INTERNET" not in s:
-              s = s.replace(
-                  "<application",
-                  '<uses-permission android:name="android.permission.INTERNET" />\n<application',
-                  1
-              )
-
-          if "android:usesCleartextTraffic" not in s:
-              s = s.replace(
-                  "<application",
-                  '<application android:usesCleartextTraffic="true"',
-                  1
-              )
-
-          p.write_text(s)
-          PY
-
+      # 14. Aplicar ícone personalizado
       - name: Apply NEXORA app icon
         run: |
           if [ -f nexora-android-icon.zip ]; then
             mkdir -p /tmp/nexora-icon
             unzip -q nexora-android-icon.zip -d /tmp/nexora-icon
-            cp -R /tmp/nexora-icon/res/. android/app/src/main/res/
+
+            if [ -d /tmp/nexora-icon/res ]; then
+              cp -R /tmp/nexora-icon/res/. android/app/src/main/res/
+              echo "NEXORA icon installed."
+            else
+              echo "Icon archive has no res directory."
+              find /tmp/nexora-icon -maxdepth 3 -type d
+            fi
           else
-            echo "Custom icon archive not found. Using default icon."
+            echo "Icon archive not found. Using default icon."
           fi
 
-      - name: Verify native integration
+      # 15. Verificar arquivos essenciais
+      - name: Check Android integration files
         run: |
-          echo "=== MAIN ACTIVITY ==="
-          cat android/app/src/main/java/br/com/edrim2/nexoraai/MainActivity.java
+          test -f android/gradlew
+          test -f android/app/src/main/AndroidManifest.xml
+          test -f android/app/src/main/java/br/com/edrim2/nexoraai/MainActivity.java
+          test -f android/app/src/main/kotlin/br/com/edrim2/nexoraai/LocalAIPlugin.kt
 
-          echo "=== LOCAL AI PLUGIN ==="
-          cat android/app/src/main/kotlin/br/com/edrim2/nexoraai/LocalAIPlugin.kt
+          echo "Native integration files verified."
 
-          echo "=== MANIFEST ==="
-          cat android/app/src/main/AndroidManifest.xml
-
+      # 16. Compilar APK
       - name: Build debug APK
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleDebug
+          ./gradlew --no-daemon --stacktrace assembleDebug
 
-      - name: Upload APK
+      # 17. Verificar APK
+      - name: Verify APK
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+
+          if [ ! -f "$APK" ]; then
+            echo "ERROR: APK not found."
+            find android/app/build/outputs -type f 2>/dev/null || true
+            exit 1
+          fi
+
+          echo "APK generated successfully:"
+          ls -lh "$APK"
+
+      # 18. Disponibilizar APK para download
+      - name: Upload NEXORA APK
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-AI-APK

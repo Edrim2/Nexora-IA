@@ -1,13 +1,23 @@
-
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
-  MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X
+  MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X, Square
 } from "lucide-react";
 
-import { HybridEngine } from "./ai/HybridEngine";
+import { createNexoraCore } from "./core/NexoraCore.ts";
+import { runChatTurn } from "./chat/chatService.ts";
+import {
+  type Conversation, type StoredMessage, deleteConversation, loadConversations,
+  newConversationId, saveConversations, titleFrom, upsertConversation
+} from "./chat/conversations.ts";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
+import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
+
+import Studio from "./studio/Studio";
+import Research from "./research/Research";
+import Tools from "./tools/Tools";
+import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 
 import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
@@ -22,19 +32,23 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
 
-const engine = new HybridEngine({
-  local: new LocalEngine(),
-  mode: "local"
-});
+const localEngine = new LocalEngine();
+
+const core = createNexoraCore();
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
   const [prompt, setPrompt] = useState("");
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<StoredMessage[]>([]);
+  const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
+  const [currentId, setCurrentId] = useState<string>(() => newConversationId());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [localConfigured, setLocalConfigured] = useState(false);
+  const [localStatusMessage, setLocalStatusMessage] = useState(
+    "Verificando motor local..."
+  );
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -44,6 +58,8 @@ export default function App() {
     useState<CompatibilityResult | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const [maxTokens, setMaxTokens] = useState<number>(CHAT_DEFAULT_MAX_TOKENS);
 
   const title =
     sections.find(item => item.id === section)?.label ?? "Conversar";
@@ -94,19 +110,49 @@ export default function App() {
 
     initializeRuntime();
 
-    engine.getStatus().then(status => {
-      if (active) setLocalConfigured(status.local);
-    }).catch(() => {
-      if (active) setLocalConfigured(false);
+    localEngine.getStatus().then(status => {
+      if (active) {
+        setLocalConfigured(status.available);
+        setLocalStatusMessage(status.message);
+      }
+    }).catch(error => {
+      if (active) {
+        setLocalConfigured(false);
+        setLocalStatusMessage(
+          error instanceof Error ? error.message : String(error)
+        );
+      }
     });
 
     return () => {
       active = false;
+      abortRef.current?.abort();
     };
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (messages.length === 0) return;
+    setConversations(previous => {
+      const next = upsertConversation(previous, {
+        id: currentId,
+        title: titleFrom(messages),
+        updatedAt: Date.now(),
+        messages
+      });
+      saveConversations(next);
+      return next;
+    });
+  }, [messages, currentId]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => {
+      endRef.current?.scrollIntoView({
+        behavior: loading ? "auto" : "smooth",
+        block: "end"
+      });
+    });
+
+    return () => cancelAnimationFrame(frame);
   }, [messages, loading]);
 
   async function sendMessage(
@@ -118,7 +164,12 @@ export default function App() {
 
     if (!content || loading) return;
 
-    const history = [...messages];
+    abortRef.current?.abort();
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    const history = trimHistory([...messages]);
 
     setMessages(previous => [
       ...previous,
@@ -130,42 +181,86 @@ export default function App() {
     setLoading(true);
 
     try {
-      const result = await engine.generate(content, history);
+      const result = await runChatTurn(
+        content,
+        { history, signal: controller.signal, maxTokens },
+        core
+      );
+
+      if (controller.signal.aborted) return;
 
       setMessages(previous => [
         ...previous,
         {
           role: "assistant",
-          content: result.text
+          content: result.text,
+          sources: result.sources,
+          failures: result.failures
         }
       ]);
     } catch (err) {
+      if (
+        controller.signal.aborted ||
+        (err instanceof DOMException && err.name === "AbortError")
+      ) {
+        return;
+      }
+
       const message = err instanceof Error
         ? err.message
         : "Não foi possível conectar ao motor local.";
 
       setError(message);
     } finally {
-      setLoading(false);
+      if (abortRef.current === controller) {
+        abortRef.current = null;
+        setLoading(false);
+      }
     }
   }
 
-  function newChat() {
-    if (loading) return;
+  function stopGeneration() {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setLoading(false);
+  }
 
-    setMessages([]);
+  function openConversation(conv: Conversation) {
+    if (loading) return;
+    setCurrentId(conv.id);
+    setMessages(conv.messages);
     setPrompt("");
     setError("");
     setSection("chat");
     setDrawer(false);
   }
 
-  function formatGB(value: number | null | undefined): string {
-    if (value === null || value === undefined) return "Não identificado";
-    return `${value.toFixed(2)} GB`;
+  function removeConversation(id: string) {
+    if (loading) return;
+    setConversations(previous => {
+      const next = deleteConversation(previous, id);
+      saveConversations(next);
+      return next;
+    });
+    if (id === currentId) {
+      setCurrentId(newConversationId());
+      setMessages([]);
+      setPrompt("");
+      setError("");
+    }
   }
 
-  return (
+  function newChat() {
+    if (loading) return;
+
+    setCurrentId(newConversationId());
+    setMessages([]);
+    setPrompt("");
+    setError("");
+    setSection("chat");
+    setDrawer(false);
+  }
+    return (
     <div className="app">
       {drawer && (
         <button
@@ -218,10 +313,50 @@ export default function App() {
               >
                 <Icon size={18} />
                 <span>{item.label}</span>
-                {item.id !== "chat" && <small>EM BREVE</small>}
               </button>
             );
           })}
+        </nav>
+
+        <div className="section-label">RECENTES</div>
+
+        <nav>
+          {conversations.length === 0 && (
+            <small className="muted-note">Nenhuma conversa salva ainda.</small>
+          )}
+
+          {conversations.slice(0, 12).map(conv => (
+            <div
+              key={conv.id}
+              className="nav-item"
+              style={{ display: "flex", alignItems: "center", gap: 6 }}
+            >
+              <button
+                onClick={() => openConversation(conv)}
+                style={{
+                  flex: 1,
+                  textAlign: "left",
+                  background: "none",
+                  border: "none",
+                  color: "inherit",
+                  font: "inherit",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap"
+                }}
+              >
+                {conv.title}
+              </button>
+              <button
+                aria-label="Apagar conversa"
+                title="Apagar"
+                onClick={() => removeConversation(conv.id)}
+                style={{ background: "none", border: "none", color: "inherit", padding: 2 }}
+              >
+                <X size={14} />
+              </button>
+            </div>
+          ))}
         </nav>
 
         <div className="sidebar-bottom">
@@ -237,6 +372,12 @@ export default function App() {
                   ? "Motor local conectado"
                   : "Aguardando NEXORA Core"}
               </small>
+
+              {!localConfigured && (
+                <small className="muted-note" role="status">
+                  {localStatusMessage}
+                </small>
+              )}
             </div>
 
             <i />
@@ -244,9 +385,8 @@ export default function App() {
 
           <button
             className="nav-item settings"
-            onClick={() => alert(
-              "As configurações do motor serão adicionadas na próxima etapa."
-            )}
+            onClick={() => setSection("tools")}
+            title="Ferramentas e diagnóstico"
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -277,233 +417,232 @@ export default function App() {
           </div>
         </header>
 
-        <section className={`content ${
-          section === "chat" && messages.length > 0
-            ? "has-messages"
-            : ""
-        }`}>
-          {section === "chat" && messages.length > 0 ? (
-            <div className="chat-thread">
-              <div className="chat-messages" aria-live="polite">
-                {messages.map((message, index) => (
-                  <div
-                    key={index}
-                    className={`message-row ${message.role}`}
-                  >
-                    <div className="message-avatar">
-                      {message.role === "assistant"
-                        ? <BrainCircuit size={17} />
-                        : <Bot size={17} />}
-                    </div>
-
-                    <div className="message-bubble">
-                      <div className="message-meta">
+        {section === "studio" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Studio" resetKey={section}>
+              <Studio />
+            </ErrorBoundary>
+          </section>
+        ) : section === "research" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Pesquisa" resetKey={section}>
+              <Research />
+            </ErrorBoundary>
+          </section>
+        ) : section === "tools" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Ferramentas" resetKey={section}>
+              <Tools />
+            </ErrorBoundary>
+          </section>
+        ) : (
+          <section className={`content ${
+            section === "chat" && messages.length > 0
+              ? "has-messages"
+              : ""
+          }`}>
+            {messages.length > 0 ? (
+              <div className="chat-thread">
+                <div className="chat-messages" aria-live="polite">
+                  {messages.map((message, index) => (
+                    <div
+                      key={index}
+                      className={`message-row ${message.role}`}
+                    >
+                      <div className="message-avatar">
                         {message.role === "assistant"
-                          ? "NEXORA"
-                          : "VOCÊ"}
+                          ? <BrainCircuit size={17} />
+                          : <Bot size={17} />}
                       </div>
-                      <div className="message-text">
-                        {message.content}
-                      </div>
-                    </div>
-                  </div>
-                ))}
 
-                {loading && (
-                  <div className="message-row assistant">
-                    <div className="message-avatar">
-                      <BrainCircuit size={17} />
-                    </div>
+                      <div className="message-bubble">
+                        <div className="message-meta">
+                          {message.role === "assistant"
+                            ? "NEXORA"
+                            : "VOCÊ"}
+                        </div>
 
-                    <div className="message-bubble">
-                      <div className="message-meta">NEXORA</div>
-                      <div className="typing-indicator">
-                        <span />
-                        <span />
-                        <span />
+                        <div className="message-text">
+                          {message.content}
+                        </div>
+
+                        {message.sources && message.sources.length > 0 && (
+                          <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
+                            Fonte: {message.sources.join(", ")}
+                          </small>
+                        )}
+
+                        {message.failures && message.failures.length > 0 && (
+                          <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
+                            Não consegui abrir: {message.failures.join("; ")}
+                          </small>
+                        )}
                       </div>
                     </div>
-                  </div>
+                  ))}
+
+                  {loading && (
+                    <div className="message-row assistant">
+                      <div className="message-avatar">
+                        <BrainCircuit size={17} />
+                      </div>
+
+                      <div className="message-bubble">
+                        <div className="message-meta">NEXORA</div>
+                        <div className="typing-indicator">
+                          <span />
+                          <span />
+                          <span />
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  <div ref={endRef} />
+                </div>
+              </div>
+            ) : (
+              <div className="welcome">
+                <div className="eyebrow">
+                  <Sparkles size={13} />
+                  SEU ESPAÇO DE CRIAÇÃO
+                </div>
+
+                <div className="hero-icon">
+                  <BrainCircuit size={36} />
+                </div>
+
+                <h1>
+                  O próximo passo
+                  <br />
+                  <span>começa com uma ideia.</span>
+                </h1>
+
+                <p>
+                  A NEXORA está tomando forma. Um espaço para pensar,
+                  investigar e transformar ideias em projetos.
+                </p>
+
+                <div className="cards">
+                  <button onClick={() => setSection("studio")}>
+                    <Code2 />
+                    <b>Criar um projeto</b>
+                    <small>Transforme uma ideia em software</small> 
+                                      </button>
+
+                  <button onClick={() => setSection("research")}>
+                    <Search />
+                    <b>Investigar</b>
+                    <small>Organize perguntas e evidências</small>
+                  </button>
+
+                  <button onClick={() => setSection("tools")}>
+                    <BrainCircuit />
+                    <b>Explorar ferramentas</b>
+                    <small>Conheça os módulos da NEXORA</small>
+                  </button>
+                </div>
+
+                {runtimeError && (
+                  <span className="muted-note">
+                    Diagnóstico: {runtimeError}
+                  </span>
                 )}
-
-                <div ref={endRef} />
-              </div>
-            </div>
-          ) : (
-            <div className="welcome">
-              <div className="eyebrow">
-                <Sparkles size={13} />
-                SEU ESPAÇO DE CRIAÇÃO
-              </div>
-
-              <div className="hero-icon">
-                <BrainCircuit size={36} />
-              </div>
-
-              <h1>
-                O próximo passo
-                <br />
-                <span>começa com uma ideia.</span>
-              </h1>
-
-              <p>
-                A NEXORA está tomando forma. Um espaço para pensar,
-                investigar e transformar ideias em projetos.
-              </p>
-
-              <div className="cards">
-                <button onClick={() => setSection("studio")}>
-                  <Code2 />
-                  <b>Criar um projeto</b>
-                  <small>Transforme uma ideia em software</small>
-                </button>
-
-                <button onClick={() => setSection("research")}>
-                  <Search />
-                  <b>Investigar</b>
-                  <small>Organize perguntas e evidências</small>
-                </button>
-
-                <button onClick={() => setSection("tools")}>
-                  <BrainCircuit />
-                  <b>Explorar ferramentas</b>
-                  <small>Conheça os módulos da NEXORA</small>
-                </button>
-              </div>
-
-              {section === "tools" ? (
-                <div className="module-note">
-                  <Cpu size={20} />
-                  <div>
-                    <b>NEXORA Core · Diagnóstico do dispositivo</b>
-
-                    <span>
-                      Runtime: {runtimeReady ? "Inicializado" : "Aguardando"}
-                    </span>
-
-                    {runtimeError && (
-                      <span>Erro: {runtimeError}</span>
-                    )}
-
-                    <span>
-                      Plataforma: {deviceInfo?.platform ?? "Não identificada"}
-                    </span>
-
-                    <span>
-                      Execução nativa: {deviceInfo
-                        ? deviceInfo.native ? "Sim" : "Não"
-                        : "Não identificada"}
-                    </span>
-
-                    <span>
-                      Núcleos lógicos: {deviceInfo?.logicalCores ?? "Não identificados"}
-                    </span>
-
-                    <span>
-                      RAM estimada: {formatGB(deviceInfo?.memoryEstimateGB)}
-                    </span>
-
-                    <span>
-                      Armazenamento da aplicação: {formatGB(appStorage?.usageGB)}
-                    </span>
-
-                    <span>
-                      Cota estimada da aplicação: {formatGB(appStorage?.quotaGB)}
-                    </span>
-
-                    <span>
-                      Conexão: {deviceInfo
-                        ? deviceInfo.online ? "Online" : "Offline"
-                        : "Não identificada"}
-                    </span>
-
-                    <span>
-                      Compatibilidade NCS: {
-                        compatibility?.level ?? "Não testada"
-                      }
-                    </span>
-
-                    {compatibility?.passed.map((item, index) => (
-                      <span key={`passed-${index}`}>✓ {item}</span>
-                    ))}
-
-                    {compatibility?.unknown.map((item, index) => (
-                      <span key={`unknown-${index}`}>? {item}</span>
-                    ))}
-
-                    {compatibility?.failed.map((item, index) => (
-                      <span key={`failed-${index}`}>✕ {item}</span>
-                    ))}
-
-                    <small>
-                      Diagnóstico inicial. Algumas informações podem não estar
-                      disponíveis no navegador ou Android WebView.
-                    </small>
-                  </div>
-                </div>
-              ) : section !== "chat" ? (
-                <div className="module-note">
-                  <Sparkles size={18} />
-                  <div>
-                    <b>{title} está no roteiro.</b>
-                    <span>
-                      Este módulo ainda não foi implementado.
-                    </span>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          )}
-
-          <div className="composer-area">
-            <div className="composer-label">
-              <span>ASSISTENTE</span>
-              <span className="offline">
-                <i />
-                {localConfigured
-                  ? "IA LOCAL CONECTADA"
-                  : "AGUARDANDO MOTOR LOCAL"}
-              </span>
-            </div>
-
-            <form className="composer" onSubmit={sendMessage}>
-              <textarea
-                value={prompt}
-                onChange={event => setPrompt(event.target.value)}
-                placeholder="Escreva sua ideia..."
-                rows={2}
-                disabled={loading}
-              />
-
-              <div className="composer-bottom">
-                <span>
-                  {loading
-                    ? "NEXORA está processando..."
-                    : "IA executada localmente neste dispositivo."}
-                </span>
-
-                <button
-                  type="submit"
-                  disabled={!prompt.trim() || loading}
-                  aria-label="Enviar mensagem"
-                >
-                  <ArrowUp size={19} />
-                </button>
-              </div>
-            </form>
-
-            {error && (
-              <div className="chat-error" role="alert">
-                <b>Não foi possível obter uma resposta.</b>
-                <span>{error}</span>
               </div>
             )}
 
-            <p className="footnote">
-              NEXORA AI · Respostas reais, sem simulações.
-            </p>
-          </div>
-        </section>
+            <div className="composer-area">
+              <div className="composer-label">
+                <span>ASSISTENTE</span>
+                <span className="offline">
+                  <i />
+                  {localConfigured
+                    ? "IA LOCAL CONECTADA"
+                    : "AGUARDANDO MOTOR LOCAL"}
+                </span>
+              </div>
+
+              <form className="composer" onSubmit={sendMessage}>
+                <textarea
+                  value={prompt}
+                  onChange={event => setPrompt(event.target.value)}
+                  placeholder="Escreva sua ideia..."
+                  rows={2}
+                  disabled={loading}
+                />
+
+                <div className="composer-bottom">
+                  <span className="speed-row">
+                    {loading
+                      ? "NEXORA está processando..."
+                      : "IA executada localmente neste dispositivo."}
+
+                    <label
+                      className="tokens"
+                      title="Menos tokens = resposta mais rápida"
+                    >
+                      tokens
+                      <input
+                        type="number"
+                        min={1}
+                        max={4096}
+                        step={16}
+                        value={maxTokens}
+                        onChange={e => setMaxTokens(
+                          Math.max(
+                            1,
+                            Math.min(
+                              4096,
+                              Number(e.target.value) || CHAT_DEFAULT_MAX_TOKENS
+                            )
+                          )
+                        )}
+                      />
+                    </label>
+                  </span>
+
+                  {loading ? (
+                    <button
+                      type="button"
+                      className="stop-button"
+                      onClick={stopGeneration}
+                      aria-label="Parar geração"
+                      title="Parar"
+                    >
+                      <Square size={14} />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!prompt.trim()}
+                      aria-label="Enviar mensagem"
+                    >
+                      <ArrowUp size={19} />
+                    </button>
+                  )}
+                </div>
+              </form>
+
+              {!localConfigured && (
+                <div className="chat-error" role="status">
+                  <b>Diagnóstico do motor local</b>
+                  <span>{localStatusMessage}</span>
+                </div>
+              )}
+
+              {error && (
+                <div className="chat-error" role="alert">
+                  <b>Não foi possível obter uma resposta.</b>
+                  <span>{error}</span>
+                </div>
+              )}
+
+              <p className="footnote">
+                NEXORA AI · Respostas reais, sem simulações.
+              </p>
+            </div>
+          </section>
+        )}
       </main>
     </div>
   );

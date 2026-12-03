@@ -1,0 +1,16 @@
+{
+  "name": "nexora-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "NEXORA DEV INTELLIGENCE \u2014 agente local de desenvolvimento aut\u00f4nomo assistido. Sem servi\u00e7os pagos.",
+  "bin": {
+    "nexora-agent": "src/cli.ts",
+    "nexora-dev-core": "src/serve.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts",
+    "serve": "node src/serve.ts"
+  }
+}
