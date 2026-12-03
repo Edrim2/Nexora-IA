@@ -161,4 +161,8 @@ vite.config.ts.timestamp-*
 .nexora-agent/
 
 # Capacitor generated Android project (regenerated in CI)
-android/
+/android/
+
+# Electron compiled main/preload + installers
+electron/dist/
+release/

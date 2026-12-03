@@ -1,0 +1,37 @@
+appId: br.com.edrim2.nexoraai.desktop
+productName: Nexora IA
+copyright: Copyright © 2026 Edrim2
+
+directories:
+  output: release
+  buildResources: build
+
+files:
+  - dist/**/*
+  - electron/dist/**/*
+  - electron/package.json
+  - build/icon.png
+  - package.json
+  # O renderer já vem empacotado pelo Vite e o main só usa APIs do Electron/Node.
+  # Não precisamos arrastar node_modules (React/Capacitor) para dentro do EXE.
+  - "!node_modules/**/*"
+
+asar: true
+
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: build/icon.ico
+  artifactName: ${productName}-${version}-setup.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Nexora IA
+  deleteAppDataOnUninstall: false

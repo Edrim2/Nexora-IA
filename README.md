@@ -52,19 +52,13 @@ Plataforma inicial, com execução local e integração com recursos nativos.
 
 Windows
 
-Objetivo de compatibilidade com:
+O modo desktop via Electron tem como alvo **Windows 10/11 x64**. Ver [`docs/desktop-electron.md`](docs/desktop-electron.md).
 
-- Windows 7 SP1
-- Windows 8
-- Windows 8.1
-- Windows 10
-- Windows 11
-
-Sistemas antigos terão uma trilha Legacy, sujeita à compatibilidade das dependências e APIs necessárias.
+A compatibilidade com Windows 7 SP1, 8 e 8.1 permanece uma trilha **Legacy planejada** e não está implementada: o Electron atual não suporta esses sistemas.
 
 Desktop e Web
 
-Expansão planejada para computadores e navegadores, preservando o máximo possível do núcleo compartilhado.
+Desktop via **Electron** implementado para Windows 10/11 x64. A interface web continua rodando via Vite. O núcleo compartilhado é o mesmo; não há LLM embutido.
 
 ⚙️ Arquitetura planejada
 
@@ -72,6 +66,7 @@ Componente| Tecnologia
 Interface| React + TypeScript
 Build| Vite
 Android| Capacitor
+Desktop| Electron (Windows 10/11 x64)
 Runtime| NEXORA Embedded Runtime
 API local| Serviço integrado
 Banco de dados| SQLite
@@ -103,8 +98,8 @@ Compatibilidade| NEXORA Compatibility System
 - [ ] NEXORA Compatibility System.
 - [ ] Hardware Detector.
 - [ ] Integração com mecanismos de IA.
-- [ ] Suporte Desktop.
-- [ ] Compatibilidade Legacy.
+- [x] Suporte Desktop via Electron (Windows 10/11 x64; EXE NSIS).
+- [ ] Compatibilidade Legacy (Windows 7/8/8.1).
 
 Importante: o app não embute LLM nem modelo estatístico. Sem `llama.cpp` local em `127.0.0.1:9931`, o chat não gera resposta e não simula. Sem executor, testes não rodam.
 
@@ -140,6 +135,20 @@ No Android Studio, compile a variante "debug".
 5. Baixe o artefato "Nexora-AI-debug-apk" quando a execução terminar.
 
 O APK de depuração é destinado a testes. Para distribuição pública, será necessária uma assinatura de release.
+
+🖥️ Gerar EXE (Windows 10/11 x64)
+
+```bash
+npm install
+npm run electron:build
+```
+
+Saída: `release/Nexora IA-0.1.0-setup.exe`.
+
+- Desenvolvimento: `npm run electron:dev` (Vite em `127.0.0.1:5173` + Electron).
+- Pelo GitHub Actions: workflow **Build NEXORA AI EXE**, artefato **`NEXORA-AI-Windows-EXE`**.
+- O EXE **não é assinado**; o SmartScreen pode alertar. Assinatura exige certificado (`CSC_LINK`/`CSC_KEY_PASSWORD` em secrets), nunca no repositório/chat.
+- **Não é um porte nativo** nem inclui LLM/modelo. Detalhes e limitações: [`docs/desktop-electron.md`](docs/desktop-electron.md).
 
 🧭 Roadmap
 

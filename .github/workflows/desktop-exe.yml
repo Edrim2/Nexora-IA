@@ -1,0 +1,78 @@
+name: Build NEXORA AI EXE
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - main
+      - feature/nexora-dev-intelligence
+    paths:
+      - "electron/**"
+      - "build/**"
+      - "src/**"
+      - "index.html"
+      - "package.json"
+      - "package-lock.json"
+      - "vite.config.ts"
+      - "tsconfig.json"
+      - ".github/workflows/desktop-exe.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build NEXORA AI Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install TypeScript test runner
+        run: npm install --no-save --package-lock=false tsx
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        shell: bash
+        run: |
+          npx tsx --test tests/*.test.ts
+          npx tsx --test agent/test/*.test.ts
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Compile Electron main/preload
+        run: npm run electron:compile
+
+      - name: Build Windows installer
+        run: npx electron-builder --win --config electron/electron-builder.yml
+
+      - name: Verify EXE
+        shell: bash
+        run: |
+          set -e
+          ls -lh release/*.exe
+          test -f release/*.exe
+
+      - name: Upload NEXORA EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-AI-Windows-EXE
+          path: release/*.exe
+          if-no-files-found: error
+          retention-days: 14
