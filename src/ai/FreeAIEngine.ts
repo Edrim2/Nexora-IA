@@ -373,50 +373,68 @@ export class FreeAIEngine implements AIEngine {
       })
       .join("\n") + "\nAssistant:";
 
-    const response = await fetch(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${this.config.apiKey}`
-      },
-      body: JSON.stringify({
-        inputs: prompt,
-        parameters: {
-          max_new_tokens: 512,
-          temperature: 0.7,
-          return_full_text: false
+    // Try up to 2 times (model may need to load on first request)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${this.config.apiKey}`
+        },
+        body: JSON.stringify({
+          inputs: prompt,
+          parameters: {
+            max_new_tokens: 512,
+            temperature: 0.7,
+            return_full_text: false
+          }
+        }),
+        signal
+      });
+
+      if (response.status === 503) {
+        // Model is loading, wait and retry
+        const errorData = await response.json().catch(() => ({}));
+        const waitTime = errorData?.estimated_time || 20;
+        if (attempt === 0) {
+          await new Promise(resolve => setTimeout(resolve, Math.min(waitTime * 1000, 30000)));
+          continue;
         }
-      }),
-      signal
-    });
+        throw new Error("O modelo está carregando. Tente novamente em alguns segundos.");
+      }
 
-    if (!response.ok) {
-      const errorData = await response.json().catch(() => ({}));
-      throw new Error(
-        errorData?.error ||
-        `Hugging Face respondeu com HTTP ${response.status}.`
-      );
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(
+          errorData?.error ||
+          `Hugging Face respondeu com HTTP ${response.status}.`
+        );
+      }
+
+      const data = await response.json();
+      let text = "";
+
+      if (Array.isArray(data)) {
+        text = data[0]?.generated_text || "";
+      } else if (typeof data === "object" && data.generated_text) {
+        text = data.generated_text;
+      } else if (typeof data === "string") {
+        text = data;
+      } else if (data?.error) {
+        throw new Error(data.error);
+      }
+
+      if (!text?.trim()) {
+        throw new Error("Hugging Face não retornou uma resposta válida.");
+      }
+
+      return {
+        text: text.trim(),
+        provider: "cloud",
+        model
+      };
     }
 
-    const data = await response.json();
-    let text = "";
-
-    if (Array.isArray(data)) {
-      text = data[0]?.generated_text || "";
-    } else if (typeof data === "object" && data.generated_text) {
-      text = data.generated_text;
-    } else if (typeof data === "string") {
-      text = data;
-    }
-
-    if (!text?.trim()) {
-      throw new Error("Hugging Face não retornou uma resposta válida.");
-    }
-
-    return {
-      text: text.trim(),
-      provider: "cloud",
-      model
-    };
+    throw new Error("Falha ao obter resposta do Hugging Face.");
   }
 }
