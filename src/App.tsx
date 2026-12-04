@@ -5,11 +5,13 @@ import {
   MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X
 } from "lucide-react";
 
+import { FreeAIEngine } from "./ai/FreeAIEngine";
 import { HybridEngine } from "./ai/HybridEngine";
+import { nexoraRuntime } from "./runtime/Runtime";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 
-import { nexoraRuntime } from "./runtime/Runtime";
+import { StorageService } from "./storage/StorageService";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
@@ -22,9 +24,14 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
 
+const storage = new StorageService();
+const savedConfig = storage.get<{ provider: "groq" | "huggingface"; apiKey: string; model?: string }>("nexora_ai_config");
+const freeEngine = new FreeAIEngine(savedConfig || { provider: "groq", apiKey: "", model: undefined });
+
 const engine = new HybridEngine({
   local: new LocalEngine(),
-  mode: "local"
+  cloud: freeEngine,
+  mode: "cloud"
 });
 
 export default function App() {
@@ -34,7 +41,11 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [localConfigured, setLocalConfigured] = useState(false);
+const [showSettings, setShowSettings] = useState(false);
+  const [apiKey, setApiKey] = useState(savedConfig?.apiKey || "");
+  const [provider, setProvider] = useState<"groq" | "huggingface">(savedConfig?.provider || "groq");
+  const [model, setModel] = useState(savedConfig?.model || "");
+  const [settingsSaved, setSettingsSaved] = useState(false);
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -150,6 +161,14 @@ export default function App() {
     }
   }
 
+function saveSettings() {
+    const config = { provider, apiKey, model: model || undefined };
+    storage.set("nexora_ai_config", config);
+    freeEngine.updateConfig(config);
+    setSettingsSaved(true);
+    setTimeout(() => setSettingsSaved(false), 2000);
+  }
+
   function newChat() {
     if (loading) return;
 
@@ -244,9 +263,7 @@ export default function App() {
 
           <button
             className="nav-item settings"
-            onClick={() => alert(
-              "As configurações do motor serão adicionadas na próxima etapa."
-            )}
+            onClick={() => setShowSettings(true)}
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -505,6 +522,68 @@ export default function App() {
           </div>
         </section>
       </main>
+{showSettings && (
+        <div className="settings-modal" onClick={() => setShowSettings(false)}>
+          <div className="settings-panel" onClick={e => e.stopPropagation()}>
+            <div className="settings-header">
+              <h2>Configurações de IA</h2>
+              <button onClick={() => setShowSettings(false)}><X size={20} /></button>
+            </div>
+
+            <div className="settings-body">
+              <label>
+                <span>Provedor</span>
+                <select value={provider} onChange={e => setProvider(e.target.value as "groq" | "huggingface")}>
+                  <option value="groq">Groq (recomendado - gratuito)</option>
+                  <option value="huggingface">Hugging Face (gratuito)</option>
+                </select>
+              </label>
+
+              <label>
+                <span>Chave de API</span>
+                <input
+                  type="password"
+                  value={apiKey}
+                  onChange={e => setApiKey(e.target.value)}
+                  placeholder={provider === "groq" ? "gsk_..." : "hf_..."}
+                />
+                <small>
+                  Obtenha sua chave gratuita em:{" "}
+                  <a
+                    href={provider === "groq" ? "https://console.groq.com/keys" : "https://huggingface.co/settings/tokens"}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    {provider === "groq" ? "console.groq.com" : "huggingface.co"}
+                  </a>
+                </small>
+              </label>
+
+              <label>
+                <span>Modelo (opcional)</span>
+                <select value={model} onChange={e => setModel(e.target.value)}>
+                  <option value="">Padrão</option>
+                  {FreeAIEngine.getProviders()[provider].models.map(m => (
+                    <option key={m} value={m}>{m}</option>
+                  ))}
+                </select>
+              </label>
+
+              <button className="save-btn" onClick={saveSettings}>
+                {settingsSaved ? "Salvo! ✓" : "Salvar"}
+              </button>
+
+              {!apiKey && (
+                <div className="settings-warning">
+                  ⚠️ Configure sua chave de API gratuita para usar a IA.
+                  O Groq oferece uso gratuito com limite de requisições.
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 }
