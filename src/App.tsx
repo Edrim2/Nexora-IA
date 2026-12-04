@@ -41,7 +41,8 @@ export default function App() {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-const [showSettings, setShowSettings] = useState(false);
+const [localConfigured, setLocalConfigured] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [apiKey, setApiKey] = useState(savedConfig?.apiKey || "");
   const [provider, setProvider] = useState<"groq" | "huggingface">(savedConfig?.provider || "groq");
   const [model, setModel] = useState(savedConfig?.model || "");
