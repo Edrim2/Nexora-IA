@@ -6,9 +6,10 @@ import type {
 } from "./types";
 
 interface FreeAIConfig {
-  provider: "groq" | "huggingface";
+  provider: string;
   apiKey: string;
   model?: string;
+  baseUrl?: string;
 }
 
 interface ProviderInfo {
@@ -18,6 +19,7 @@ interface ProviderInfo {
   models: string[];
   keyUrl: string;
   freeTier: string;
+  openAICompatible: boolean;
 }
 
 const PROVIDERS: Record<string, ProviderInfo> = {
@@ -28,11 +30,29 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     models: [
       "llama-3.3-70b-versatile",
       "llama-3.1-8b-instant",
+      "llama-3.1-70b-versatile",
       "mixtral-8x7b-32768",
-      "gemma2-9b-it"
+      "gemma2-9b-it",
+      "deepseek-r1-distill-llama-70b"
     ],
     keyUrl: "https://console.groq.com/keys",
-    freeTier: "Gratuito com limite de requisições por minuto"
+    freeTier: "Gratuito com limite de requisições por minuto",
+    openAICompatible: true
+  },
+  openrouter: {
+    name: "OpenRouter",
+    baseUrl: "https://openrouter.ai/api/v1/chat/completions",
+    defaultModel: "meta-llama/llama-3.3-70b-instruct:free",
+    models: [
+      "meta-llama/llama-3.3-70b-instruct:free",
+      "google/gemini-2.0-flash-exp:free",
+      "mistralai/mistral-7b-instruct:free",
+      "deepseek/deepseek-r1:free",
+      "qwen/qwen-2.5-72b-instruct:free"
+    ],
+    keyUrl: "https://openrouter.ai/keys",
+    freeTier: "Modelos gratuitos disponíveis (sufixo :free)",
+    openAICompatible: true
   },
   huggingface: {
     name: "Hugging Face",
@@ -41,10 +61,81 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     models: [
       "meta-llama/Llama-3.2-3B-Instruct",
       "mistralai/Mistral-7B-Instruct-v0.3",
-      "google/gemma-2-2b-it"
+      "google/gemma-2-2b-it",
+      "microsoft/Phi-3-mini-4k-instruct",
+      "Qwen/Qwen2.5-7B-Instruct"
     ],
     keyUrl: "https://huggingface.co/settings/tokens",
-    freeTier: "Gratuito com rate limiting"
+    freeTier: "Gratuito com rate limiting",
+    openAICompatible: false
+  },
+  together: {
+    name: "Together AI",
+    baseUrl: "https://api.together.xyz/v1/chat/completions",
+    defaultModel: "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free",
+    models: [
+      "meta-llama/Llama-3.3-70B-Instruct-Turbo-Free",
+      "meta-llama/Llama-3.2-3B-Instruct-Turbo",
+      "mistralai/Mistral-7B-Instruct-v0.3"
+    ],
+    keyUrl: "https://api.together.xyz/settings/api-keys",
+    freeTier: "Créditos gratuitos para novos usuários",
+    openAICompatible: true
+  },
+  gemini: {
+    name: "Google Gemini",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/models",
+    defaultModel: "gemini-2.0-flash",
+    models: [
+      "gemini-2.0-flash",
+      "gemini-1.5-flash",
+      "gemini-1.5-pro"
+    ],
+    keyUrl: "https://aistudio.google.com/apikey",
+    freeTier: "Gratuito com limite de requisições por minuto",
+    openAICompatible: false
+  },
+  cohere: {
+    name: "Cohere",
+    baseUrl: "https://api.cohere.ai/v1/chat",
+    defaultModel: "command-r",
+    models: [
+      "command-r",
+      "command-r-plus",
+      "command"
+    ],
+    keyUrl: "https://dashboard.cohere.com/api-keys",
+    freeTier: "Gratuito com limite de requisições por mês",
+    openAICompatible: false
+  },
+  mistral: {
+    name: "Mistral AI",
+    baseUrl: "https://api.mistral.ai/v1/chat/completions",
+    defaultModel: "mistral-small-latest",
+    models: [
+      "mistral-small-latest",
+      "mistral-medium-latest",
+      "open-mistral-7b"
+    ],
+    keyUrl: "https://console.mistral.ai/api-keys",
+    freeTier: "Gratuito com limite de requisições",
+    openAICompatible: true
+  },
+  ollama: {
+    name: "Ollama (Local)",
+    baseUrl: "http://localhost:11434/v1/chat/completions",
+    defaultModel: "llama3.2",
+    models: [
+      "llama3.2",
+      "llama3.1",
+      "mistral",
+      "gemma2",
+      "phi3",
+      "qwen2.5"
+    ],
+    keyUrl: "https://ollama.com",
+    freeTier: "100% gratuito - roda no seu dispositivo",
+    openAICompatible: true
   }
 };
 
@@ -65,7 +156,7 @@ export class FreeAIEngine implements AIEngine {
   }
 
   getProviderInfo(): ProviderInfo {
-    return PROVIDERS[this.config.provider];
+    return PROVIDERS[this.config.provider] || PROVIDERS.groq;
   }
 
   static getProviders(): Record<string, ProviderInfo> {
@@ -73,6 +164,18 @@ export class FreeAIEngine implements AIEngine {
   }
 
   async isAvailable(): Promise<boolean> {
+    if (this.config.provider === "ollama") {
+      // Ollama doesn't need API key, just check if server is running
+      try {
+        const response = await fetch("http://localhost:11434/api/tags", {
+          method: "GET",
+          signal: AbortSignal.timeout(3000)
+        });
+        return response.ok;
+      } catch {
+        return false;
+      }
+    }
     return this.config.apiKey.length > 0;
   }
 
@@ -89,43 +192,69 @@ export class FreeAIEngine implements AIEngine {
       { role: "user", content: prompt }
     ];
 
-    if (this.config.provider === "groq") {
-      return this.generateGroq(messages, options.signal);
+    const provider = PROVIDERS[this.config.provider] || PROVIDERS.groq;
+
+    if (provider.openAICompatible) {
+      return this.generateOpenAICompatible(messages, provider, options.signal);
     }
 
-    return this.generateHuggingFace(messages, options.signal);
+    if (this.config.provider === "gemini") {
+      return this.generateGemini(messages, options.signal);
+    }
+
+    if (this.config.provider === "cohere") {
+      return this.generateCohere(messages, options.signal);
+    }
+
+    if (this.config.provider === "huggingface") {
+      return this.generateHuggingFace(messages, options.signal);
+    }
+
+    throw new Error("Provedor não suportado.");
   }
 
-  private async generateGroq(
+  private async generateOpenAICompatible(
     messages: ChatMessage[],
+    provider: ProviderInfo,
     signal?: AbortSignal
   ): Promise<GenerateResult> {
-    const response = await fetch(
-      "https://api.groq.com/openai/v1/chat/completions",
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${this.config.apiKey}`
-        },
-        body: JSON.stringify({
-          model: this.config.model || PROVIDERS.groq.defaultModel,
-          messages: messages.map(m => ({
-            role: m.role,
-            content: m.content
-          })),
-          temperature: 0.7,
-          max_tokens: 1024
-        }),
-        signal
-      }
-    );
+    const baseUrl = this.config.baseUrl || provider.baseUrl;
+    const model = this.config.model || provider.defaultModel;
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json"
+    };
+
+    if (this.config.apiKey) {
+      headers["Authorization"] = `Bearer ${this.config.apiKey}`;
+    }
+
+    // OpenRouter requires additional headers
+    if (this.config.provider === "openrouter") {
+      headers["HTTP-Referer"] = "https://github.com/Edrim2/Nexora-IA";
+      headers["X-Title"] = "Nexora AI";
+    }
+
+    const response = await fetch(baseUrl, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        model,
+        messages: messages.map(m => ({
+          role: m.role,
+          content: m.content
+        })),
+        temperature: 0.7,
+        max_tokens: 1024
+      }),
+      signal
+    });
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({}));
       throw new Error(
         errorData?.error?.message ||
-        `Groq respondeu com HTTP ${response.status}.`
+        `O provedor respondeu com HTTP ${response.status}.`
       );
     }
 
@@ -133,13 +262,99 @@ export class FreeAIEngine implements AIEngine {
     const text = data?.choices?.[0]?.message?.content;
 
     if (!text?.trim()) {
-      throw new Error("Groq não retornou uma resposta válida.");
+      throw new Error("O provedor não retornou uma resposta válida.");
     }
 
     return {
       text: text.trim(),
       provider: "cloud",
-      model: data.model || this.config.model
+      model: data.model || model
+    };
+  }
+
+  private async generateGemini(
+    messages: ChatMessage[],
+    signal?: AbortSignal
+  ): Promise<GenerateResult> {
+    const model = this.config.model || PROVIDERS.gemini.defaultModel;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${this.config.apiKey}`;
+
+    const contents = messages.map(m => ({
+      role: m.role === "assistant" ? "model" : "user",
+      parts: [{ text: m.content }]
+    }));
+
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ contents }),
+      signal
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData?.error?.message ||
+        `Gemini respondeu com HTTP ${response.status}.`
+      );
+    }
+
+    const data = await response.json();
+    const text = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+
+    if (!text?.trim()) {
+      throw new Error("Gemini não retornou uma resposta válida.");
+    }
+
+    return {
+      text: text.trim(),
+      provider: "cloud",
+      model
+    };
+  }
+
+  private async generateCohere(
+    messages: ChatMessage[],
+    signal?: AbortSignal
+  ): Promise<GenerateResult> {
+    const model = this.config.model || PROVIDERS.cohere.defaultModel;
+
+    const response = await fetch("https://api.cohere.ai/v1/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${this.config.apiKey}`
+      },
+      body: JSON.stringify({
+        model,
+        message: messages[messages.length - 1]?.content || "",
+        chat_history: messages.slice(0, -1).map(m => ({
+          role: m.role === "assistant" ? "CHATBOT" : "USER",
+          message: m.content
+        }))
+      }),
+      signal
+    });
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => ({}));
+      throw new Error(
+        errorData?.message ||
+        `Cohere respondeu com HTTP ${response.status}.`
+      );
+    }
+
+    const data = await response.json();
+    const text = data?.text;
+
+    if (!text?.trim()) {
+      throw new Error("Cohere não retornou uma resposta válida.");
+    }
+
+    return {
+      text: text.trim(),
+      provider: "cloud",
+      model
     };
   }
 
@@ -150,7 +365,6 @@ export class FreeAIEngine implements AIEngine {
     const model = this.config.model || PROVIDERS.huggingface.defaultModel;
     const url = `https://api-inference.huggingface.co/models/${model}`;
 
-    // Convert messages to a single prompt for HF
     const prompt = messages
       .map(m => {
         if (m.role === "system") return `System: ${m.content}`;

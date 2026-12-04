@@ -25,7 +25,7 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 ];
 
 const storage = new StorageService();
-const savedConfig = storage.get<{ provider: "groq" | "huggingface"; apiKey: string; model?: string }>("nexora_ai_config");
+const savedConfig = storage.get<{ provider: string; apiKey: string; model?: string }>("nexora_ai_config");
 const freeEngine = new FreeAIEngine(savedConfig || { provider: "groq", apiKey: "", model: undefined });
 
 const engine = new HybridEngine({
@@ -44,7 +44,7 @@ export default function App() {
 const [localConfigured, setLocalConfigured] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [apiKey, setApiKey] = useState(savedConfig?.apiKey || "");
-  const [provider, setProvider] = useState<"groq" | "huggingface">(savedConfig?.provider || "groq");
+  const [provider, setProvider] = useState<string>(savedConfig?.provider || "groq");
   const [model, setModel] = useState(savedConfig?.model || "");
   const [settingsSaved, setSettingsSaved] = useState(false);
 
@@ -534,9 +534,10 @@ function saveSettings() {
             <div className="settings-body">
               <label>
                 <span>Provedor</span>
-                <select value={provider} onChange={e => setProvider(e.target.value as "groq" | "huggingface")}>
-                  <option value="groq">Groq (recomendado - gratuito)</option>
-                  <option value="huggingface">Hugging Face (gratuito)</option>
+                <select value={provider} onChange={e => setProvider(e.target.value)}>
+                  {Object.entries(FreeAIEngine.getProviders()).map(([key, info]) => (
+                    <option key={key} value={key}>{info.name} — {info.freeTier}</option>
+                  ))}
                 </select>
               </label>
 
