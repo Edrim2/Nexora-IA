@@ -20,9 +20,27 @@ interface ProviderInfo {
   keyUrl: string;
   freeTier: string;
   openAICompatible: boolean;
+  noKeyRequired: boolean;
 }
 
 const PROVIDERS: Record<string, ProviderInfo> = {
+  pollinations: {
+    name: "Pollinations (Gratuito, sem chave)",
+    baseUrl: "https://text.pollinations.ai",
+    defaultModel: "openai",
+    models: [
+      "openai",
+      "mistral",
+      "llama",
+      "claude",
+      "gemini",
+      "deepseek"
+    ],
+    keyUrl: "",
+    freeTier: "100% gratuito - sem necessidade de chave API",
+    openAICompatible: false,
+    noKeyRequired: true
+  },
   groq: {
     name: "Groq",
     baseUrl: "https://api.groq.com/openai/v1/chat/completions",
@@ -37,7 +55,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://console.groq.com/keys",
     freeTier: "Gratuito com limite de requisições por minuto",
-    openAICompatible: true
+    openAICompatible: true,
+    noKeyRequired: false
   },
   openrouter: {
     name: "OpenRouter",
@@ -52,22 +71,24 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://openrouter.ai/keys",
     freeTier: "Modelos gratuitos disponíveis (sufixo :free)",
-    openAICompatible: true
+    openAICompatible: true,
+    noKeyRequired: false
   },
   huggingface: {
     name: "Hugging Face",
     baseUrl: "https://api-inference.huggingface.co/models",
-    defaultModel: "meta-llama/Llama-3.2-3B-Instruct",
+    defaultModel: "mistralai/Mistral-7B-Instruct-v0.3",
     models: [
-      "meta-llama/Llama-3.2-3B-Instruct",
       "mistralai/Mistral-7B-Instruct-v0.3",
+      "meta-llama/Llama-3.2-3B-Instruct",
       "google/gemma-2-2b-it",
       "microsoft/Phi-3-mini-4k-instruct",
       "Qwen/Qwen2.5-7B-Instruct"
     ],
     keyUrl: "https://huggingface.co/settings/tokens",
-    freeTier: "Gratuito com rate limiting",
-    openAICompatible: false
+    freeTier: "Gratuito com rate limiting (token opcional)",
+    openAICompatible: false,
+    noKeyRequired: true
   },
   together: {
     name: "Together AI",
@@ -80,7 +101,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://api.together.xyz/settings/api-keys",
     freeTier: "Créditos gratuitos para novos usuários",
-    openAICompatible: true
+    openAICompatible: true,
+    noKeyRequired: false
   },
   gemini: {
     name: "Google Gemini",
@@ -93,7 +115,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://aistudio.google.com/apikey",
     freeTier: "Gratuito com limite de requisições por minuto",
-    openAICompatible: false
+    openAICompatible: false,
+    noKeyRequired: false
   },
   cohere: {
     name: "Cohere",
@@ -106,7 +129,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://dashboard.cohere.com/api-keys",
     freeTier: "Gratuito com limite de requisições por mês",
-    openAICompatible: false
+    openAICompatible: false,
+    noKeyRequired: false
   },
   mistral: {
     name: "Mistral AI",
@@ -119,7 +143,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://console.mistral.ai/api-keys",
     freeTier: "Gratuito com limite de requisições",
-    openAICompatible: true
+    openAICompatible: true,
+    noKeyRequired: false
   },
   ollama: {
     name: "Ollama (Local)",
@@ -135,7 +160,8 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "https://ollama.com",
     freeTier: "100% gratuito - roda no seu dispositivo",
-    openAICompatible: true
+    openAICompatible: true,
+    noKeyRequired: true
   }
 };
 
@@ -156,7 +182,7 @@ export class FreeAIEngine implements AIEngine {
   }
 
   getProviderInfo(): ProviderInfo {
-    return PROVIDERS[this.config.provider] || PROVIDERS.groq;
+    return PROVIDERS[this.config.provider] || PROVIDERS.pollinations;
   }
 
   static getProviders(): Record<string, ProviderInfo> {
@@ -164,8 +190,9 @@ export class FreeAIEngine implements AIEngine {
   }
 
   async isAvailable(): Promise<boolean> {
+    const provider = PROVIDERS[this.config.provider] || PROVIDERS.pollinations;
+    if (provider.noKeyRequired) return true;
     if (this.config.provider === "ollama") {
-      // Ollama doesn't need API key, just check if server is running
       try {
         const response = await fetch("http://localhost:11434/api/tags", {
           method: "GET",
@@ -192,7 +219,11 @@ export class FreeAIEngine implements AIEngine {
       { role: "user", content: prompt }
     ];
 
-    const provider = PROVIDERS[this.config.provider] || PROVIDERS.groq;
+    const provider = PROVIDERS[this.config.provider] || PROVIDERS.pollinations;
+
+    if (this.config.provider === "pollinations") {
+      return this.generatePollinations(messages, options.signal);
+    }
 
     if (provider.openAICompatible) {
       return this.generateOpenAICompatible(messages, provider, options.signal);
@@ -229,7 +260,6 @@ export class FreeAIEngine implements AIEngine {
       headers["Authorization"] = `Bearer ${this.config.apiKey}`;
     }
 
-    // OpenRouter requires additional headers
     if (this.config.provider === "openrouter") {
       headers["HTTP-Referer"] = "https://github.com/Edrim2/Nexora-IA";
       headers["X-Title"] = "Nexora AI";
@@ -373,13 +403,12 @@ export class FreeAIEngine implements AIEngine {
       })
       .join("\n") + "\nAssistant:";
 
-    // Try up to 2 times (model may need to load on first request)
     for (let attempt = 0; attempt < 2; attempt++) {
       const response = await fetch(url, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "Authorization": `Bearer ${this.config.apiKey}`
+          ...(this.config.apiKey ? { "Authorization": `Bearer ${this.config.apiKey}` } : {})
         },
         body: JSON.stringify({
           inputs: prompt,
@@ -393,7 +422,6 @@ export class FreeAIEngine implements AIEngine {
       });
 
       if (response.status === 503) {
-        // Model is loading, wait and retry
         const errorData = await response.json().catch(() => ({}));
         const waitTime = errorData?.estimated_time || 20;
         if (attempt === 0) {
@@ -436,5 +464,45 @@ export class FreeAIEngine implements AIEngine {
     }
 
     throw new Error("Falha ao obter resposta do Hugging Face.");
+  }
+
+  private async generatePollinations(
+    messages: ChatMessage[],
+    signal?: AbortSignal
+  ): Promise<GenerateResult> {
+    const model = this.config.model || PROVIDERS.pollinations.defaultModel;
+
+    const prompt = messages
+      .map(m => {
+        if (m.role === "system") return `System: ${m.content}`;
+        if (m.role === "user") return `User: ${m.content}`;
+        return `Assistant: ${m.content}`;
+      })
+      .join("\n") + "\nAssistant:";
+
+    const url = `https://text.pollinations.ai/${encodeURIComponent(prompt)}?model=${model}`;
+
+    const response = await fetch(url, {
+      method: "GET",
+      signal
+    });
+
+    if (!response.ok) {
+      throw new Error(
+        `Pollinations respondeu com HTTP ${response.status}.`
+      );
+    }
+
+    const text = await response.text();
+
+    if (!text?.trim()) {
+      throw new Error("Pollinations não retornou uma resposta válida.");
+    }
+
+    return {
+      text: text.trim(),
+      provider: "cloud",
+      model
+    };
   }
 }

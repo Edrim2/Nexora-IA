@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
+  ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, GitBranch, Menu,
   MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X
 } from "lucide-react";
 
@@ -11,22 +11,28 @@ import { nexoraRuntime } from "./runtime/Runtime";
 import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 
-import { StorageService } from "./storage/StorageService";
+import { GitHubService } from "./services/GitHubService";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
-type Section = "chat" | "studio" | "research" | "tools";
+type Section = "chat" | "studio" | "research" | "tools" | "github";
 
 const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "chat", label: "Conversar", icon: MessageSquare },
   { id: "studio", label: "Studio", icon: Code2 },
   { id: "research", label: "Pesquisa", icon: Compass },
-  { id: "tools", label: "Ferramentas", icon: Wrench }
+  { id: "tools", label: "Ferramentas", icon: Wrench },
+  { id: "github", label: "GitHub", icon: GitBranch }
 ];
+
+import { StorageService } from "./storage/StorageService";
 
 const storage = new StorageService();
 const savedConfig = storage.get<{ provider: string; apiKey: string; model?: string }>("nexora_ai_config");
-const freeEngine = new FreeAIEngine(savedConfig || { provider: "groq", apiKey: "", model: undefined });
+const freeEngine = new FreeAIEngine(savedConfig || { provider: "pollinations", apiKey: "", model: undefined });
+
+const savedGitHubToken = storage.get<string>("nexora_github_token") || "";
+const githubService = new GitHubService(savedGitHubToken);
 
 const engine = new HybridEngine({
   local: new LocalEngine(),
@@ -44,9 +50,15 @@ export default function App() {
 const [localConfigured, setLocalConfigured] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [apiKey, setApiKey] = useState(savedConfig?.apiKey || "");
-  const [provider, setProvider] = useState<string>(savedConfig?.provider || "groq");
+  const [provider, setProvider] = useState<string>(savedConfig?.provider || "pollinations");
   const [model, setModel] = useState(savedConfig?.model || "");
-  const [settingsSaved, setSettingsSaved] = useState(false);
+  const [githubToken, setGithubToken] = useState(savedGitHubToken);
+const [githubRepo, setGithubRepo] = useState("");
+const [githubBranch, setGithubBranch] = useState("main");
+const [githubFile, setGithubFile] = useState("");
+const [githubContent, setGithubContent] = useState("");
+const [githubStatus, setGithubStatus] = useState("");
+const [settingsSaved, setSettingsSaved] = useState(false);
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -166,6 +178,8 @@ function saveSettings() {
     const config = { provider, apiKey, model: model || undefined };
     storage.set("nexora_ai_config", config);
     freeEngine.updateConfig(config);
+    storage.set("nexora_github_token", githubToken);
+    githubService.updateToken(githubToken);
     setSettingsSaved(true);
     setTimeout(() => setSettingsSaved(false), 2000);
   }
@@ -459,6 +473,211 @@ function saveSettings() {
                     </small>
                   </div>
                 </div>
+              ) : section === "github" ? (
+                <div className="module-note github-panel">
+                  <GitBranch size={20} />
+                  <div>
+                    <b>GitHub · Modificar Repositórios</b>
+
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <span style={{ fontSize: "0.85rem", color: "#aaa" }}>Token GitHub</span>
+                      <input
+                        type="password"
+                        value={githubToken}
+                        onChange={e => setGithubToken(e.target.value)}
+                        placeholder="ghp_... ou github_pat_..."
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          marginTop: "4px",
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          fontSize: "0.9rem"
+                        }}
+                      />
+                    </label>
+
+                    <button
+                      onClick={() => {
+                        storage.set("nexora_github_token", githubToken);
+                        githubService.updateToken(githubToken);
+                        setGithubStatus("Token salvo!");
+                        setTimeout(() => setGithubStatus(""), 2000);
+                      }}
+                      style={{
+                        marginTop: "8px",
+                        padding: "8px 16px",
+                        background: "linear-gradient(135deg, #6366f1, #8b5cf6)",
+                        border: "none",
+                        borderRadius: "8px",
+                        color: "#fff",
+                        cursor: "pointer",
+                        fontWeight: 600
+                      }}
+                    >
+                      Salvar Token
+                    </button>
+
+                    {githubStatus && (
+                      <span style={{ marginLeft: "12px", color: "#4ade80", fontSize: "0.85rem" }}>
+                        {githubStatus}
+                      </span>
+                    )}
+
+                    <label style={{ display: "block", marginTop: "16px" }}>
+                      <span style={{ fontSize: "0.85rem", color: "#aaa" }}>Repositório (owner/repo)</span>
+                      <input
+                        value={githubRepo}
+                        onChange={e => setGithubRepo(e.target.value)}
+                        placeholder="Edrim2/Nexora-IA"
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          marginTop: "4px",
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          fontSize: "0.9rem"
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <span style={{ fontSize: "0.85rem", color: "#aaa" }}>Branch</span>
+                      <input
+                        value={githubBranch}
+                        onChange={e => setGithubBranch(e.target.value)}
+                        placeholder="main"
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          marginTop: "4px",
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          fontSize: "0.9rem"
+                        }}
+                      />
+                    </label>
+
+                    <label style={{ display: "block", marginTop: "12px" }}>
+                      <span style={{ fontSize: "0.85rem", color: "#aaa" }}>Caminho do arquivo</span>
+                      <input
+                        value={githubFile}
+                        onChange={e => setGithubFile(e.target.value)}
+                        placeholder="src/App.tsx"
+                        style={{
+                          width: "100%",
+                          padding: "8px 12px",
+                          marginTop: "4px",
+                          background: "rgba(255,255,255,0.05)",
+                          border: "1px solid rgba(255,255,255,0.1)",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          fontSize: "0.9rem"
+                        }}
+                      />
+                    </label>
+
+                    <div style={{ display: "flex", gap: "8px", marginTop: "12px" }}>
+                      <button
+                        onClick={async () => {
+                          try {
+                            const [owner, repo] = githubRepo.split("/");
+                            const file = await githubService.getFile(
+                              { owner, repo, branch: githubBranch },
+                              githubFile
+                            );
+                            setGithubContent(file.content);
+                            setGithubStatus("Arquivo carregado!");
+                            setTimeout(() => setGithubStatus(""), 2000);
+                          } catch (e) {
+                            setGithubStatus(`Erro: ${e instanceof Error ? e.message : "desconhecido"}`);
+                          }
+                        }}
+                        style={{
+                          padding: "8px 16px",
+                          background: "rgba(255,255,255,0.1)",
+                          border: "1px solid rgba(255,255,255,0.2)",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          cursor: "pointer"
+                        }}
+                      >
+                        Ler Arquivo
+                      </button>
+
+                      <button
+                        onClick={async () => {
+                          try {
+                            const [owner, repo] = githubRepo.split("/");
+                            const existing = await githubService.getFile(
+                              { owner, repo, branch: githubBranch },
+                              githubFile
+                            ).catch(() => null);
+
+                            await githubService.putFile(
+                              { owner, repo, branch: githubBranch },
+                              githubFile,
+                              githubContent,
+                              `Update ${githubFile} via NEXORA`,
+                              existing?.sha
+                            );
+                            setGithubStatus("Arquivo salvo!");
+                            setTimeout(() => setGithubStatus(""), 2000);
+                          } catch (e) {
+                            setGithubStatus(`Erro: ${e instanceof Error ? e.message : "desconhecido"}`);
+                          }
+                        }}
+                        style={{
+                          padding: "8px 16px",
+                          background: "linear-gradient(135deg, #22c55e, #16a34a)",
+                          border: "none",
+                          borderRadius: "8px",
+                          color: "#fff",
+                          cursor: "pointer",
+                          fontWeight: 600
+                        }}
+                      >
+                        Salvar Arquivo
+                      </button>
+                    </div>
+
+                    <textarea
+                      value={githubContent}
+                      onChange={e => setGithubContent(e.target.value)}
+                      placeholder="Conteúdo do arquivo..."
+                      rows={10}
+                      style={{
+                        width: "100%",
+                        marginTop: "12px",
+                        padding: "12px",
+                        background: "rgba(0,0,0,0.3)",
+                        border: "1px solid rgba(255,255,255,0.1)",
+                        borderRadius: "8px",
+                        color: "#fff",
+                        fontFamily: "monospace",
+                        fontSize: "0.85rem",
+                        resize: "vertical"
+                      }}
+                    />
+
+                    {githubStatus && (
+                      <div style={{ marginTop: "8px", color: "#4ade80", fontSize: "0.85rem" }}>
+                        {githubStatus}
+                      </div>
+                    )}
+
+                    <small style={{ display: "block", marginTop: "12px", color: "#666" }}>
+                      Configure seu token GitHub nas Configurações (ícone de engrenagem).
+                      O token precisa de permissão "Contents: Read and write".
+                    </small>
+                  </div>
+                </div>
               ) : section !== "chat" ? (
                 <div className="module-note">
                   <Sparkles size={18} />
@@ -569,6 +788,27 @@ function saveSettings() {
                     <option key={m} value={m}>{m}</option>
                   ))}
                 </select>
+              </label>
+
+              <label>
+                <span>Token GitHub (opcional)</span>
+                <input
+                  type="password"
+                  value={githubToken}
+                  onChange={e => setGithubToken(e.target.value)}
+                  placeholder="ghp_... ou github_pat_..."
+                />
+                <small>
+                  Para modificar repositórios. Obtenha em:{" "}
+                  <a
+                    href="https://github.com/settings/personal-access-tokens"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    github.com/settings
+                  </a>
+                  . Permissão: "Contents: Read and write"
+                </small>
               </label>
 
               <button className="save-btn" onClick={saveSettings}>
