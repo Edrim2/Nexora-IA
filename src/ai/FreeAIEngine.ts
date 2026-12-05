@@ -27,7 +27,7 @@ const PROVIDERS: Record<string, ProviderInfo> = {
   pollinations: {
     name: "Pollinations (Gratuito, sem chave)",
     baseUrl: "https://text.pollinations.ai/openai/v1/chat/completions",
-    defaultModel: "openai",
+    defaultModel: "deepseek",
     models: [
       "openai",
       "mistral",
@@ -158,7 +158,13 @@ export class FreeAIEngine implements AIEngine {
       throw new Error("Configure a chave de API nas configurações.");
     }
 
+    const systemPrompt: ChatMessage = {
+      role: "system",
+      content: "Você é um assistente de programação especializado. Sempre responda em português. Ao fornecer código, use blocos de código com a linguagem (```python, ```javascript, etc.), inclua comentários explicativos e forneça código completo e funcional. Seja conciso mas completo. Para perguntas de código, priorize soluções práticas e corretas."
+    };
+
     const messages: ChatMessage[] = [
+      systemPrompt,
       ...options.history,
       { role: "user", content: cleanPrompt }
     ];
