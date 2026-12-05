@@ -11,6 +11,7 @@ import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 
 import { GitHubService } from "./services/GitHubService";
+import { UpdateService } from "./services/UpdateService";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
@@ -37,6 +38,7 @@ const freeEngine = new FreeAIEngine(effectiveConfig);
 
 const savedGitHubToken = storage.get<string>("nexora_github_token") || "";
 const githubService = new GitHubService(savedGitHubToken);
+const updateService = new UpdateService();
 
 const engine = new HybridEngine({
   local: new LocalEngine(),
@@ -82,8 +84,19 @@ export default function App() {
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [storageInfo, setStorageInfo] = useState<AppStorageInfo | null>(null);
   const [compatibility, setCompatibility] = useState<CompatibilityResult | null>(null);
+  const [updateInfo, setUpdateInfo] = useState<{ version: string; notes?: string; url?: string } | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    updateService.requestPermission();
+    updateService.check().then(info => {
+      if (info) {
+        setUpdateInfo(info);
+        updateService.notify(info);
+      }
+    });
+  }, []);
 
   useEffect(() => {
     nexoraRuntime.initialize().then(status => {
@@ -200,6 +213,13 @@ export default function App() {
           </button>
           <span className="top-status"><i />{deviceInfo?.online ? "Online" : "Offline"}</span>
         </header>
+
+        {updateInfo && (
+          <div style={{ background: "linear-gradient(135deg,#6366f1,#8b5cf6)", color: "#fff", padding: "8px 16px", fontSize: "0.85rem", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+            <span>🚀 Nova versão {updateInfo.version} disponível! {updateInfo.notes}</span>
+            <button onClick={() => setUpdateInfo(null)} style={{ background: "transparent", border: "none", color: "#fff", cursor: "pointer", fontSize: "1rem" }}>✕</button>
+          </div>
+        )}
 
         {section === "chat" && (
           <div className={`content ${messages.length > 0 ? "has-messages" : ""}`} role="main">
