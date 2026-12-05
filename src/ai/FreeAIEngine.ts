@@ -26,7 +26,7 @@ interface ProviderInfo {
 const PROVIDERS: Record<string, ProviderInfo> = {
   pollinations: {
     name: "Pollinations (Gratuito, sem chave)",
-    baseUrl: "https://text.pollinations.ai/openai/chat/completions",
+    baseUrl: "https://text.pollinations.ai/openai/v1/chat/completions",
     defaultModel: "openai",
     models: [
       "openai",
