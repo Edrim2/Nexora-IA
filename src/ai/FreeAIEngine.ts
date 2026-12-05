@@ -101,6 +101,16 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     freeTier: "Uso gratuito com limites",
     openAICompatible: false,
     noKeyRequired: false
+  },
+  custom: {
+    name: "Servidor local (Ollama/celular antigo)",
+    baseUrl: "",
+    defaultModel: "phi3:mini",
+    models: ["phi3:mini", "llama3.2:1b", "qwen2.5:0.5b"],
+    keyUrl: "",
+    freeTier: "Roda no seu próprio servidor/celular antigo",
+    openAICompatible: true,
+    noKeyRequired: true
   }
 };
 
@@ -123,6 +133,9 @@ export class FreeAIEngine implements AIEngine {
   async isAvailable(): Promise<boolean> {
     const provider = PROVIDERS[this.config.provider];
     if (!provider) return false;
+    if (this.config.provider === "custom") {
+      return (this.config.baseUrl || "").length > 0;
+    }
     if (provider.noKeyRequired) return true;
     return this.config.apiKey.length > 0;
   }
@@ -179,7 +192,10 @@ export class FreeAIEngine implements AIEngine {
       headers["Authorization"] = `Bearer ${this.config.apiKey}`;
     }
 
-    const response = await fetch(provider.baseUrl, {
+    const baseUrl = this.config.provider === "custom" && this.config.baseUrl
+      ? this.config.baseUrl.replace(/\/+$/, "")
+      : provider.baseUrl;
+    const response = await fetch(baseUrl, {
       method: "POST",
       headers,
       body: JSON.stringify({

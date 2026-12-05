@@ -28,9 +28,9 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 import { StorageService } from "./storage/StorageService";
 
 const storage = new StorageService();
-const savedConfig = storage.get<{ provider: string; apiKey: string; model?: string }>("nexora_ai_config");
+const savedConfig = storage.get<{ provider: string; apiKey: string; model?: string; baseUrl?: string }>("nexora_ai_config");
 // Sempre usa um provedor 100% gratuito e sem chave de API por padrão
-const defaultConfig = { provider: "pollinations", apiKey: "", model: undefined };
+const defaultConfig = { provider: "pollinations", apiKey: "", model: undefined, baseUrl: undefined };
 const effectiveConfig = savedConfig && FreeAIEngine.getProviders()[savedConfig.provider]?.noKeyRequired
   ? savedConfig
   : defaultConfig;
@@ -80,6 +80,7 @@ export default function App() {
   const [provider, setProvider] = useState(effectiveConfig.provider);
   const [apiKey, setApiKey] = useState(effectiveConfig.apiKey);
   const [model, setModel] = useState(effectiveConfig.model || "");
+  const [baseUrl, setBaseUrl] = useState(effectiveConfig.baseUrl || "");
   const [githubToken, setGithubToken] = useState(savedGitHubToken);
   const [deviceInfo, setDeviceInfo] = useState<DeviceInfo | null>(null);
   const [storageInfo, setStorageInfo] = useState<AppStorageInfo | null>(null);
@@ -114,8 +115,8 @@ export default function App() {
   }, [messages, loading]);
 
   const saveSettings = () => {
-    storage.set("nexora_ai_config", { provider, apiKey, model });
-    freeEngine.updateConfig({ provider, apiKey, model });
+    storage.set("nexora_ai_config", { provider, apiKey, model, baseUrl });
+    freeEngine.updateConfig({ provider, apiKey, model, baseUrl });
     githubService.updateToken(githubToken);
     storage.set("nexora_github_token", githubToken);
     setSettingsSaved(true);
@@ -455,6 +456,18 @@ export default function App() {
                     ))}
                   </select>
                 </label>
+
+                {provider === "custom" && (
+                  <label>
+                    <span>URL do servidor (ex.: http://192.168.1.10:11434/v1)</span>
+                    <input
+                      type="text"
+                      value={baseUrl}
+                      onChange={e => setBaseUrl(e.target.value)}
+                      placeholder="http://IP:PORTA/v1"
+                    />
+                  </label>
+                )}
 
                 <label>
                   <span>Token GitHub (opcional)</span>
