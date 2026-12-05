@@ -155,23 +155,48 @@ export default function App() {
 
   const createServer = async () => {
     const api = (window as any).electronAPI;
-    if (!api) {
-      alert("Criação de servidor disponível apenas no app desktop.");
+    // Desktop (Electron)
+    if (api) {
+      let folder: string | null = null;
+      if (serverLocation === "downloads") {
+        folder = await api.getDownloadsPath();
+      } else {
+        folder = await api.selectServerFolder();
+      }
+      if (!folder) return;
+      try {
+        const result = await api.createServer(folder, serverName);
+        setServerCreatedPath(result.path);
+      } catch (e) {
+        alert("Erro ao criar servidor: " + (e as Error).message);
+      }
       return;
     }
-    let folder: string | null = null;
-    if (serverLocation === "downloads") {
-      folder = await api.getDownloadsPath();
-    } else {
-      folder = await api.selectServerFolder();
+    // Mobile/Web: use File System Access API if available
+    if ("showDirectoryPicker" in window) {
+      try {
+        const dirHandle = await (window as any).showDirectoryPicker({ mode: "readwrite" });
+        const serverDir = await dirHandle.getDirectoryHandle(serverName, { create: true });
+        const fileHandle = await serverDir.getFileHandle("server.json", { create: true });
+        const writable = await fileHandle.createWritable();
+        await writable.write(JSON.stringify({ name: serverName, createdAt: new Date().toISOString(), port: 8080 }, null, 2));
+        await writable.close();
+        const readmeHandle = await serverDir.getFileHandle("README.txt", { create: true });
+        const rw = await readmeHandle.createWritable();
+        await rw.write("Servidor NEXORA criado nesta pasta.\n");
+        await rw.close();
+        setServerCreatedPath(serverName);
+      } catch (e) {
+        if ((e as Error).name !== "AbortError") {
+          alert("Erro ao criar servidor: " + (e as Error).message);
+        }
+      }
+      return;
     }
-    if (!folder) return;
-    try {
-      const result = await api.createServer(folder, serverName);
-      setServerCreatedPath(result.path);
-    } catch (e) {
-      alert("Erro ao criar servidor: " + (e as Error).message);
-    }
+    // Fallback: store config in localStorage
+    const cfg = { name: serverName, createdAt: new Date().toISOString(), port: 8080 };
+    localStorage.setItem("nexora_server_" + serverName, JSON.stringify(cfg));
+    setServerCreatedPath(serverName + " (salvo localmente)");
   };
 
   const newChat = () => {
