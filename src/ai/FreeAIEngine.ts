@@ -26,7 +26,7 @@ interface ProviderInfo {
 const PROVIDERS: Record<string, ProviderInfo> = {
   pollinations: {
     name: "Pollinations (Gratuito, sem chave)",
-    baseUrl: "https://text.pollinations.ai",
+    baseUrl: "https://text.pollinations.ai/openai/chat/completions",
     defaultModel: "openai",
     models: [
       "openai",
@@ -38,7 +38,7 @@ const PROVIDERS: Record<string, ProviderInfo> = {
     ],
     keyUrl: "",
     freeTier: "100% gratuito - sem necessidade de chave API",
-    openAICompatible: false,
+    openAICompatible: true,
     noKeyRequired: true
   },
   groq: {
@@ -172,12 +172,16 @@ export class FreeAIEngine implements AIEngine {
   ): Promise<GenerateResult> {
     const model = this.config.model || provider.defaultModel;
 
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json"
+    };
+    if (this.config.apiKey) {
+      headers["Authorization"] = `Bearer ${this.config.apiKey}`;
+    }
+
     const response = await fetch(provider.baseUrl, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "Authorization": `Bearer ${this.config.apiKey}`
-      },
+      headers,
       body: JSON.stringify({
         model,
         messages,
