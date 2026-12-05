@@ -1,7 +1,7 @@
 export class StorageService {
   isAvailable(): boolean {
     try {
-      const key = "__nexora_storage_test__";
+      const key = "__nexora_test__";
       localStorage.setItem(key, "ok");
       localStorage.removeItem(key);
       return true;

@@ -317,3 +317,42 @@ h1{font:600 clamp(29px,5vw,42px)/1.13 'Space Grotesk';letter-spacing:-1.6px;marg
   font-size: 0.85rem;
   color: #fbbf24;
 }
+
+.code-block {
+  margin: 8px 0;
+  border: 1px solid #2a2a3e;
+  border-radius: 8px;
+  overflow: hidden;
+  background: #0d0d1a;
+  font-family: 'Consolas', 'Monaco', monospace;
+}
+
+.code-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 6px 12px;
+  background: #1a1a2e;
+  font-size: 0.7rem;
+  color: #aaa;
+  text-transform: uppercase;
+}
+
+.code-header button {
+  background: #6366f1;
+  border: none;
+  color: #fff;
+  padding: 2px 8px;
+  border-radius: 4px;
+  cursor: pointer;
+  font-size: 0.7rem;
+}
+
+.code-block pre {
+  margin: 0;
+  padding: 12px;
+  overflow-x: auto;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  color: #e2e8f0;
+}

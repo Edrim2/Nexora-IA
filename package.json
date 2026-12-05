@@ -8,7 +8,54 @@
     "build": "tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "android:add": "cap add android",
-    "android:sync": "npm run build && cap sync android"
+    "android:sync": "npm run build && cap sync android",
+    "electron:dev": "concurrently \"vite --host 0.0.0.0\" \"wait-on http://localhost:5173 && electron .\"",
+    "electron:build": "npm run build && electron-builder",
+    "electron:build:win": "npm run build && electron-builder --win --x64",
+    "electron:build:win32": "npm run build && electron-builder --win --ia32",
+    "electron:build:portable": "npm run build && electron-builder --win portable"
+  },
+  "main": "electron/main.cjs",
+  "build": {
+    "appId": "br.com.edrim2.nexoraai",
+    "productName": "Nexora AI",
+    "copyright": "Copyright © 2026 Edrim2",
+    "directories": {
+      "output": "dist-electron"
+    },
+    "files": [
+      "dist/**/*",
+      "electron/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": ["x64"]
+        },
+        {
+          "target": "portable",
+          "arch": ["x64"]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "publisherName": "Edrim2",
+      "artifactName": "Nexora-AI-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Nexora AI",
+      "uninstallDisplayName": "Nexora AI"
+    },
+    "portable": {
+      "artifactName": "Nexora-AI-Portable-${version}-${arch}.${ext}"
+    },
+    "electronDownload": {
+      "mirror": "https://npmmirror.com/mirrors/electron/"
+    }
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
@@ -22,7 +69,11 @@
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",
     "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.0.1",
+    "electron": "^31.0.0",
+    "electron-builder": "^24.13.3",
     "typescript": "~5.6.2",
-    "vite": "^6.0.5"
+    "vite": "^6.0.5",
+    "wait-on": "^8.0.1"
   }
 }

@@ -1,4 +1,3 @@
-
 import { routeRequest, type CoreEnv } from "./router";
 
 export default {

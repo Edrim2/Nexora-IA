@@ -82,30 +82,59 @@ export class GitHubService {
     content: string,
     message: string,
     sha?: string
-  ): Promise<{ commit: { sha: string } }> {
-    const body: Record<string, unknown> = {
-      message,
-      content: btoa(unescape(encodeURIComponent(content))),
-      branch: repo.branch
-    };
-
-    if (sha) {
-      body.sha = sha;
-    }
-
-    return this.request(
+  ): Promise<string> {
+    const data = await this.request(
       "PUT",
       `/repos/${repo.owner}/${repo.repo}/contents/${filePath}`,
-      body
-    ) as Promise<{ commit: { sha: string } }>;
+      {
+        message,
+        content: btoa(unescape(encodeURIComponent(content))),
+        branch: repo.branch,
+        sha
+      }
+    ) as { content: { sha: string } };
+
+    return data.content.sha;
+  }
+
+  // List directory contents
+  async listFiles(repo: GitHubRepo, path: string = ""): Promise<GitHubFile[]> {
+    const data = await this.request(
+      "GET",
+      `/repos/${repo.owner}/${repo.repo}/contents/${path}?ref=${repo.branch}`
+    ) as Array<{ name: string; path: string; sha: string; size: number; type: string }>;
+
+    return data
+      .filter(item => item.type === "file")
+      .map(item => ({
+        path: item.path,
+        content: "",
+        sha: item.sha,
+        size: item.size
+      }));
+  }
+
+  // Create a new repository
+  async createRepo(name: string, privateRepo: boolean = true): Promise<string> {
+    const data = await this.request(
+      "POST",
+      "/user/repos",
+      {
+        name,
+        private: privateRepo,
+        auto_init: true
+      }
+    ) as { full_name: string };
+
+    return data.full_name;
   }
 
   // Delete a file
   async deleteFile(
     repo: GitHubRepo,
     filePath: string,
-    message: string,
-    sha: string
+    sha: string,
+    message: string
   ): Promise<void> {
     await this.request(
       "DELETE",
@@ -118,59 +147,55 @@ export class GitHubService {
     );
   }
 
-  // List directory contents
-  async listDir(repo: GitHubRepo, dirPath: string = ""): Promise<Array<{ name: string; path: string; type: string }>> {
-    const data = await this.request(
-      "GET",
-      `/repos/${repo.owner}/${repo.repo}/contents/${dirPath}?ref=${repo.branch}`
-    );
-
-    if (Array.isArray(data)) {
-      return data.map((item: { name: string; path: string; type: string }) => ({
-        name: item.name,
-        path: item.path,
-        type: item.type
-      }));
-    }
-
-    return [];
-  }
-
-  // Create a branch
-  async createBranch(repo: GitHubRepo, newBranch: string, fromBranch?: string): Promise<void> {
+  // Create a new branch
+  async createBranch(
+    repo: GitHubRepo,
+    branchName: string,
+    fromBranch?: string
+  ): Promise<void> {
     const sourceBranch = fromBranch || repo.branch;
-    
+
     // Get the SHA of the source branch
     const refData = await this.request(
       "GET",
-      `/repos/${repo.owner}/${repo.repo}/git/ref/heads/${sourceBranch}`
+      `/repos/${repo.owner}/${repo.repo}/git/refs/heads/${sourceBranch}`
     ) as { object: { sha: string } };
 
+    // Create the new branch
     await this.request(
       "POST",
       `/repos/${repo.owner}/${repo.repo}/git/refs`,
       {
-        ref: `refs/heads/${newBranch}`,
+        ref: `refs/heads/${branchName}`,
         sha: refData.object.sha
       }
     );
   }
 
-  // Create a commit (for multiple files)
-  async createCommit(
+  // Get repository tree
+  async getTree(repo: GitHubRepo, recursive: boolean = false): Promise<Array<{ path: string; type: string; sha: string }>> {
+    const data = await this.request(
+      "GET",
+      `/repos/${repo.owner}/${repo.repo}/git/trees/${repo.branch}?recursive=${recursive}`
+    ) as { tree: Array<{ path: string; type: string; sha: string }> };
+
+    return data.tree;
+  }
+
+  // Commit multiple files at once
+  async commitFiles(
     repo: GitHubRepo,
     files: Array<{ path: string; content: string }>,
     message: string
   ): Promise<string> {
-    // Get current commit SHA
+    // Get current tree SHA
     const refData = await this.request(
       "GET",
-      `/repos/${repo.owner}/${repo.repo}/git/ref/heads/${repo.branch}`
+      `/repos/${repo.owner}/${repo.repo}/git/refs/heads/${repo.branch}`
     ) as { object: { sha: string } };
 
     const currentCommitSha = refData.object.sha;
 
-    // Get current tree
     const commitData = await this.request(
       "GET",
       `/repos/${repo.owner}/${repo.repo}/git/commits/${currentCommitSha}`
