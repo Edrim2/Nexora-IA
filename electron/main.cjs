@@ -101,3 +101,32 @@ ipcMain.handle('app:getVersion', () => {
 ipcMain.handle('app:getPlatform', () => {
   return process.platform;
 });
+
+ipcMain.handle('server:selectFolder', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(mainWindow, {
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (canceled || !filePaths || !filePaths[0]) return null;
+  return filePaths[0];
+});
+
+ipcMain.handle('server:getDownloads', async () => {
+  return app.getPath('downloads');
+});
+
+ipcMain.handle('server:create', async (event, { folder, name }) => {
+  const serverDir = path.join(folder, name || 'nexora-server');
+  if (!fs.existsSync(serverDir)) {
+    fs.mkdirSync(serverDir, { recursive: true });
+  }
+  const configPath = path.join(serverDir, 'server.json');
+  const config = {
+    name: name || 'nexora-server',
+    createdAt: new Date().toISOString(),
+    port: 8080
+  };
+  fs.writeFileSync(configPath, JSON.stringify(config, null, 2), 'utf-8');
+  // Create a README
+  fs.writeFileSync(path.join(serverDir, 'README.txt'), 'Servidor NEXORA criado nesta pasta.\n', 'utf-8');
+  return { path: serverDir, config };
+});

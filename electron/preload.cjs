@@ -6,5 +6,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   showMessage: (options) => ipcRenderer.invoke('dialog:showMessage', options),
   getVersion: () => ipcRenderer.invoke('app:getVersion'),
   getPlatform: () => ipcRenderer.invoke('app:getPlatform'),
+  selectServerFolder: () => ipcRenderer.invoke('server:selectFolder'),
+  getDownloadsPath: () => ipcRenderer.invoke('server:getDownloads'),
+  createServer: (folder, name) => ipcRenderer.invoke('server:create', { folder, name }),
   onMenuAction: (callback) => ipcRenderer.on('menu-action', (event, action) => callback(action))
 });

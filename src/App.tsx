@@ -86,10 +86,19 @@ export default function App() {
   const [storageInfo, setStorageInfo] = useState<AppStorageInfo | null>(null);
   const [compatibility, setCompatibility] = useState<CompatibilityResult | null>(null);
   const [updateInfo, setUpdateInfo] = useState<{ version: string; notes?: string; url?: string } | null>(null);
+  const [showServerModal, setShowServerModal] = useState(false);
+  const [serverLocation, setServerLocation] = useState<"dedicated" | "downloads">("dedicated");
+  const [serverName, setServerName] = useState("nexora-server");
+  const [serverCreatedPath, setServerCreatedPath] = useState<string | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
+    // Auto-prompt server creation on first run (Electron only)
+    if ((window as any).electronAPI && !localStorage.getItem("nexora_server_prompted")) {
+      localStorage.setItem("nexora_server_prompted", "1");
+      setShowServerModal(true);
+    }
     updateService.requestPermission();
     updateService.check().then(info => {
       if (info) {
@@ -141,6 +150,27 @@ export default function App() {
     } finally {
       setLoading(false);
       textareaRef.current?.focus();
+    }
+  };
+
+  const createServer = async () => {
+    const api = (window as any).electronAPI;
+    if (!api) {
+      alert("Criação de servidor disponível apenas no app desktop.");
+      return;
+    }
+    let folder: string | null = null;
+    if (serverLocation === "downloads") {
+      folder = await api.getDownloadsPath();
+    } else {
+      folder = await api.selectServerFolder();
+    }
+    if (!folder) return;
+    try {
+      const result = await api.createServer(folder, serverName);
+      setServerCreatedPath(result.path);
+    } catch (e) {
+      alert("Erro ao criar servidor: " + (e as Error).message);
     }
   };
 
@@ -405,6 +435,39 @@ export default function App() {
                   <p style={{ margin: 0, fontSize: "0.9rem", color: "#aaa" }}>Configure o token nas configurações</p>
                 </div>
               )}
+            </div>
+          </div>
+        )}
+
+        {showServerModal && (
+          <div className="settings-modal" onClick={() => setShowServerModal(false)}>
+            <div className="settings-panel" onClick={e => e.stopPropagation()}>
+              <div className="settings-header">
+                <h2>Criar servidor NEXORA</h2>
+                <button onClick={() => setShowServerModal(false)} aria-label="Fechar"><X size={20} /></button>
+              </div>
+              <div className="settings-body">
+                <p style={{ color: "#aaa", fontSize: "0.9rem" }}>
+                  Deseja criar um servidor próprio no seu computador/celular? Ele será criado em uma pasta dedicada.
+                </p>
+                <label>
+                  <span>Nome do servidor</span>
+                  <input value={serverName} onChange={e => setServerName(e.target.value)} />
+                </label>
+                <label>
+                  <span>Local</span>
+                  <select value={serverLocation} onChange={e => setServerLocation(e.target.value as "dedicated" | "downloads")}>
+                    <option value="dedicated">Pasta dedicada (escolher)</option>
+                    <option value="downloads">Pasta de Downloads</option>
+                  </select>
+                </label>
+                <button className="save-btn" onClick={createServer}>Criar servidor</button>
+                {serverCreatedPath && (
+                  <div style={{ marginTop: 10, color: "#4ade80", fontSize: "0.85rem" }}>
+                    ✅ Servidor criado em: {serverCreatedPath}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}
