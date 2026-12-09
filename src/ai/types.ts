@@ -18,6 +18,8 @@ export interface GenerateOptions {
   systemPrompt?: string;
   /** LocalAI v1.0.0: correlação, ecoada na resposta. */
   requestId?: string;
+  /** Modelo solicitado no provedor (ex.: GitHub Copilot / GitHub Models). */
+  model?: string;
 }
 
 export interface GenerateResult {
@@ -34,6 +36,8 @@ export interface AIEngine {
     prompt: string,
     options: GenerateOptions
   ): Promise<GenerateResult>;
+  /** Modelos disponíveis no provedor. Opcional; quando ausente, o provedor não lista. */
+  listModels?: (options?: { signal?: AbortSignal }) => Promise<string[]>;
 }
 
 export class EngineUnavailableError extends Error {

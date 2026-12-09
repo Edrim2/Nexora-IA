@@ -34,7 +34,9 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 
 const localEngine = new LocalEngine();
 
-const core = createNexoraCore();
+const core = createNexoraCore({
+  copilotToken: typeof localStorage !== "undefined" ? localStorage.getItem("nexora.copilot.token") ?? undefined : undefined
+});
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");

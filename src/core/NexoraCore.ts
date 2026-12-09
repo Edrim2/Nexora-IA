@@ -64,10 +64,12 @@ export interface GenerateOptionsInput {
   temperature?: number;
   systemPrompt?: string;
   requestId?: string;
+  model?: string;
 }
 
 /** Id do provedor remoto registrado por `createDefaultRegistry` quando há URL configurada. */
 const REMOTE_ID = "nexora-core";
+const COPILOT_ID = "copilot";
 
 export class NexoraCore {
   readonly modules: readonly ModuleDescriptor[] = NEXORA_MODULES;
@@ -111,14 +113,24 @@ export class NexoraCore {
       maxTokens: options.maxTokens,
       temperature: options.temperature,
       systemPrompt: options.systemPrompt,
-      requestId: options.requestId
+      requestId: options.requestId,
+      model: options.model
     };
 
     if (mode === "auto") {
       return new AutoProviderEngine(this.registry).generate(clean, generateOptions);
     }
 
-    const targetId = mode === "cloud" ? REMOTE_ID : "local";
+    let cloudId: string = REMOTE_ID;
+    if (mode === "cloud" && this.registry.has(COPILOT_ID)) {
+      const copilotProvider = this.registry.get(COPILOT_ID);
+      const copilotAvailable = copilotProvider
+        ? await copilotProvider.engine.isAvailable().catch(() => false)
+        : false;
+      if (copilotAvailable) cloudId = COPILOT_ID;
+    }
+
+    const targetId = mode === "cloud" ? cloudId : "local";
     const provider = this.registry.get(targetId);
     if (!provider) throw new EngineUnavailableError(mode);
 
@@ -128,12 +140,27 @@ export class NexoraCore {
 
     return provider.engine.generate(clean, generateOptions);
   }
+
+  /** Modelos disponíveis no provedor padrão (ou no informado). */
+  async listModels(): Promise<string[]> {
+    const def = this.registry.getDefault();
+    const provider = def ? this.registry.get(def.id) : undefined;
+    if (!provider) return [];
+    const listModels = (provider.engine as { listModels?: (options?: { signal?: AbortSignal }) => Promise<string[]> }).listModels;
+    if (!listModels) return [];
+    return listModels({}).catch(() => []);
+  }
 }
 
-/** Monta o Core com o motor local padrão e, opcionalmente, um servidor próprio. */
+/** Monta o Core com o provedor padrão (GitHub Copilot quando há token) e, opcionalmente, um servidor local. */
 export function createNexoraCore(options: {
   localBaseUrl?: string;
   cloudBaseUrl?: string;
+  copilotToken?: string;
 } = {}): NexoraCore {
-  return new NexoraCore(createDefaultRegistry(options));
+  return new NexoraCore(createDefaultRegistry({
+    localBaseUrl: options.localBaseUrl,
+    cloudBaseUrl: options.cloudBaseUrl,
+    copilotToken: options.copilotToken
+  }));
 }

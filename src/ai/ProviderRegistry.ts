@@ -1,4 +1,5 @@
 import { CloudEngine } from "./CloudEngine.ts";
+import { CopilotEngine } from "./CopilotEngine.ts";
 import { LocalEngine } from "./LocalEngine.ts";
 import type { AIEngine } from "./types.ts";
 
@@ -76,8 +77,24 @@ export class ProviderRegistry {
 export function createDefaultRegistry(options: {
   localBaseUrl?: string;
   cloudBaseUrl?: string;
+  copilotToken?: string;
+  defaultId?: string;
 } = {}): ProviderRegistry {
-  const registry = new ProviderRegistry("local");
+  const copilotToken = options.copilotToken;
+  const defaultId = options.defaultId ?? (copilotToken ? "copilot" : "local");
+  const registry = new ProviderRegistry(defaultId);
+
+  // Provedor GitHub Copilot (GitHub Models) — padrão quando há token configurado.
+  if (copilotToken) {
+    registry.register({
+      id: "copilot",
+      label: "GitHub Copilot",
+      kind: "cloud",
+      cost: "free",
+      offline: false,
+      engine: new CopilotEngine({ token: copilotToken })
+    });
+  }
 
   registry.register({
     id: "local",

@@ -200,6 +200,14 @@ Gerenciador de projetos · Conexão GitHub · Explorador de arquivos · Chat de 
 Histórico de alterações · Painel de testes · Relatórios de diagnóstico · Prévia de alterações (diff) ·
 Controle de execução do agente · Terminal Linux virtual (v86 + serial + 9p).
 
+### Provedores de IA (GitHub Copilot como padrão)
+
+- `CopilotEngine` (GitHub Models, API OpenAI-compatible) com token do GitHub.
+- `ProviderRegistry` / `NexoraCore`: provedores `copilot` (padrão quando há token), `local` (llama.cpp) e `nexora-core` (servidor próprio).
+- `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
+- `CopilotEngine.listModels` lista modelos via GitHub Models; `GenerateOptions.model` permite escolher modelo.
+- O chat (`runChatTurn`) usa modo `auto`, então com token configurado o default é o **GitHub Copilot**.
+
 ### Pesquisa (real)
 
 Caderno persistente · perguntas · fontes (com verificação) · conclusões com nível de confiança ·

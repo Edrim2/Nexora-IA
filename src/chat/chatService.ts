@@ -76,7 +76,9 @@ export async function runChatTurn(
       maxTokens: options.maxTokens,
       systemPrompt: buildSystemPrompt(loadFacts(options.store))
     },
-    "local"
+    // Modo automático: usa o provedor padrão (GitHub Copilot quando configurado)
+    // com fallback real para o motor local (llama.cpp).
+    "auto"
   );
 
   return { text: stripMarkdown(result.text), sources, failures, kind: "answer" };
