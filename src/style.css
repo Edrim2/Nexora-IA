@@ -239,6 +239,11 @@ select{background:#100e18;border:1px solid #30283c;border-radius:8px;color:#f1ee
 .editor-panel{min-height:420px}
 .code-editor{flex:1;min-height:330px;width:100%;resize:vertical;background:#0d0b13;border:1px solid #30283c;border-radius:8px;color:#e9e2f0;padding:11px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.55;tab-size:2;outline:none}
 .code-editor:focus{border-color:#62448a}
+.linux-terminal{display:flex;flex-direction:column;gap:9px;min-height:0}
+.linux-toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.terminal-container{position:relative;flex:1 1 auto;height:430px;min-height:300px;border:1px solid #2a2333;border-radius:8px;background:#0a0a12;overflow:hidden}
+.terminal-container .xterm{position:absolute;top:0;left:0;right:0;bottom:0}
+.terminal-status{font-size:10px;color:#8d8499}
 
 .project-list{display:flex;flex-direction:column;gap:5px;max-height:380px;overflow-y:auto}
 .project-row{display:flex;align-items:center;gap:5px;padding:7px 8px;border:1px solid #2a2333;border-radius:8px;background:#100e18}

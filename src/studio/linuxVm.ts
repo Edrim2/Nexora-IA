@@ -1,0 +1,302 @@
+/**
+ * NEXORA Linux VM — emulador serial (v86) + gerenciamento do workspace virtual.
+ *
+ * Usa o emulador x86 em WebAssembly (v86) com o guest Linux (Buildroot/busybox)
+ * exposto via serial port. Um filesystem virtual 9p dá acesso ao workspace
+ * dentro do guest; o estado dos arquivos é persistido pelo app (localStorage).
+ */
+import {
+  LINUX_WORKSPACE_KEY,
+  decodeWorkspace,
+  encodeWorkspace,
+  normalizeWorkspacePath
+} from "./linuxWorkspace.ts";
+
+export type LinuxVmStatus = "idle" | "loading" | "booting" | "ready" | "stopping" | "error";
+
+export interface LinuxVmState {
+  status: LinuxVmStatus;
+  booted: boolean;
+  bootError: string | null;
+  output: string;
+}
+
+interface SerialLike {
+  serial0_send: (data: string) => void;
+}
+
+interface Vm9pLike {
+  read_dir?: (dir: string) => Promise<string[]>;
+  read_file?: (file: string) => Promise<Uint8Array | null>;
+  stat?: (path: string) => Promise<{ type?: number } | null>;
+}
+
+interface V86Like extends SerialLike {
+  add_listener: (event: string, listener: (byte: number) => void) => void;
+  remove_listener?: (event: string, listener: (byte: number) => void) => void;
+  destroy?: () => Promise<void>;
+}
+
+interface V86Ctor {
+  new (options: Record<string, unknown>): V86Like;
+}
+
+const PROMPT = "%~ ";
+const MAX_OUTPUT = 262144;
+const BASE_URL = (import.meta as unknown as { env: Record<string, string> }).env?.BASE_URL ?? "/";
+const V86_SCRIPT_URL = `${BASE_URL}nexora-linux/libv86.js`;
+const V86_WASM_URL = `${BASE_URL}nexora-linux/v86.wasm`;
+const V86_FALLBACK_URL = `${BASE_URL}nexora-linux/v86-fallback.wasm`;
+const BIOS_URL = `${BASE_URL}nexora-linux/bios/seabios.bin`;
+const VGABIOS_URL = `${BASE_URL}nexora-linux/bios/vgabios.bin`;
+const BZIMAGE_URL = `${BASE_URL}nexora-linux/buildroot-bzimage68.bin`;
+const BOOT_TIMEOUT_MS = 90000;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+export class LinuxVm {
+  private emulator: V86Like | null = null;
+  private v86Ctor: V86Ctor | null = null;
+  private listeners = new Set<(state: LinuxVmState) => void>();
+  private output = "";
+  private status: LinuxVmStatus = "idle";
+  private booted = false;
+  private bootError: string | null = null;
+  private bootingPromise: Promise<void> | null = null;
+  private outputMax = MAX_OUTPUT;
+  private serialWriter: ((data: string) => void) | null = null;
+  private vmFiles: Record<string, string> = {};
+
+  getState(): LinuxVmState {
+    return { status: this.status, booted: this.booted, bootError: this.bootError, output: this.output };
+  }
+
+  subscribe = (listener: (state: LinuxVmState) => void): (() => void) => {
+    this.listeners.add(listener);
+    listener(this.getState());
+    return () => { this.listeners.delete(listener); };
+  };
+
+  private emit(): void {
+    const state = this.getState();
+    this.listeners.forEach(listener => listener(state));
+  }
+
+  private setStatus(status: LinuxVmStatus, bootError: string | null = this.bootError): void {
+    this.status = status;
+    this.bootError = bootError;
+    this.emit();
+  }
+
+  boot(): Promise<void> {
+    if (this.bootingPromise) return this.bootingPromise;
+    if (this.emulator) {
+      if (this.booted && this.status === "ready") return Promise.resolve();
+    }
+    this.bootingPromise = this.bootInternal().finally(() => { this.bootingPromise = null; });
+    return this.bootingPromise;
+  }
+
+  private async bootInternal(): Promise<void> {
+    this.setStatus("loading");
+    try {
+      const V86 = await this.loadV86();
+      this.setStatus("booting");
+      const emulator = new V86({
+        wasm_path: V86_WASM_URL,
+        bios: { url: BIOS_URL },
+        vga_bios: { url: VGABIOS_URL },
+        bzimage: { url: BZIMAGE_URL, async: false },
+        filesystem: {},
+        cmdline: "tsc=reliable mitigations=off random.trust_cpu=on",
+        autostart: true,
+        disable_keyboard: true,
+        disable_speaker: true,
+        memory_size: 64 * 1024 * 1024,
+        vga_memory_size: 8 * 1024 * 1024
+      });
+      this.emulator = emulator;
+      emulator.add_listener("serial0-output-byte", byte => this.handleSerialByte(byte));
+      await this.waitForReady();
+      this.booted = true;
+      this.setStatus("ready");
+    } catch (error) {
+      this.bootError = error instanceof Error ? error.message : "Falha ao iniciar o Linux.";
+      this.setStatus("error");
+      try { await this.emulator?.destroy?.(); } catch { /* ignorar */ }
+      this.emulator = null;
+      this.booted = false;
+      throw error;
+    }
+  }
+
+  private async waitForReady(): Promise<void> {
+    const deadline = Date.now() + BOOT_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (this.output.trimEnd().endsWith(PROMPT.trimEnd()) || this.output.includes("%~")) {
+        break;
+      }
+      await sleep(100);
+    }
+    if (Date.now() >= deadline) throw new Error("Boot do Linux expirou antes de exibir o prompt.");
+    await this.sendCommand("mkdir -p /workspace");
+    await this.sendCommand("mount -t 9p -o trans=virtio,version=9p2000.L host9p /workspace");
+    await this.sendCommand("cd /workspace");
+  }
+
+  private async sendCommand(command: string): Promise<string> {
+    const emulator = this.emulator as SerialLike | null;
+    if (!emulator?.serial0_send) throw new Error("Emulador serial indisponível.");
+    const marker = this.output.length;
+    emulator.serial0_send(`${command}\n`);
+    const start = Date.now();
+    return await new Promise<string>((resolve) => {
+      const tick = () => {
+        const text = this.output;
+        if (text.endsWith(PROMPT) && text.length > marker + PROMPT.length + 1) {
+          resolve(text.slice(marker));
+        } else if (Date.now() - start > 30000) {
+          resolve(text.slice(marker));
+          return;
+        } else {
+          setTimeout(tick, 60);
+        }
+      };
+      tick();
+    });
+  }
+
+  private handleSerialByte(byte: number): void {
+    const ch = String.fromCharCode(byte);
+    this.output += ch;
+    if (this.output.length > this.outputMax) {
+      this.output = this.output.slice(-this.outputMax);
+    }
+    this.serialWriter?.(ch);
+  }
+
+  setSerialWriter(writer: ((data: string) => void) | null): void {
+    this.serialWriter = writer;
+  }
+
+  async stop(): Promise<void> {
+    if (!this.emulator) {
+      this.status = "idle";
+      this.emit();
+      return;
+    }
+    try { await this.emulator.destroy?.(); } catch { /* ignorar */ }
+    this.emulator = null;
+    this.booted = false;
+    this.status = "stopping";
+    this.emit();
+    await sleep(50);
+    this.status = "idle";
+    this.emit();
+  }
+
+  async ensureV86Script(): Promise<V86Ctor> {
+    if (this.v86Ctor) return this.v86Ctor;
+    await this.loadScript();
+    const w = window as unknown as Record<string, unknown>;
+    const Ctor = w.V86;
+    if (typeof Ctor !== "function") throw new Error("v86 não expôs o construtor V86.");
+    this.v86Ctor = Ctor as V86Ctor;
+    return this.v86Ctor;
+  }
+
+  private async loadV86(): Promise<V86Ctor> {
+    const V86 = await this.ensureV86Script();
+    this.v86Ctor = V86;
+    return V86;
+  }
+
+  private async loadScript(): Promise<void> {
+    if (document.querySelector("script[data-nexora-v86]")) return;
+    await new Promise<void>((resolve, reject) => {
+      const existing = document.querySelector<HTMLScriptElement>("script[data-nexora-v86]");
+      if (existing) { existing.addEventListener("load", () => resolve()); existing.addEventListener("error", () => reject(new Error("Falha ao carregar v86."))); return; }
+      const script = document.createElement("script");
+      script.src = V86_SCRIPT_URL;
+      script.dataset.nexoraV86 = "true";
+      script.onload = () => resolve();
+      script.onerror = () => reject(new Error("Falha ao carregar v86."));
+      document.head.appendChild(script);
+    });
+  }
+
+  async pushProjectToVm(files: Record<string, string>): Promise<void> {
+    const emulator = this.emulator as (SerialLike & { create_file?: (file: string, data: Uint8Array) => Promise<unknown> }) | null;
+    if (!emulator?.create_file) throw new Error("Filesystem 9p indisponível.");
+    const paths = Object.keys(files);
+    const mkdirs = new Set<string>();
+    for (const path of paths) {
+      const norm = normalizeWorkspacePath(path);
+      const idx = norm.lastIndexOf("/");
+      const dir = idx > 0 ? norm.slice(0, idx) : "";
+      if (dir) mkdirs.add(dir);
+    }
+    const mkdirCmd = [...mkdirs].map(d => `/workspace/${d}`).join(" ");
+    if (mkdirCmd) {
+      await this.sendCommand(`mkdir -p ${mkdirCmd}`);
+    }
+    for (const path of paths) {
+      const norm = normalizeWorkspacePath(path);
+      await emulator.create_file(`/${norm}`, new TextEncoder().encode(files[path] ?? ""));
+    }
+    this.vmFiles = Object.fromEntries(Object.entries(files).map(([p, c]) => [normalizeWorkspacePath(p), c]));
+    this.persistVmWorkspace();
+  }
+
+  async readVmWorkspace(): Promise<Record<string, string>> {
+    const emulator = this.emulator as (SerialLike & { fs9p?: Vm9pLike }) | null;
+    const fs9p = emulator?.fs9p;
+    if (!fs9p?.read_dir || !fs9p.read_file) {
+      throw new Error("Leitura do filesystem 9p indisponível.");
+    }
+    const listing = await this.sendCommand("find /workspace -type f");
+    const files: Record<string, string> = {};
+    const lines = listing.split("\n").map(l => l.trim()).filter(l => l.length > 0);
+    for (const line of lines) {
+      const guestPath = line.startsWith("/workspace/") ? line : `/workspace/${line}`;
+      const fsPath = `/${guestPath.replace(/^\/workspace\//, "")}`;
+      const data = await fs9p.read_file(fsPath);
+      if (!data) continue;
+      const content = new TextDecoder().decode(data);
+      const rel = guestPath.replace(/^\/workspace\//, "");
+      if (content.includes("\u0000")) continue; // ignora binários
+      if (!rel) continue;
+      files[rel] = content;
+    }
+    return files;
+  }
+
+  async pullFromVm(): Promise<Record<string, string>> {
+    const files = await this.readVmWorkspace();
+    this.vmFiles = files;
+    this.persistVmWorkspace();
+    return files;
+  }
+
+  persistVmWorkspace(): Record<string, string> | null {
+    if (Object.keys(this.vmFiles).length === 0) return null;
+    try {
+      localStorage.setItem(LINUX_WORKSPACE_KEY, encodeWorkspace(this.vmFiles));
+      return this.vmFiles;
+    } catch {
+      return null;
+    }
+  }
+
+  loadVmWorkspace(): Record<string, string> | null {
+    const raw = typeof localStorage !== "undefined" ? localStorage.getItem(LINUX_WORKSPACE_KEY) : null;
+    const files = decodeWorkspace(raw);
+    if (!files) return null;
+    this.vmFiles = files;
+    return files;
+  }
+}
+
+export const linuxVm = new LinuxVm();

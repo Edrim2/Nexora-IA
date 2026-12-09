@@ -198,7 +198,7 @@ Em `src/devintelligence/`. Studio usa os mesmos módulos. `nexora-agent` (`agent
 
 Gerenciador de projetos · Conexão GitHub · Explorador de arquivos · Chat de programação ·
 Histórico de alterações · Painel de testes · Relatórios de diagnóstico · Prévia de alterações (diff) ·
-Controle de execução do agente.
+Controle de execução do agente · Terminal Linux virtual (v86 + serial + 9p).
 
 ### Pesquisa (real)
 

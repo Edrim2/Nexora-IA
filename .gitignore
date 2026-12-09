@@ -83,6 +83,9 @@ out
 dist
 .output
 
+# NEXORA Linux VM runtime assets (gerados por scripts/fetch-v86.mjs)
+/public/nexora-linux/
+
 # NitroJS
 .nitro/
 

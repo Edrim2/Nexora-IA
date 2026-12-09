@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot, ChevronDown, ChevronRight, Circle, Cpu, FilePlus, FolderGit2, GitBranch,
-  GitCommit, History, KeyRound, Play, RefreshCw, Save, Search, ShieldCheck,
+  GitCommit, History, HardDrive, KeyRound, Play, RefreshCw, Save, Search, ShieldCheck,
   Square, Pause, Trash2, Download, Upload, Plus, PackageCheck, Terminal
 } from "lucide-react";
 
@@ -10,6 +10,7 @@ import { useDialog } from "../app/dialogs.tsx";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
 import { LocalEngine } from "../ai/LocalEngine.ts";
+import { LinuxTerminal } from "./LinuxTerminal.tsx";
 import {
   DevBrain, FunctionCodeAssistant, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
   ProjectMemory, RepoAnalyzer, TestRunner, UnavailableCommandRunner, unifiedDiff,
@@ -23,7 +24,7 @@ import {
   importProject, listProjects, updateProject, type Project
 } from "./projects.ts";
 
-type Tab = "projects" | "files" | "github" | "chat" | "changes" | "tests" | "diagnostic" | "preview" | "agent";
+type Tab = "projects" | "files" | "github" | "chat" | "changes" | "tests" | "diagnostic" | "preview" | "agent" | "linux";
 
 const TABS: { id: Tab; label: string; icon: typeof Bot }[] = [
   { id: "projects", label: "Projetos", icon: PackageCheck },
@@ -34,7 +35,8 @@ const TABS: { id: Tab; label: string; icon: typeof Bot }[] = [
   { id: "tests", label: "Testes", icon: Terminal },
   { id: "changes", label: "Alterações", icon: History },
   { id: "diagnostic", label: "Diagnóstico", icon: ShieldCheck },
-  { id: "preview", label: "Prévia", icon: GitCommit }
+  { id: "preview", label: "Prévia", icon: GitCommit },
+  { id: "linux", label: "Linux VM", icon: HardDrive }
 ];
 
 const CODING_SYSTEM_PROMPT =
@@ -469,6 +471,20 @@ export default function Studio() {
           </div>
 
           {report && <ReportView report={report} />}
+        </div>
+      )}
+
+      {tab === "linux" && (
+        <div className="panel">
+          <LinuxTerminal
+            project={project}
+            onFilesPulled={async (files) => {
+              if (!project) return;
+              updateProject(project.id, { files });
+              setProjects(listProjects());
+              setTick(t => t + 1);
+            }}
+          />
         </div>
       )}
 
