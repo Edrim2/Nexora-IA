@@ -29,19 +29,37 @@ export function LinuxTerminal({ project, onFilesPulled }: LinuxTerminalProps) {
 
   useEffect(() => {
     const term = new XTerm({
-      theme: TERMINAL_THEME as never,
+      theme: {
+        background: "#050708",
+        foreground: "#d8e7e3",
+        cursor: "#7cf7d4",
+        cursorAccent: "#050708",
+        selectionBackground: "#1f4a3f"
+      },
       fontSize: 12,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Consolas, monospace",
+      cursorBlink: true,
+      convertEol: true,
       scrollback: 5000
     });
     termRef.current = term;
+    const fit = new FitAddon();
+    term.loadAddon(fit);
+
     const el = containerRef.current;
     if (el) {
       term.open(el);
-      const fit = new FitAddon();
-      term.loadAddon(fit);
       fit.fit();
+      term.focus();
     }
+
+    const onData = term.onData((data) => {
+      // xterm envia \r para Enter; o shell do Buildroot aceita \n/\r.
+      linuxVm.write(data === "\r" ? "\n" : data);
+    });
+
+    const onResize = () => { try { fit.fit(); } catch { /* noop */ } };
+    window.addEventListener("resize", onResize);
 
     linuxVm.setSerialWriter((data: string) => { term.write(data); });
     const unsubscribe = linuxVm.subscribe(next => {
@@ -53,6 +71,8 @@ export function LinuxTerminal({ project, onFilesPulled }: LinuxTerminalProps) {
 
     return () => {
       unsubscribe();
+      onData.dispose();
+      window.removeEventListener("resize", onResize);
       linuxVm.setSerialWriter(null);
       try { term.dispose(); } catch { /* ignorar */ }
       termRef.current = null;

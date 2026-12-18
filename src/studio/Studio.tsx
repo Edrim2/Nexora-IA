@@ -12,10 +12,11 @@ import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
 import { LinuxTerminal } from "./LinuxTerminal.tsx";
 import {
   DevBrain, FunctionCodeAssistant, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
-  ProjectMemory, RepoAnalyzer, TestRunner, UnavailableCommandRunner, unifiedDiff,
+  ProjectMemory, RepoAnalyzer, TestRunner, unifiedDiff,
   type CommandRunner, type DevReport, type FileChange, type GitHubRepository,
   type PreparedCommit, type RepoAnalysis, type TestRunSummary
 } from "../devintelligence/index.ts";
+import { LinuxVmCommandRunner } from "./linuxVmRunner.ts";
 import type { AgentState } from "../devintelligence/DevBrain.ts";
 import { nexoraRuntime } from "../runtime/Runtime.ts";
 import {
@@ -124,9 +125,8 @@ export default function Studio() {
 
   const commandRunner: CommandRunner = useMemo(() => {
     if (bridgeUrl.trim()) return new LocalAgentBridgeRunner(bridgeUrl.trim(), undefined, appFetch);
-    return new UnavailableCommandRunner(
-      "Nenhum Nexora Dev Core local configurado. Testes não podem ser executados neste ambiente."
-    );
+    // Fallback: terminal Linux embutido (VM v86). Permite a IA executar comandos no sandbox.
+    return new LinuxVmCommandRunner();
   }, [bridgeUrl]);
 
   // ------------------------------------------------------------ projetos
@@ -503,8 +503,8 @@ export default function Studio() {
               onChange={e => { setBridgeUrl(e.target.value); localStorage.setItem("nexora.devcore.url", e.target.value); }} />
           </label>
           <p className="muted small">
-            No app web/Android não há shell. Sem um Nexora Dev Core local, os testes são
-            detectados mas <b>não executados</b> — nenhum resultado é simulado.
+            Por padrão os comandos rodam no <b>Terminal Linux embutido</b> (sandbox). Se quiser usar seu
+            computador, informe um Nexora Dev Core local abaixo. Sem executor disponível, nada é simulado.
           </p>
           {testSummary ? <TestsView summary={testSummary} /> : <p className="muted small">Nenhuma execução ainda.</p>}
         </div>

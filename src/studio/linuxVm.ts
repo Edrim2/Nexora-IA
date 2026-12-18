@@ -68,6 +68,7 @@ export class LinuxVm {
   private outputMax = MAX_OUTPUT;
   private serialWriter: ((data: string) => void) | null = null;
   private vmFiles: Record<string, string> = {};
+  private commandQueue: Promise<unknown> = Promise.resolve();
 
   getState(): LinuxVmState {
     return { status: this.status, booted: this.booted, bootError: this.bootError, output: this.output };
@@ -146,7 +147,7 @@ export class LinuxVm {
     await this.sendCommand("cd /workspace");
   }
 
-  private async sendCommand(command: string): Promise<string> {
+  private async sendCommand(command: string, timeoutMs = 30000): Promise<string> {
     const emulator = this.emulator as SerialLike | null;
     if (!emulator?.serial0_send) throw new Error("Emulador serial indisponível.");
     const marker = this.output.length;
@@ -157,7 +158,7 @@ export class LinuxVm {
         const text = this.output;
         if (text.endsWith(PROMPT) && text.length > marker + PROMPT.length + 1) {
           resolve(text.slice(marker));
-        } else if (Date.now() - start > 30000) {
+        } else if (Date.now() - start > timeoutMs) {
           resolve(text.slice(marker));
           return;
         } else {
@@ -166,6 +167,31 @@ export class LinuxVm {
       };
       tick();
     });
+  }
+
+  /** Envia texto bruto para o serial (entrada interativa do terminal). */
+  write(data: string): void {
+    const emulator = this.emulator as SerialLike | null;
+    if (!emulator?.serial0_send || !data) return;
+    emulator.serial0_send(data);
+  }
+
+  /** Executa um comando no shell do Linux (inicia a VM se necessário). */
+  async runCommand(command: string, options: { timeoutMs?: number } = {}): Promise<string> {
+    const run = async () => {
+      await this.boot();
+      const clean = command.trim();
+      if (!clean) return "";
+      const raw = await this.sendCommand(clean, options.timeoutMs ?? 30000);
+      // Remove o echo do comando e o prompt final para devolver só a saída.
+      const lines = raw.replace(/\r/g, "").split("\n");
+      if (lines.length > 0 && lines[0].trim() === clean) lines.shift();
+      while (lines.length > 0 && lines[lines.length - 1].trimEnd().endsWith("%~")) lines.pop();
+      return lines.join("\n").trimEnd();
+    };
+    const next = this.commandQueue.then(run, run);
+    this.commandQueue = next.then(() => undefined, () => undefined);
+    return next;
   }
 
   private handleSerialByte(byte: number): void {
