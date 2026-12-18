@@ -181,7 +181,9 @@ export default function AiSettingsTool() {
           </label>
           <p className="muted small">
             Usa a API do GitHub Copilot (<code>api.githubcopilot.com</code>). O antigo GitHub Models
-            foi descontinuado em 30/07/2026. O token precisa ter acesso ao Copilot.
+            foi descontinuado em 30/07/2026. Use um token OAuth do GitHub (<code>gho_</code>/<code>ghu_</code>)
+            ou um fine-grained PAT (<code>github_pat_...</code>) com a permissão <b>Copilot Requests</b>.
+            Tokens clássicos (<code>ghp_...</code>) não são aceitos.
           </p>
         </>
       )}

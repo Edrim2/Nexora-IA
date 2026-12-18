@@ -51,8 +51,10 @@ test("CopilotEngine chama api.githubcopilot.com com headers do Copilot e Bearer"
     const headers = calls[0].init?.headers as Record<string, string>;
     assert.equal(headers.Authorization, "Bearer github_pat_teste");
     assert.equal(headers["Copilot-Integration-Id"], COPILOT_INTEGRATION_ID);
-    assert.ok(headers["Editor-Version"]);
-    assert.ok(headers["Editor-Plugin-Version"]);
+    assert.equal(headers["Editor-Version"], "copilot/1.0.99");
+    assert.equal(headers["User-Agent"], "copilot/1.0.99");
+    assert.equal(headers["Editor-Plugin-Version"], undefined);
+    assert.equal(headers["X-GitHub-Api-Version"], "2026-08-01");
 
     const body = JSON.parse(String(calls[0].init?.body)) as {
       model: string;
@@ -148,6 +150,55 @@ test("CopilotEngine informa erro explícito sem simular e lista modelos", async 
       () => semToken.generate("oi", { history: [] }),
       /token do GitHub não configurado/i
     );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("CopilotEngine usa identidade VS Code para OAuth e identidade Copilot CLI para PAT", async () => {
+  const originalFetch = globalThis.fetch;
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    calls.push({ url: String(url), init });
+    const target = String(url);
+    if (target === "https://api.githubcopilot.com/chat/completions") {
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      if (headers.Authorization === "Bearer gho_oauth") {
+        return mockResponse(200, {
+          model: "gpt-4o",
+          choices: [{ message: { content: "oauth ok" } }]
+        });
+      }
+      return mockResponse(400, {
+        error: { message: "Personal Access Tokens are not supported for this endpoint" }
+      });
+    }
+    throw new Error(`URL inesperada: ${target}`);
+  }) as typeof fetch;
+
+  try {
+    const oauth = new CopilotEngine({ token: "gho_oauth" });
+    const result = await oauth.generate("oi", { history: [] });
+    assert.equal(result.text, "oauth ok");
+    const oauthHeaders = (calls[0].init?.headers as Record<string, string>);
+    assert.equal(oauthHeaders["Copilot-Integration-Id"], "vscode-chat");
+    assert.match(oauthHeaders["Editor-Version"], /^vscode\//);
+    assert.equal(oauthHeaders["Editor-Plugin-Version"], "copilot-chat/0.73.0");
+
+    // PAT: usa identidade Copilot CLI e NÃO tenta exchange.
+    calls.length = 0;
+    const pat = new CopilotEngine({ token: "github_pat_sem_permissao" });
+    await assert.rejects(
+      () => pat.generate("oi", { history: [] }),
+      /Personal Access Tokens are not supported.*Copilot Requests/i
+    );
+    assert.deepEqual(calls.map(c => c.url), ["https://api.githubcopilot.com/chat/completions"]);
+    const patHeaders = (calls[0].init?.headers as Record<string, string>);
+    assert.equal(patHeaders["Copilot-Integration-Id"], "copilot-developer-cli");
+    assert.equal(patHeaders["Editor-Version"], "copilot/1.0.99");
+    assert.equal(patHeaders["User-Agent"], "copilot/1.0.99");
+    assert.equal(patHeaders["Editor-Plugin-Version"], undefined);
   } finally {
     globalThis.fetch = originalFetch;
   }
