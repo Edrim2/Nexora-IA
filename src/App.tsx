@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
-  MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X, Square
+  MessageSquare, Plus, Search, Settings2, Sparkles, TerminalSquare, Wrench, X, Square
 } from "lucide-react";
 
 import { getAiCore, getModelForProvider } from "./ai/aiSettings.ts";
@@ -17,17 +17,19 @@ import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
 import Studio from "./studio/Studio";
 import Research from "./research/Research";
 import Tools from "./tools/Tools";
+import TerminalScreen from "./terminal/TerminalScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 
 import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
-type Section = "chat" | "studio" | "research" | "tools";
+type Section = "chat" | "studio" | "research" | "tools" | "terminal";
 
 const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "chat", label: "Conversar", icon: MessageSquare },
   { id: "studio", label: "Studio", icon: Code2 },
+  { id: "terminal", label: "Terminal", icon: TerminalSquare },
   { id: "research", label: "Pesquisa", icon: Compass },
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
@@ -436,6 +438,12 @@ export default function App() {
           <section className="content studio-content">
             <ErrorBoundary label="Studio" resetKey={section}>
               <Studio />
+            </ErrorBoundary>
+          </section>
+        ) : section === "terminal" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Terminal" resetKey={section}>
+              <TerminalScreen />
             </ErrorBoundary>
           </section>
         ) : section === "research" ? (
