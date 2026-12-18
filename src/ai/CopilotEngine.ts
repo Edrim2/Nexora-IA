@@ -22,7 +22,8 @@ export interface CopilotEngineConfig {
 interface CopilotResponse {
   text?: string;
   model?: string;
-  error?: string;
+  error?: string | { message?: string };
+  choices?: Array<{ message?: { content?: unknown } }>;
 }
 
 export class CopilotEngine implements AIEngine {
@@ -48,10 +49,11 @@ export class CopilotEngine implements AIEngine {
   ): Promise<GenerateResult> {
     if (!this.token) throw new Error("Copilot: token do GitHub não configurado.");
 
-    const messages: ChatMessage[] = [
-      ...(options.history ?? []),
-      { role: "user", content: prompt }
-    ];
+    const messages: ChatMessage[] = [];
+    const systemPrompt = options.systemPrompt?.trim();
+    if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+    messages.push(...(options.history ?? []));
+    messages.push({ role: "user", content: prompt });
 
     const response = await fetch(`${this.baseUrl}/chat/completions`, {
       method: "POST",
@@ -70,14 +72,24 @@ export class CopilotEngine implements AIEngine {
 
     if (!response.ok) {
       const data = (await response.json().catch(() => null)) as CopilotResponse | null;
-      throw new Error(data?.error ?? `Copilot respondeu com HTTP ${response.status}.`);
+      const detail = data?.error;
+      const message = typeof detail === "string"
+        ? detail
+        : detail?.message ?? `Copilot respondeu com HTTP ${response.status}.`;
+      throw new Error(message);
     }
 
     const data = (await response.json()) as CopilotResponse;
-    if (data.error) throw new Error(data.error);
-    if (!data.text?.trim()) throw new Error("Copilot não retornou uma resposta válida.");
+    if (data.error) {
+      throw new Error(typeof data.error === "string" ? data.error : data.error.message ?? "Erro no Copilot.");
+    }
+    const content = data.choices?.[0]?.message?.content;
+    const text = typeof content === "string" && content.trim()
+      ? content.trim()
+      : data.text?.trim();
+    if (!text) throw new Error("Copilot não retornou uma resposta válida.");
 
-    return { text: data.text, provider: "cloud", model: data.model };
+    return { text, provider: "cloud", model: data.model ?? options.model ?? this.model };
   }
 
   async listModels(): Promise<string[]> {

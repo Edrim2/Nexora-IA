@@ -4,13 +4,13 @@ import {
   MessageSquare, Plus, Search, Settings2, Sparkles, Wrench, X, Square
 } from "lucide-react";
 
-import { createNexoraCore } from "./core/NexoraCore.ts";
+import { getAiCore, getModelForProvider } from "./ai/aiSettings.ts";
+import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
 import {
   type Conversation, type StoredMessage, deleteConversation, loadConversations,
   newConversationId, saveConversations, titleFrom, upsertConversation
 } from "./chat/conversations.ts";
-import { LocalEngine } from "./ai/LocalEngine";
 import type { ChatMessage } from "./ai/types";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
 
@@ -32,12 +32,6 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
 
-const localEngine = new LocalEngine();
-
-const core = createNexoraCore({
-  copilotToken: typeof localStorage !== "undefined" ? localStorage.getItem("nexora.copilot.token") ?? undefined : undefined
-});
-
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
@@ -47,10 +41,13 @@ export default function App() {
   const [currentId, setCurrentId] = useState<string>(() => newConversationId());
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
-  const [localConfigured, setLocalConfigured] = useState(false);
-  const [localStatusMessage, setLocalStatusMessage] = useState(
-    "Verificando motor local..."
+  const { settings: aiSettings } = useAiSettings();
+  const [aiConfigured, setAiConfigured] = useState(false);
+  const [aiStatusMessage, setAiStatusMessage] = useState(
+    "Verificando provedor de IA..."
   );
+  const [aiProviderLabel, setAiProviderLabel] = useState("NEXORA");
+  const [aiModel, setAiModel] = useState("nexora-1");
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -112,25 +109,42 @@ export default function App() {
 
     initializeRuntime();
 
-    localEngine.getStatus().then(status => {
-      if (active) {
-        setLocalConfigured(status.available);
-        setLocalStatusMessage(status.message);
-      }
-    }).catch(error => {
-      if (active) {
-        setLocalConfigured(false);
-        setLocalStatusMessage(
-          error instanceof Error ? error.message : String(error)
-        );
-      }
-    });
-
     return () => {
       active = false;
       abortRef.current?.abort();
     };
   }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    async function refreshAiStatus() {
+      try {
+        const core = getAiCore();
+        const engines = await core.listEngines();
+        const current = engines.find(engine => engine.id === aiSettings.provider)
+          ?? engines[0];
+        if (!active) return;
+        setAiProviderLabel(current?.label ?? aiSettings.provider);
+        setAiModel(getModelForProvider(aiSettings));
+        setAiConfigured(Boolean(current?.available));
+        setAiStatusMessage(
+          current
+            ? current.available
+              ? `${current.label} · ${getModelForProvider(aiSettings)}`
+              : `Configure o provedor ${current.label} em Configurações → IA.`
+            : "Provedor de IA não encontrado."
+        );
+      } catch (error) {
+        if (!active) return;
+        setAiConfigured(false);
+        setAiStatusMessage(error instanceof Error ? error.message : String(error));
+      }
+    }
+
+    void refreshAiStatus();
+    return () => { active = false; };
+  }, [aiSettings]);
 
   useEffect(() => {
     if (messages.length === 0) return;
@@ -185,8 +199,7 @@ export default function App() {
     try {
       const result = await runChatTurn(
         content,
-        { history, signal: controller.signal, maxTokens },
-        core
+        { history, signal: controller.signal, maxTokens }
       );
 
       if (controller.signal.aborted) return;
@@ -210,7 +223,7 @@ export default function App() {
 
       const message = err instanceof Error
         ? err.message
-        : "Não foi possível conectar ao motor local.";
+        : "Não foi possível conectar ao provedor de IA.";
 
       setError(message);
     } finally {
@@ -368,16 +381,16 @@ export default function App() {
             </div>
 
             <div>
-              <b>Motor de IA</b>
+              <b>{aiProviderLabel}</b>
               <small>
-                {localConfigured
-                  ? "Motor local conectado"
-                  : "Aguardando NEXORA Core"}
+                {aiConfigured
+                  ? `Modelo ${aiModel}`
+                  : "Configure em Configurações → IA"}
               </small>
 
-              {!localConfigured && (
+              {!aiConfigured && (
                 <small className="muted-note" role="status">
-                  {localStatusMessage}
+                  {aiStatusMessage}
                 </small>
               )}
             </div>
@@ -388,7 +401,7 @@ export default function App() {
           <button
             className="nav-item settings"
             onClick={() => setSection("tools")}
-            title="Ferramentas e diagnóstico"
+            title="Configurações de IA e ferramentas"
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -558,9 +571,9 @@ export default function App() {
                 <span>ASSISTENTE</span>
                 <span className="offline">
                   <i />
-                  {localConfigured
-                    ? "IA LOCAL CONECTADA"
-                    : "AGUARDANDO MOTOR LOCAL"}
+                  {aiConfigured
+                    ? `IA VIA ${aiProviderLabel.toUpperCase()}`
+                    : "PROVEDOR DE IA NÃO CONFIGURADO"}
                 </span>
               </div>
 
@@ -577,7 +590,7 @@ export default function App() {
                   <span className="speed-row">
                     {loading
                       ? "NEXORA está processando..."
-                      : "IA executada localmente neste dispositivo."}
+                      : `Provedor: ${aiProviderLabel} · modelo: ${aiModel}`}
 
                     <label
                       className="tokens"
@@ -625,10 +638,10 @@ export default function App() {
                 </div>
               </form>
 
-              {!localConfigured && (
+              {!aiConfigured && (
                 <div className="chat-error" role="status">
-                  <b>Diagnóstico do motor local</b>
-                  <span>{localStatusMessage}</span>
+                  <b>Provedor de IA não configurado</b>
+                  <span>{aiStatusMessage}</span>
                 </div>
               )}
 

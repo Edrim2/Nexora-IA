@@ -101,7 +101,7 @@ Compatibilidade| NEXORA Compatibility System
 - [x] Suporte Desktop via Electron (Windows 10/11 x64; EXE NSIS).
 - [ ] Compatibilidade Legacy (Windows 7/8/8.1).
 
-Importante: o app não embute LLM nem modelo estatístico. Sem `llama.cpp` local em `127.0.0.1:9931`, o chat não gera resposta e não simula. Sem executor, testes não rodam.
+Importante: o app não embute pesos de LLM. O chat usa o provedor de IA selecionado nas Configurações (padrão: provedor próprio **NEXORA**, modelo **`nexora-1`**). Sem provedor configurado/disponível, o chat não gera resposta e não simula. Sem executor, testes não rodam.
 
 🛠️ Requisitos de desenvolvimento
 
@@ -190,8 +190,9 @@ Em `src/devintelligence/`. Studio usa os mesmos módulos. `nexora-agent` (`agent
 - **Nada é enviado ao GitHub sem autorização explícita.**
 - **Nenhum comando é executado sem autorização** + allowlist.
 - **Nenhum token é gravado** em código, logs ou repositório; permissões mínimas.
-- **Execução gratuita e local**; nenhum provedor pago; `llama.cpp` em `127.0.0.1:9931`.
-- Sem motor local / sem executor, o app diz isso. **Nenhum resultado é simulado.**
+- **Provedor próprio NEXORA por padrão**; nenhum provedor pago embutido.
+- O antigo motor local (`llama.cpp`) foi removido do app por ser lento e travar no aparelho.
+- Sem provedor configurado/disponível ou sem executor, o app diz isso. **Nenhum resultado é simulado.**
 - O modelo estatístico experimental **não** é apresentado como LLM.
 
 ### Studio (real)
@@ -200,28 +201,41 @@ Gerenciador de projetos · Conexão GitHub · Explorador de arquivos · Chat de 
 Histórico de alterações · Painel de testes · Relatórios de diagnóstico · Prévia de alterações (diff) ·
 Controle de execução do agente · Terminal Linux virtual (v86 + serial + 9p).
 
-### Provedores de IA (GitHub Copilot como padrão)
+### Provedores de IA (NEXORA próprio como padrão)
 
-- `CopilotEngine` (GitHub Models, API OpenAI-compatible) com token do GitHub.
-- `ProviderRegistry` / `NexoraCore`: provedores `copilot` (padrão quando há token), `local` (llama.cpp) e `nexora-core` (servidor próprio).
-- `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
-- `CopilotEngine.listModels` lista modelos via GitHub Models; `GenerateOptions.model` permite escolher modelo.
-- O chat (`runChatTurn`) usa modo `auto`, então com token configurado o default é o **GitHub Copilot**.
+Configurações → aba **IA · Configurações**:
+
+- **Provedor** — escolha entre `NEXORA (próprio)` (padrão), `GitHub Copilot` ou `Servidor próprio`.
+- **Modelo próprio** — `nexora-1` por padrão; pode ser alterado e há botão **Listar modelos**.
+- **NEXORA** — endpoint (padrão `https://api.nexora.ai/v1`) e chave da API; modelo padrão `nexora-1`.
+- **GitHub Copilot** — token do GitHub e modelo (padrão `openai/gpt-4o`).
+- **Servidor próprio** — URL de um servidor compatível com `/api/chat`.
+- O antigo motor local (`llama.cpp` em `127.0.0.1:9931`) foi **removido** do app.
+
+Implementação:
+
+- `NexoraEngine` — provedor próprio da NEXORA (API OpenAI-compatible: `/chat/completions`, `/models`), modelo próprio `nexora-1`.
+- `CopilotEngine` — GitHub Models com token do GitHub.
+- `CloudEngine` — servidor próprio `/api/chat`.
+- `ProviderRegistry` / `NexoraCore`: provedor selecionado fica primeiro; `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
+- `aiSettings.ts` + `useAiSettings.ts` — persistência das escolhas em `localStorage` (`nexora.ai.settings.v1`), migração do token antigo.
+- O chat (`runChatTurn`), o Studio, a Pesquisa e o agente usam o provedor selecionado nas Configurações.
 
 ### Pesquisa (real)
 
 Caderno persistente · perguntas · fontes (com verificação) · conclusões com nível de confiança ·
 busca web opcional via **SearXNG self-hosted** (gratuito) · export Markdown/JSON ·
-resumo por IA local que usa **apenas** fontes registradas. Sem provedor, não busca. Nada inventado.
+resumo por IA que usa **apenas** fontes registradas. Sem provedor, não busca. Nada inventado.
 
 ### Ferramentas (real)
 
-Diagnóstico de dispositivo · compatibilidade NCS · status do motor local ·
+Configurações de IA (provedor e modelo) · diagnóstico de dispositivo · compatibilidade NCS ·
 diff viewer · JSON formatter/validator · scanner de segredos · armazenamento local + backup.
 
 ### LocalAI
 
-Contrato único **v1.0.0**. Ver [`native/android/LocalAIContract.md`](native/android/LocalAIContract.md) e
+Provedor próprio NEXORA: ver [`docs/nexora-provider.md`](docs/nexora-provider.md).
+Contrato legado LocalAI **v1.0.0** (não usado pelo app): [`native/android/LocalAIContract.md`](native/android/LocalAIContract.md) e
 [`docs/local-ai-contract.md`](docs/local-ai-contract.md).
 
 ### Android

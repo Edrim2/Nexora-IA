@@ -2,7 +2,8 @@
  * Um turno de conversa da NEXORA: comandos de memória, leitura de páginas,
  * prompt de sistema com memórias e geração pelo Core. Sem respostas simuladas.
  */
-import { createNexoraCore, type NexoraCore } from "../core/NexoraCore.ts";
+import { getAiCore } from "../ai/aiSettings.ts";
+import type { NexoraCore } from "../core/NexoraCore.ts";
 import type { ChatMessage } from "../ai/types.ts";
 import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
@@ -26,12 +27,10 @@ export interface ChatTurnResult {
   kind: "answer" | "memory-saved" | "memory-cleared";
 }
 
-const defaultCore: NexoraCore = createNexoraCore();
-
 export async function runChatTurn(
   input: string,
   options: ChatTurnOptions,
-  core: NexoraCore = defaultCore
+  core?: NexoraCore
 ): Promise<ChatTurnResult> {
   const message = input.trim();
   if (!message) throw new Error("Digite uma mensagem antes de enviar.");
@@ -68,7 +67,7 @@ export async function runChatTurn(
     prompt += `\n\nO app NÃO conseguiu abrir estes endereços, então você não tem o conteúdo deles: ${failures.join("; ")}. Diga isso ao usuário e não descreva o conteúdo.`;
   }
 
-  const result = await core.generate(
+  const result = await (core ?? getAiCore()).generate(
     prompt,
     {
       history: options.history.map(({ role, content }) => ({ role, content })),
@@ -76,8 +75,7 @@ export async function runChatTurn(
       maxTokens: options.maxTokens,
       systemPrompt: buildSystemPrompt(loadFacts(options.store))
     },
-    // Modo automático: usa o provedor padrão (GitHub Copilot quando configurado)
-    // com fallback real para o motor local (llama.cpp).
+    // Provedor escolhido nas Configurações (padrão: NEXORA próprio) com fallback real.
     "auto"
   );
 

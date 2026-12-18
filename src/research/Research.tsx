@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { BookOpen, Download, Link2, Plus, RefreshCw, Search, ShieldCheck, Trash2 } from "lucide-react";
 
-import { HybridEngine } from "../ai/HybridEngine.ts";
-import { LocalEngine } from "../ai/LocalEngine.ts";
+import { generateWithAi } from "../ai/aiSettings.ts";
 import { useDialog } from "../app/dialogs.tsx";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { NO_WEB_SEARCH_MESSAGE, NoSearchProvider, SearXngProvider, type SearchProvider, type SearchResult } from "./SearchProvider.ts";
@@ -72,17 +71,16 @@ export default function Research() {
     if (!topic) return;
     setAiBusy(true); setAiNote("");
     try {
-      const engine = new HybridEngine({ local: new LocalEngine(), mode: "local" });
       const sources = topic.sources.map(s => `- ${s.title}${s.url ? ` (${s.url})` : ""}${s.excerpt ? `: ${s.excerpt.slice(0, 500)}` : ""}`).join("\n");
-      const result = await engine.generate(
+      const result = await generateWithAi(
         `Resuma as evidências registradas para a pergunta: "${topic.question || topic.title}".\n\n` +
         `Fontes registradas pelo usuário:\n${sources || "(nenhuma)"}\n\n` +
         `Regras: use APENAS o que está nas fontes acima. Se faltar evidência, diga "sem evidência suficiente". Não invente fatos, números nem URLs.`,
-        [{ role: "system", content: "Você é um assistente de pesquisa rigoroso. Nunca invente fontes." }]
+        { history: [{ role: "system", content: "Você é um assistente de pesquisa rigoroso. Nunca invente fontes." }] }
       );
       setAiNote(result.text);
     } catch (error) {
-      setAiNote(""); setSearchError(error instanceof Error ? `Motor local indisponível: ${error.message}` : "Motor local indisponível.");
+      setAiNote(""); setSearchError(error instanceof Error ? `Provedor de IA indisponível: ${error.message}` : "Provedor de IA indisponível.");
     } finally { setAiBusy(false); }
   }
 
@@ -177,7 +175,7 @@ export default function Research() {
             ))}
 
             <div className="row">
-              <button className="primary small" disabled={aiBusy} onClick={aiSummarize}>Resumir com IA local (só usa fontes registradas)</button>
+              <button className="primary small" disabled={aiBusy} onClick={aiSummarize}>Resumir com IA (só usa fontes registradas)</button>
             </div>
             {aiNote && <pre className="diff-view">{aiNote}</pre>}
             {fetchNote && <p className="muted small">{fetchNote}</p>}

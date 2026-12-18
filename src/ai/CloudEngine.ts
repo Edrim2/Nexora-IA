@@ -4,24 +4,34 @@ import type {
   ChatMessage,
   GenerateOptions,
   GenerateResult
-} from "./types";
+} from "./types.ts";
 
-interface CloudEngineConfig {
-  baseUrl: string;
+export interface CloudEngineConfig {
+  baseUrl?: string;
+  model?: string;
+  apiKey?: string;
 }
 
 interface CloudResponse {
   text?: string;
   model?: string;
-  error?: string;
+  error?: string | { message?: string };
 }
 
+/**
+ * Cliente para um servidor próprio compatível com o contrato `/api/chat`.
+ * Opcional; só é usado se o usuário configurar a URL nas Configurações.
+ */
 export class CloudEngine implements AIEngine {
   readonly id = "cloud" as const;
   private baseUrl: string;
+  private model: string | null;
+  private apiKey: string | null;
 
-  constructor(config: CloudEngineConfig) {
-    this.baseUrl = config.baseUrl.replace(/\/+$/, "");
+  constructor(config: CloudEngineConfig = {}) {
+    this.baseUrl = (config.baseUrl ?? "").trim().replace(/\/+$/, "");
+    this.model = (config.model ?? "").trim() || null;
+    this.apiKey = (config.apiKey ?? "").trim() || null;
   }
 
   async isAvailable(): Promise<boolean> {
@@ -32,21 +42,32 @@ export class CloudEngine implements AIEngine {
     prompt: string,
     options: GenerateOptions
   ): Promise<GenerateResult> {
-    const messages: ChatMessage[] = [
-      ...options.history,
-      { role: "user", content: prompt }
-    ];
+    if (!this.baseUrl) throw new Error("Servidor próprio não configurado.");
+
+    const messages: ChatMessage[] = [];
+    const systemPrompt = options.systemPrompt?.trim();
+    if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
+    messages.push(...(options.history ?? []));
+    messages.push({ role: "user", content: prompt });
+
+    const headers: Record<string, string> = {
+      "Content-Type": "application/json"
+    };
+    if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
     const response = await fetch(`${this.baseUrl}/api/chat`, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json"
-      },
-      body: JSON.stringify({ messages }),
+      headers,
+      body: JSON.stringify({
+        messages,
+        model: (options.model ?? "").trim() || this.model || undefined,
+        max_tokens: options.maxTokens,
+        temperature: options.temperature
+      }),
       signal: options.signal
     });
 
-        if (!response.ok) {
+    if (!response.ok) {
       throw new Error(
         "Servidor de IA respondeu com erro HTTP " + response.status + "."
       );
@@ -54,7 +75,11 @@ export class CloudEngine implements AIEngine {
     const data = await response.json() as CloudResponse;
 
     if (data.error) {
-      throw new Error(data.error);
+      throw new Error(
+        typeof data.error === "string"
+          ? data.error
+          : data.error.message ?? "Servidor de IA retornou um erro."
+      );
     }
 
     if (!data.text?.trim()) {
@@ -64,7 +89,7 @@ export class CloudEngine implements AIEngine {
     return {
       text: data.text,
       provider: "cloud",
-      model: data.model
+      model: data.model ?? null
     };
   }
 }

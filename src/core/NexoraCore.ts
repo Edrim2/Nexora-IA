@@ -2,7 +2,7 @@
  * NEXORA CORE (pilar 7 da proposta).
  *
  * Ponto único que:
- *  - registra e roteia os motores de IA (local `llama.cpp`, remoto opcional, fallback automático);
+ *  - registra e roteia os provedores de IA (NEXORA próprio, Copilot e servidor próprio);
  *  - mantém o catálogo dos módulos da plataforma e o estado real de cada um;
  *  - nunca simula resposta: sem motor disponível, lança `EngineUnavailableError`.
  *
@@ -34,7 +34,7 @@ export interface ModuleDescriptor {
 
 export const NEXORA_MODULES: readonly ModuleDescriptor[] = [
   { id: "chat", pillar: 1, label: "NEXORA CHAT", status: "present",
-    note: "Conversa com o motor local (llama.cpp em 127.0.0.1:9931)." },
+    note: "Conversa com o provedor selecionado (NEXORA próprio por padrão)." },
   { id: "dev-intelligence", pillar: 2, label: "NEXORA DEV INTELLIGENCE", status: "present",
     note: "Análise de repositório, correção, testes e GitHub connector; com testes unitários." },
   { id: "studio", pillar: 3, label: "NEXORA STUDIO", status: "present",
@@ -67,9 +67,6 @@ export interface GenerateOptionsInput {
   model?: string;
 }
 
-/** Id do provedor remoto registrado por `createDefaultRegistry` quando há URL configurada. */
-const REMOTE_ID = "nexora-core";
-const COPILOT_ID = "copilot";
 
 export class NexoraCore {
   readonly modules: readonly ModuleDescriptor[] = NEXORA_MODULES;
@@ -79,7 +76,12 @@ export class NexoraCore {
     this.registry = registry;
   }
 
-  /** Estado real de cada motor registrado. */
+  /** Id do provedor atualmente selecionado como padrão. */
+  getDefaultProviderId(): string {
+    return this.registry.getDefault()?.id ?? "nexora";
+  }
+
+  /** Provedores registrados e seus estados reais de disponibilidade. */
   async listEngines(): Promise<EngineSnapshot[]> {
     return Promise.all(
       this.registry.list().map(async provider => ({
@@ -94,14 +96,16 @@ export class NexoraCore {
 
   /**
    * Roteia a geração conforme o modo:
-   *  - local: somente `llama.cpp` local;
-   *  - cloud: somente o servidor próprio configurado;
-   *  - auto:  local primeiro, depois o remoto, se configurado.
+   *  - `auto`: provedor selecionado primeiro, depois fallback real entre os disponíveis;
+   *  - id de provedor (`nexora`, `copilot`, `custom`): somente aquele provedor;
+   *  - `cloud`/`local` (compatibilidade): provedor selecionado como padrão.
+   *
+   * Não existe mais motor local no dispositivo.
    */
   async generate(
     prompt: string,
     options: GenerateOptionsInput = {},
-    mode: EngineMode = "local"
+    mode: EngineMode = "auto"
   ): Promise<GenerateResult> {
     const clean = prompt.trim();
     if (!clean) throw new Error("Digite uma mensagem antes de enviar.");
@@ -121,30 +125,24 @@ export class NexoraCore {
       return new AutoProviderEngine(this.registry).generate(clean, generateOptions);
     }
 
-    let cloudId: string = REMOTE_ID;
-    if (mode === "cloud" && this.registry.has(COPILOT_ID)) {
-      const copilotProvider = this.registry.get(COPILOT_ID);
-      const copilotAvailable = copilotProvider
-        ? await copilotProvider.engine.isAvailable().catch(() => false)
-        : false;
-      if (copilotAvailable) cloudId = COPILOT_ID;
-    }
-
-    const targetId = mode === "cloud" ? cloudId : "local";
+    const targetId = mode === "cloud" || mode === "local" || !this.registry.has(mode)
+      ? this.getDefaultProviderId()
+      : mode;
     const provider = this.registry.get(targetId);
-    if (!provider) throw new EngineUnavailableError(mode);
+    if (!provider) throw new EngineUnavailableError(targetId);
 
     if (!(await provider.engine.isAvailable())) {
-      throw new EngineUnavailableError(mode);
+      throw new EngineUnavailableError(provider.id);
     }
 
     return provider.engine.generate(clean, generateOptions);
   }
 
   /** Modelos disponíveis no provedor padrão (ou no informado). */
-  async listModels(): Promise<string[]> {
-    const def = this.registry.getDefault();
-    const provider = def ? this.registry.get(def.id) : undefined;
+  async listModels(providerId?: string): Promise<string[]> {
+    const provider = providerId
+      ? this.registry.get(providerId)
+      : this.registry.getDefault();
     if (!provider) return [];
     const listModels = (provider.engine as { listModels?: (options?: { signal?: AbortSignal }) => Promise<string[]> }).listModels;
     if (!listModels) return [];
@@ -152,15 +150,17 @@ export class NexoraCore {
   }
 }
 
-/** Monta o Core com o provedor padrão (GitHub Copilot quando há token) e, opcionalmente, um servidor local. */
+/** Monta o Core com o provedor NEXORA (padrão), Copilot e servidor próprio opcionais. */
 export function createNexoraCore(options: {
-  localBaseUrl?: string;
-  cloudBaseUrl?: string;
+  provider?: string;
+  nexoraBaseUrl?: string;
+  nexoraApiKey?: string;
+  nexoraModel?: string;
   copilotToken?: string;
+  copilotModel?: string;
+  cloudBaseUrl?: string;
+  cloudModel?: string;
+  cloudApiKey?: string;
 } = {}): NexoraCore {
-  return new NexoraCore(createDefaultRegistry({
-    localBaseUrl: options.localBaseUrl,
-    cloudBaseUrl: options.cloudBaseUrl,
-    copilotToken: options.copilotToken
-  }));
+  return new NexoraCore(createDefaultRegistry(options));
 }

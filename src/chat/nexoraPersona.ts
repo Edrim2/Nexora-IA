@@ -1,12 +1,11 @@
 /**
- * Instruções fixas da NEXORA para o modelo local (qwen3-1.7b via llama.cpp).
- * Modelos pequenos inventam identidade e formatam mal; estas regras reduzem isso.
+ * Instruções fixas da personalidade NEXORA, usadas com o provedor de IA escolhido.
  */
 
 export const CHAT_MAX_TOKENS = 512;
 
 export const NEXORA_BASE_PROMPT = [
-  "Você é a NEXORA, uma assistente de inteligência artificial que roda localmente no celular do usuário.",
+  "Você é a NEXORA, uma assistente de inteligência artificial do usuário.",
   "Foi criada pelo desenvolvedor do app, Edrim2.",
   "Responda sempre em português do Brasil, de forma clara, direta e completa.",
   "Não use markdown: nada de asteriscos, cerquilhas, crases ou listas com símbolos. Escreva frases curtas em parágrafos simples.",

@@ -24,7 +24,7 @@ export interface GenerateOptions {
 
 export interface GenerateResult {
   text: string;
-  provider: "local" | "cloud";
+  provider: "local" | "cloud" | "nexora";
   /** Nome real do modelo informado pelo servidor, ou `null`/ausente. Nunca inventado. */
   model?: string | null;
 }
@@ -42,7 +42,7 @@ export interface AIEngine {
 
 export class EngineUnavailableError extends Error {
   constructor(engine: string) {
-    super(`O motor ${engine} não está disponível.`);
+    super(`O provedor ${engine} não está disponível.`);
     this.name = "EngineUnavailableError";
   }
 }

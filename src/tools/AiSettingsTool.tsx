@@ -1,0 +1,254 @@
+import { useEffect, useState } from "react";
+import { Check, RefreshCw, Save } from "lucide-react";
+
+import {
+  AI_PROVIDER_OPTIONS,
+  createConfiguredCore,
+  DEFAULT_AI_SETTINGS,
+  getModelForProvider,
+  withModelForProvider,
+  type AiProviderId,
+  type AiSettings
+} from "../ai/aiSettings.ts";
+import { useAiSettings } from "../ai/useAiSettings.ts";
+import { NEXORA_DEFAULT_BASE_URL, NEXORA_DEFAULT_MODEL } from "../ai/NexoraEngine.ts";
+
+function providerLabel(id: AiProviderId): string {
+  return AI_PROVIDER_OPTIONS.find(option => option.id === id)?.label ?? id;
+}
+
+export default function AiSettingsTool() {
+  const { settings, replace } = useAiSettings();
+  const [draft, setDraft] = useState<AiSettings>(settings);
+  const [savedNote, setSavedNote] = useState("");
+  const [statusNote, setStatusNote] = useState("");
+  const [statusOk, setStatusOk] = useState<boolean | null>(null);
+  const [models, setModels] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => { setDraft(settings); }, [settings]);
+
+  const selectedModel = getModelForProvider(draft, draft.provider);
+
+  function patch(patchValue: Partial<AiSettings>) {
+    setDraft(prev => ({ ...prev, ...patchValue }));
+    setSavedNote("");
+    setError("");
+  }
+
+  function setModel(model: string) {
+    setDraft(prev => withModelForProvider(prev, prev.provider, model));
+    setSavedNote("");
+  }
+
+  async function listModels() {
+    setBusy(true);
+    setError("");
+    setStatusNote("");
+    try {
+      const core = createConfiguredCore(draft);
+      const found = await core.listModels(draft.provider);
+      setModels(found.length > 0 ? found : [selectedModel]);
+      setStatusNote(found.length > 0
+        ? `${found.length} modelo(s) disponível(is): ${found.join(", ")}`
+        : "O provedor não listou modelos. A lista pode estar vazia.");
+      setStatusOk(found.length > 0);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Falha ao listar modelos.");
+      setStatusOk(false);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function testConnection() {
+    setBusy(true);
+    setError("");
+    setStatusNote("");
+    try {
+      const core = createConfiguredCore(draft);
+      const engines = await core.listEngines();
+      const engine = engines.find(item => item.id === draft.provider);
+      if (!engine) {
+        setStatusOk(false);
+        setStatusNote("Provedor desconhecido.");
+        return;
+      }
+      if (!engine.available) {
+        setStatusOk(false);
+        setStatusNote("Provedor não configurado: verifique endpoint/chave/token acima.");
+        return;
+      }
+      const found = await core.listModels(draft.provider);
+      setModels(found);
+      setStatusOk(true);
+      setStatusNote(`Conexão OK · ${engine.label} · modelo ${selectedModel}.`);
+    } catch (err) {
+      setStatusOk(false);
+      setError(err instanceof Error ? err.message : "Falha no teste de conexão.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  function save() {
+    const next = providerSettings(draft, draft.provider, selectedModel);
+    const saved = replace(next);
+    setDraft(saved);
+    setSavedNote(`Salvo. Provedor ativo: ${providerLabel(saved.provider)} · modelo ${getModelForProvider(saved)}.`);
+    setStatusOk(null);
+    setStatusNote("");
+  }
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <b>Provedor e modelo de IA</b>
+        <small className="muted">NEXORA próprio por padrão</small>
+      </div>
+
+      <div className="stat-grid">
+        <div className="stat"><span>Provedor ativo</span><b>{providerLabel(settings.provider)}</b></div>
+        <div className="stat"><span>Modelo ativo</span><b>{getModelForProvider(settings)}</b></div>
+      </div>
+
+      <label className="field">Provedor de IA
+        <select
+          value={draft.provider}
+          onChange={event => patch({ provider: event.target.value as AiProviderId })}
+        >
+          {AI_PROVIDER_OPTIONS.map(option => (
+            <option key={option.id} value={option.id}>{option.label}</option>
+          ))}
+        </select>
+      </label>
+      <p className="muted small">
+        {AI_PROVIDER_OPTIONS.find(option => option.id === draft.provider)?.description}
+      </p>
+
+      {draft.provider === "nexora" && (
+        <>
+          <label className="field">Endpoint do provedor NEXORA
+            <input
+              value={draft.nexoraBaseUrl}
+              onChange={event => patch({ nexoraBaseUrl: event.target.value })}
+              placeholder={NEXORA_DEFAULT_BASE_URL}
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">Chave da API NEXORA
+            <input
+              type="password"
+              value={draft.nexoraApiKey}
+              onChange={event => patch({ nexoraApiKey: event.target.value })}
+              placeholder="nxr_..."
+              autoComplete="off"
+            />
+          </label>
+          <label className="field">Modelo próprio da NEXORA
+            <input
+              list="nexora-ai-models"
+              value={draft.nexoraModel}
+              onChange={event => setModel(event.target.value)}
+              placeholder={NEXORA_DEFAULT_MODEL}
+              spellCheck={false}
+            />
+          </label>
+        </>
+      )}
+
+      {draft.provider === "copilot" && (
+        <>
+          <label className="field">Token do GitHub (GitHub Models)
+            <input
+              type="password"
+              value={draft.copilotToken}
+              onChange={event => patch({ copilotToken: event.target.value })}
+              placeholder="github_pat_..."
+              autoComplete="off"
+            />
+          </label>
+          <label className="field">Modelo do Copilot
+            <input
+              list="nexora-ai-models"
+              value={draft.copilotModel}
+              onChange={event => setModel(event.target.value)}
+              placeholder="openai/gpt-4o"
+              spellCheck={false}
+            />
+          </label>
+        </>
+      )}
+
+      {draft.provider === "custom" && (
+        <>
+          <label className="field">URL do servidor próprio
+            <input
+              value={draft.customBaseUrl}
+              onChange={event => patch({ customBaseUrl: event.target.value })}
+              placeholder="https://seu-servidor.exemplo"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">Chave do servidor (opcional)
+            <input
+              type="password"
+              value={draft.customApiKey}
+              onChange={event => patch({ customApiKey: event.target.value })}
+              placeholder="opcional"
+              autoComplete="off"
+            />
+          </label>
+          <label className="field">Modelo no servidor
+            <input
+              list="nexora-ai-models"
+              value={draft.customModel}
+              onChange={event => setModel(event.target.value)}
+              placeholder={NEXORA_DEFAULT_MODEL}
+              spellCheck={false}
+            />
+          </label>
+        </>
+      )}
+
+      <datalist id="nexora-ai-models">
+        {[...new Set([selectedModel, NEXORA_DEFAULT_MODEL, ...models])].filter(Boolean).map(model => (
+          <option key={model} value={model} />
+        ))}
+      </datalist>
+
+      <div className="row">
+        <button className="primary small" onClick={save}><Save size={12} /> Salvar configurações</button>
+        <button className="small" disabled={busy} onClick={listModels}><RefreshCw size={12} /> Listar modelos</button>
+        <button className="small" disabled={busy} onClick={testConnection}><Check size={12} /> Testar conexão</button>
+        <button
+          className="small"
+          disabled={busy}
+          onClick={() => { setDraft({ ...DEFAULT_AI_SETTINGS }); setModels([]); setSavedNote(""); setError(""); }}
+        >
+          Restaurar padrão
+        </button>
+      </div>
+
+      {savedNote && <p className="ok-note">{savedNote}</p>}
+      {statusNote && (
+        <p className={statusOk ? "ok-note" : "muted small"}>{statusNote}</p>
+      )}
+      {error && <div className="chat-error" role="alert"><b>Erro</b><span>{error}</span></div>}
+
+      <p className="muted small">
+        O provedor <b>NEXORA</b> usa o endpoint e a chave configurados aqui e o modelo próprio
+        {" "}<code>nexora-1</code> por padrão. O antigo modo local (<code>llama.cpp</code> no aparelho)
+        foi removido porque travava e era lento; a inferência roda no provedor escolhido.
+        Sem provedor configurado/disponível, nenhuma resposta é simulada.
+      </p>
+    </div>
+  );
+}
+
+function providerSettings(settings: AiSettings, provider: AiProviderId, model: string): AiSettings {
+  return withModelForProvider({ ...settings, provider }, provider, model);
+}

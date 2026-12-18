@@ -1,9 +1,6 @@
 import { useEffect, useState } from "react";
 import { ClipboardCopy, Cpu, Download, RefreshCw, Search, Trash2 } from "lucide-react";
 
-import { HybridEngine } from "../ai/HybridEngine.ts";
-import { LocalEngine } from "../ai/LocalEngine.ts";
-import type { LocalAIStatus } from "../ai/localAiContract.ts";
 import { diffStat, unifiedDiff } from "../devintelligence/diff.ts";
 import { scanTextForSecrets } from "../devintelligence/secrets.ts";
 import { nexoraRuntime } from "../runtime/Runtime.ts";
@@ -11,11 +8,12 @@ import { useDialog } from "../app/dialogs.tsx";
 import type { DeviceInfo, AppStorageInfo } from "../services/DeviceService.ts";
 import type { CompatibilityResult } from "../compatibility/CompatibilityTypes.ts";
 import { backupLocalStorage, clearLocalStorage, listLocalStorage, prettyJson, type StorageItem } from "./localTools.ts";
+import AiSettingsTool from "./AiSettingsTool.tsx";
 
-type ToolTab = "engine" | "device" | "diff" | "json" | "secrets" | "storage";
+type ToolTab = "ai" | "device" | "diff" | "json" | "secrets" | "storage";
 
 const TOOLS: { id: ToolTab; label: string }[] = [
-  { id: "engine", label: "Motor local" },
+  { id: "ai", label: "IA · Configurações" },
   { id: "device", label: "Diagnóstico" },
   { id: "diff", label: "Diff" },
   { id: "json", label: "JSON" },
@@ -24,57 +22,19 @@ const TOOLS: { id: ToolTab; label: string }[] = [
 ];
 
 export default function Tools() {
-  const [tab, setTab] = useState<ToolTab>("engine");
+  const [tab, setTab] = useState<ToolTab>("ai");
 
   return (
     <div className="tools">
       <div className="studio-tabs">
         {TOOLS.map(t => <button key={t.id} className={`studio-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
-      {tab === "engine" && <EngineTool />}
+      {tab === "ai" && <AiSettingsTool />}
       {tab === "device" && <DeviceTool />}
       {tab === "diff" && <DiffTool />}
       {tab === "json" && <JsonTool />}
       {tab === "secrets" && <SecretsTool />}
       {tab === "storage" && <StorageTool />}
-    </div>
-  );
-}
-
-// ------------------------------------------------------------ motor local
-
-function EngineTool() {
-  const [status, setStatus] = useState<LocalAIStatus | null>(null);
-  const [loading, setLoading] = useState(false);
-  const engine = useState(() => new LocalEngine())[0];
-
-  async function refresh() {
-    setLoading(true);
-    try { setStatus(await engine.getStatus()); }
-    finally { setLoading(false); }
-  }
-  useEffect(() => { void refresh(); }, []);
-
-  return (
-    <div className="panel">
-      <div className="panel-head"><b>Motor de IA local</b><button className="small" onClick={refresh}><RefreshCw size={13} /></button></div>
-      {status ? (
-        <div className="diag">
-          <div className="stat-grid">
-            <Stat label="Disponível" value={status.available ? "sim" : "não"} />
-            <Stat label="Engine" value={status.engine} />
-            <Stat label="Modelo" value={status.model ?? "não identificado"} />
-            <Stat label="Servidor" value={status.server} />
-            <Stat label="Contrato" value={status.contractVersion} />
-          </div>
-          <p className="muted small">{status.message}</p>
-        </div>
-      ) : <p className="muted small">{loading ? "Verificando..." : "Sem informação."}</p>}
-      <p className="muted small">
-        Requer <code>llama.cpp</code> rodando em <code>http://127.0.0.1:9931</code> com um modelo GGUF local.
-        Sem servidor, nenhuma resposta é simulada. Nenhum modelo estatístico experimental é apresentado como LLM.
-        Contrato LocalAI v1.0.0: <code>native/android/LocalAIContract.md</code>.
-      </p>
     </div>
   );
 }

@@ -1,16 +1,23 @@
 import { CloudEngine } from "./CloudEngine.ts";
 import { CopilotEngine } from "./CopilotEngine.ts";
-import { LocalEngine } from "./LocalEngine.ts";
+import {
+  NEXORA_DEFAULT_BASE_URL,
+  NEXORA_DEFAULT_MODEL,
+  NEXORA_PROVIDER_ID,
+  NexoraEngine
+} from "./NexoraEngine.ts";
 import type { AIEngine } from "./types.ts";
 
 /**
- * Registro de provedores de IA.
+ * Registro de provedores de IA da NEXORA.
  *
- * Objetivo: permitir adicionar provedores sem reescrever o app, mas sem
- * exigir troca constante de provedores. O padrão é sempre o motor local
- * (`llama.cpp`), gratuito e offline. Provedores remotos são opcionais,
- * exigem configuração explícita do usuário e nunca são usados sem que
- * o modo `cloud`/`auto` seja escolhido. Nenhum provedor pago é embutido.
+ * Provedores embutidos:
+ *  - `nexora`  — provedor próprio da NEXORA (padrão), com modelo próprio `nexora-1`;
+ *  - `copilot` — GitHub Copilot / GitHub Models (opcional, requer token);
+ *  - `custom`  — servidor próprio compatível com `/api/chat` (opcional, requer URL).
+ *
+ * O antigo motor local (`llama.cpp` em 127.0.0.1:9931) foi removido do app:
+ * travava e era lento demais no dispositivo.
  */
 export interface ProviderDescriptor {
   id: string;
@@ -27,7 +34,7 @@ export class ProviderRegistry {
   private providers = new Map<string, ProviderDescriptor>();
   private defaultId: string;
 
-  constructor(defaultId = "local") {
+  constructor(defaultId = NEXORA_PROVIDER_ID) {
     this.defaultId = defaultId;
   }
 
@@ -74,49 +81,77 @@ export class ProviderRegistry {
   }
 }
 
-export function createDefaultRegistry(options: {
-  localBaseUrl?: string;
-  cloudBaseUrl?: string;
+export interface DefaultRegistryOptions {
+  /** Provedor selecionado nas Configurações (fica primeiro no fallback). */
+  provider?: string;
+  /** Endpoint/base URL do provedor NEXORA. */
+  nexoraBaseUrl?: string;
+  /** Chave de API do provedor NEXORA. */
+  nexoraApiKey?: string;
+  /** Modelo próprio da NEXORA (padrão `nexora-1`). */
+  nexoraModel?: string;
+  /** Token do GitHub para o provedor GitHub Copilot. */
   copilotToken?: string;
+  /** Modelo do GitHub Copilot (padrão `openai/gpt-4o`). */
+  copilotModel?: string;
+  /** URL de um servidor próprio (`/api/chat`). */
+  cloudBaseUrl?: string;
+  cloudModel?: string;
+  cloudApiKey?: string;
+  /** Alias legado. */
   defaultId?: string;
-} = {}): ProviderRegistry {
-  const copilotToken = options.copilotToken;
-  const defaultId = options.defaultId ?? (copilotToken ? "copilot" : "local");
-  const registry = new ProviderRegistry(defaultId);
+}
 
-  // Provedor GitHub Copilot (GitHub Models) — padrão quando há token configurado.
-  if (copilotToken) {
-    registry.register({
+export function createDefaultRegistry(options: DefaultRegistryOptions = {}): ProviderRegistry {
+  const selected = options.provider ?? options.defaultId ?? NEXORA_PROVIDER_ID;
+
+  const providers: ProviderDescriptor[] = [
+    {
+      id: NEXORA_PROVIDER_ID,
+      label: "NEXORA (provedor próprio)",
+      kind: "custom",
+      cost: "free",
+      offline: false,
+      engine: new NexoraEngine({
+        baseUrl: options.nexoraBaseUrl ?? NEXORA_DEFAULT_BASE_URL,
+        apiKey: options.nexoraApiKey,
+        model: options.nexoraModel ?? NEXORA_DEFAULT_MODEL
+      })
+    },
+    {
       id: "copilot",
       label: "GitHub Copilot",
       kind: "cloud",
       cost: "free",
       offline: false,
-      engine: new CopilotEngine({ token: copilotToken })
-    });
-  }
-
-  registry.register({
-    id: "local",
-    label: "Local · llama.cpp",
-    kind: "local",
-    cost: "free",
-    offline: true,
-    engine: new LocalEngine({ baseUrl: options.localBaseUrl })
-  });
-
-  // Provedor remoto opcional. Só funciona se o usuário configurar uma URL
-  // de um NEXORA Core / servidor OpenAI-compatible próprio. Nada pago embutido.
-  if (options.cloudBaseUrl) {
-    registry.register({
-      id: "nexora-core",
-      label: "NEXORA Core (próprio servidor)",
+      engine: new CopilotEngine({
+        token: options.copilotToken,
+        model: options.copilotModel
+      })
+    },
+    {
+      id: "custom",
+      label: "Servidor próprio",
       kind: "cloud",
       cost: "free",
       offline: false,
-      engine: new CloudEngine({ baseUrl: options.cloudBaseUrl })
-    });
-  }
+      engine: new CloudEngine({
+        baseUrl: options.cloudBaseUrl,
+        model: options.cloudModel,
+        apiKey: options.cloudApiKey
+      })
+    }
+  ];
+
+  // O provedor escolhido nas Configurações fica primeiro; os demais continuam
+  // disponíveis como fallback real no modo automático.
+  const ordered = [
+    ...providers.filter(provider => provider.id === selected),
+    ...providers.filter(provider => provider.id !== selected)
+  ];
+  const defaultProvider = ordered[0]?.id ?? NEXORA_PROVIDER_ID;
+  const registry = new ProviderRegistry(defaultProvider);
+  for (const provider of ordered) registry.register(provider);
 
   return registry;
 }

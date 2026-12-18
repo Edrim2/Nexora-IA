@@ -49,7 +49,7 @@ export class AutoProviderEngine implements AIEngine {
     }
 
     if (lastError instanceof Error) throw lastError;
-    throw new EngineUnavailableError("auto");
+    throw new EngineUnavailableError("de IA (configure um provedor em Configurações → IA)");
   }
 }
 

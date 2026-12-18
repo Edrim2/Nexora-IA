@@ -5,11 +5,10 @@ import {
   Square, Pause, Trash2, Download, Upload, Plus, PackageCheck, Terminal
 } from "lucide-react";
 
-import { HybridEngine } from "../ai/HybridEngine.ts";
+import { generateWithAi, getAiCore } from "../ai/aiSettings.ts";
 import { useDialog } from "../app/dialogs.tsx";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "../ai/localAiContract.ts";
-import { LocalEngine } from "../ai/LocalEngine.ts";
 import { LinuxTerminal } from "./LinuxTerminal.tsx";
 import {
   DevBrain, FunctionCodeAssistant, GitHubConnector, LocalAgentBridgeRunner, MemoryWorkspace,
@@ -217,13 +216,17 @@ export default function Studio() {
 
   async function makeBrain(): Promise<DevBrain | null> {
     if (!workspace) return null;
-    // Liga o motor local (llama.cpp) como CodeAssistant para plano + correção validada.
-    // Sem motor local disponível, `assistant` fica undefined -> aiAssisted=false, determinístico.
-    const localReady = await chatEngine.getStatus().then(st => st.local).catch(() => false);
-    const assistant = localReady ? new FunctionCodeAssistant(async (promptText, systemPrompt) => {
-      const result = await chatEngine.generate(promptText, [
-        { role: "system", content: systemPrompt ?? "Retorne apenas o pedido. Não invente." }
-      ], undefined, { maxTokens: CHAT_DEFAULT_MAX_TOKENS });
+    // Liga o provedor de IA configurado como CodeAssistant para plano + correção validada.
+    // Sem provedor disponível, `assistant` fica undefined -> aiAssisted=false, determinístico.
+    const core = getAiCore();
+    const providerReady = await core.listEngines()
+      .then(list => list.find(item => item.id === core.getDefaultProviderId())?.available ?? false)
+      .catch(() => false);
+    const assistant = providerReady ? new FunctionCodeAssistant(async (promptText, systemPrompt) => {
+      const result = await core.generate(promptText, {
+        history: [{ role: "system", content: systemPrompt ?? "Retorne apenas o pedido. Não invente." }],
+        maxTokens: CHAT_DEFAULT_MAX_TOKENS
+      }, "auto");
       return result.text;
     }) : undefined;
 
@@ -345,8 +348,6 @@ export default function Studio() {
 
   // ------------------------------------------------------------------ chat
 
-  const chatEngine = useMemo(() => new HybridEngine({ local: new LocalEngine(), mode: "local" }), []);
-
   async function sendChat() {
     const text = chatInput.trim();
     if (!text || chatBusy) return;
@@ -361,15 +362,19 @@ export default function Studio() {
       // Contexto mínimo = mais rápido. Não despeja a árvore inteira.
       const files = workspace ? workspace.paths().slice(0, 25).join("\n") : "";
       const context = files ? `\n\nArquivos do projeto (parcial):\n${files}` : "";
-      const result = await chatEngine.generate(text + context, [
-        { role: "system", content: CODING_SYSTEM_PROMPT },
-        ...trimHistory(chatMessages.slice(-8).map(m => ({ role: m.role, content: m.content })))
-      ], controller.signal, { maxTokens: CHAT_DEFAULT_MAX_TOKENS });
+      const result = await generateWithAi(text + context, {
+        history: [
+          { role: "system", content: CODING_SYSTEM_PROMPT },
+          ...trimHistory(chatMessages.slice(-8).map(m => ({ role: m.role, content: m.content })))
+        ],
+        signal: controller.signal,
+        maxTokens: CHAT_DEFAULT_MAX_TOKENS
+      });
       if (controller.signal.aborted) return;
       setChatMessages(prev => [...prev, { role: "assistant", content: result.text }]);
     } catch (error) {
       if (controller.signal.aborted) return;
-      setChatError(error instanceof Error ? error.message : "Motor local indisponível.");
+      setChatError(error instanceof Error ? error.message : "Provedor de IA indisponível.");
     } finally {
       if (chatAbortRef.current === controller) { chatAbortRef.current = null; setChatBusy(false); }
     }
@@ -625,12 +630,12 @@ export default function Studio() {
 
       {tab === "chat" && (
         <div className="panel chat-panel">
-          <div className="panel-head"><b>Chat especializado em programação</b><small className="muted">motor local; sem motor, erro honesto</small></div>
+          <div className="panel-head"><b>Chat especializado em programação</b><small className="muted">provedor configurado; sem provedor, erro honesto</small></div>
           <div className="dev-chat">
             {chatMessages.length === 0 && <p className="muted small">Pergunte sobre código, erros, testes ou arquitetura. Os arquivos do projeto são usados como contexto.</p>}
             {chatMessages.map((m, i) => <div key={i} className={`message-row ${m.role}`}><div className="message-bubble"><div className="message-text">{m.content}</div></div></div>)}
           </div>
-          {chatError && <div className="chat-error" role="alert"><b>Motor local indisponível</b><span>{chatError}</span></div>}
+          {chatError && <div className="chat-error" role="alert"><b>Provedor de IA indisponível</b><span>{chatError}</span></div>}
           <form className="composer" onSubmit={e => { e.preventDefault(); void sendChat(); }}>
             <textarea value={chatInput} onChange={e => setChatInput(e.target.value)} rows={2} placeholder="Explique o erro, peça uma correção, um teste..." disabled={chatBusy} />
             <div className="composer-bottom"><span>{chatBusy ? "Processando..." : "NEXORA DEV"}</span>
