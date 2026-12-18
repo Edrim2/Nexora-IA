@@ -173,3 +173,5 @@ release/
 # NEXORA CORE local secrets
 server/.dev.vars
 server/.wrangler/
+server/.env
+server/dist-node/

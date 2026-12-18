@@ -40,20 +40,26 @@ export async function generateCloudResponse(
     throw new Error("Provedor de IA não configurado.");
   }
 
-  const response = await fetch(CLOUD_API_URL, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${CLOUD_API_KEY}`
-    },
-    body: JSON.stringify({
-      model,
-      messages,
-      ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
-      ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {})
-    }),
-    signal: options.signal
-  });
+  let response: Response;
+  try {
+    response = await fetch(CLOUD_API_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "Authorization": `Bearer ${CLOUD_API_KEY}`
+      },
+      body: JSON.stringify({
+        model,
+        messages,
+        ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
+        ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {})
+      }),
+      signal: options.signal
+    });
+  } catch (error) {
+    if (options.signal?.aborted) throw error;
+    throw new Error("Falha ao conectar ao provedor de IA.");
+  }
 
   if (!response.ok) {
     throw new Error(

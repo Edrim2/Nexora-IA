@@ -1,0 +1,4 @@
+dist-node
+.env
+.dev.vars
+.wrangler

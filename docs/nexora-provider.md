@@ -127,7 +127,47 @@ npx wrangler dev
 No app: Configurações → IA → provedor **NEXORA**, endpoint
 `http://127.0.0.1:8787/v1`, chave igual a `NEXORA_API_KEY`, modelo `nexora-1`.
 
-### Deploy pelo GitHub Actions
+### Backend próprio (VPS/Docker) — recomendado para servidor próprio
+
+O diretório `server/` inclui um servidor Node standalone (`src/node-server.ts`)
+com o mesmo contrato do Worker, sem depender da Cloudflare:
+
+```bash
+cd server
+cp .env.example .env
+# edite .env: NEXORA_API_KEY, NEXORA_UPSTREAM_MODEL, CLOUD_API_URL, CLOUD_API_KEY, CLOUD_MODEL
+docker compose up -d --build
+curl http://127.0.0.1:8787/api/health
+```
+
+Sem Docker:
+
+```bash
+cd server
+npm ci
+npm run build:node
+# variáveis de ambiente ou arquivo .env na pasta server/
+npm start
+```
+
+O servidor escuta em `0.0.0.0:8787` por padrão (ajuste `HOST`/`PORT` no `.env`).
+Coloque um proxy reverso com HTTPS na frente (ex.: Caddy ou Nginx):
+
+```caddyfile
+ia.seudominio.com {
+    reverse_proxy 127.0.0.1:8787
+}
+```
+
+No app: Configurações → IA → provedor **NEXORA**, endpoint
+`https://ia.seudominio.com/v1`, chave igual a `NEXORA_API_KEY`, modelo `nexora-1`.
+
+> O gateway encaminha `nexora-1` para `CLOUD_API_URL` (um backend
+> OpenAI-compatible: vLLM, llama.cpp em outro servidor, Hugging Face Router,
+> GitHub Models etc.). Ele não hospeda os pesos do modelo por si só; o backend
+> configurado precisa estar no ar.
+
+### Deploy pelo GitHub Actions (Cloudflare)
 
 Configure em **Settings → Secrets and variables → Actions** do repositório:
 

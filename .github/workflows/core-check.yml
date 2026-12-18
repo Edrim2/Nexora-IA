@@ -39,4 +39,7 @@ jobs:
 
       - name: Check TypeScript
         run: npx tsc --noEmit
+
+      - name: Build Node gateway
+        run: npm run build:node
         

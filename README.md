@@ -215,7 +215,7 @@ Configurações → aba **IA · Configurações**:
 Implementação:
 
 - `NexoraEngine` — provedor próprio da NEXORA (API OpenAI-compatible: `/chat/completions`, `/models`), modelo próprio `nexora-1`.
-- `server/` (NEXORA CORE, Cloudflare Worker) — gateway que expõe `/v1/models` e `/v1/chat/completions`, valida a chave NEXORA e encaminha `nexora-1` para o backend OpenAI-compatible configurado. Guia: [`docs/nexora-provider.md`](docs/nexora-provider.md).
+- `server/` (NEXORA CORE) — gateway que expõe `/v1/models` e `/v1/chat/completions`, valida a chave NEXORA e encaminha `nexora-1` para o backend OpenAI-compatible configurado. Pode rodar como Worker (Cloudflare) ou Node standalone em VPS/Docker (`server/Dockerfile` + `server/docker-compose.yml`). Guia: [`docs/nexora-provider.md`](docs/nexora-provider.md).
 - `CopilotEngine` — GitHub Models com token do GitHub.
 - `CloudEngine` — servidor próprio `/api/chat`.
 - `ProviderRegistry` / `NexoraCore`: provedor selecionado fica primeiro; `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
