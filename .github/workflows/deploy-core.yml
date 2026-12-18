@@ -39,3 +39,29 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+
+      - name: Configure Worker secrets
+        shell: bash
+        run: |
+          put_secret() {
+            name="$1"
+            value="$2"
+            if [ -n "$value" ]; then
+              printf '%s' "$value" | npx wrangler secret put "$name"
+            else
+              echo "Secret $name não definido; ignorando."
+            fi
+          }
+          put_secret NEXORA_API_KEY "$NEXORA_API_KEY"
+          put_secret NEXORA_UPSTREAM_MODEL "$NEXORA_UPSTREAM_MODEL"
+          put_secret CLOUD_API_URL "$CLOUD_API_URL"
+          put_secret CLOUD_API_KEY "$CLOUD_API_KEY"
+          put_secret CLOUD_MODEL "$CLOUD_MODEL"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          NEXORA_API_KEY: ${{ secrets.NEXORA_API_KEY }}
+          NEXORA_UPSTREAM_MODEL: ${{ secrets.NEXORA_UPSTREAM_MODEL }}
+          CLOUD_API_URL: ${{ secrets.CLOUD_API_URL }}
+          CLOUD_API_KEY: ${{ secrets.CLOUD_API_KEY }}
+          CLOUD_MODEL: ${{ secrets.CLOUD_MODEL }}

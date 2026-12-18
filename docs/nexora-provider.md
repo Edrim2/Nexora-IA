@@ -76,3 +76,70 @@ válidos, o provedor NEXORA aparece como indisponível, o chat mostra o aviso de
 configuração e a geração falha com erro explícito. O backend do modelo
 `nexora-1` precisa estar hospedado no endpoint configurado (infraestrutura
 NEXORA oficial ou gateway próprio).
+
+## Gateway NEXORA CORE (`server/`)
+
+O Worker em `server/` (Cloudflare Workers) implementa o contrato do provedor
+próprio NEXORA:
+
+- `GET /v1/models` → lista `nexora-1` (nome definido em `NEXORA_MODEL`).
+- `POST /v1/chat/completions` → exige `Authorization: Bearer <NEXORA_API_KEY>`,
+  valida as mensagens/parâmetros e encaminha para um backend OpenAI-compatible
+  configurado por variáveis de ambiente.
+- `GET /api/health` mostra o estado real (`nexora.model`, `upstreamConfigured`,
+  `apiKeyConfigured`).
+- `POST /api/chat` continua existindo para compatibilidade.
+
+### Variáveis
+
+| Nome | Onde configurar | Função |
+| --- | --- | --- |
+| `NEXORA_MODEL` | `wrangler.toml` (`[vars]`) | Nome público do modelo (padrão `nexora-1`). |
+| `NEXORA_API_KEY` | secret | Chave que o app envia no `Authorization: Bearer`. Sem ela, `/v1/*` responde 503/401. |
+| `NEXORA_UPSTREAM_MODEL` | secret (opcional) | Modelo real no backend para o alias `nexora-1`. Fallback: `CLOUD_MODEL`. |
+| `CLOUD_API_URL` | secret | URL completa do endpoint OpenAI-compatible `/chat/completions` do backend. |
+| `CLOUD_API_KEY` | secret | Chave do backend. |
+| `CLOUD_MODEL` | secret | Modelo padrão do backend (usado se `NEXORA_UPSTREAM_MODEL` não existir). |
+
+O gateway **não inventa modelo**: o alias `nexora-1` é mapeado para o modelo
+real configurado no backend. Sem `CLOUD_API_URL`/`CLOUD_API_KEY`/modelo, ele
+responde 503 e não simula respostas.
+
+Exemplo de backend OpenAI-compatible: um servidor vLLM/llama.cpp próprio,
+Hugging Face Router ou GitHub Models — basta apontar `CLOUD_API_URL` para o
+endpoint `/chat/completions` correspondente e `CLOUD_MODEL`/`NEXORA_UPSTREAM_MODEL`
+para o modelo desejado.
+
+### Rodar localmente
+
+```bash
+cd server
+cat > .dev.vars <<'ENV'
+NEXORA_API_KEY=troque-por-uma-chave-forte
+NEXORA_UPSTREAM_MODEL=modelo-do-backend
+CLOUD_API_URL=https://seu-backend/v1/chat/completions
+CLOUD_API_KEY=chave-do-backend
+CLOUD_MODEL=modelo-do-backend
+ENV
+npx wrangler dev
+```
+
+No app: Configurações → IA → provedor **NEXORA**, endpoint
+`http://127.0.0.1:8787/v1`, chave igual a `NEXORA_API_KEY`, modelo `nexora-1`.
+
+### Deploy pelo GitHub Actions
+
+Configure em **Settings → Secrets and variables → Actions** do repositório:
+
+- `CLOUDFLARE_API_TOKEN`
+- `CLOUDFLARE_ACCOUNT_ID`
+- `NEXORA_API_KEY`
+- `NEXORA_UPSTREAM_MODEL` (opcional)
+- `CLOUD_API_URL`
+- `CLOUD_API_KEY`
+- `CLOUD_MODEL`
+
+Depois rode o workflow **Deploy NEXORA CORE** em Actions. A URL publicada
+(`https://nexora-core.<seu-subdominio>.workers.dev`) é o endpoint do provedor:
+no app use `https://nexora-core.<seu-subdominio>.workers.dev/v1`, a mesma
+`NEXORA_API_KEY` e o modelo `nexora-1`.

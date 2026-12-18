@@ -1,5 +1,5 @@
 
-import { routeRequest, type CoreEnv } from "./router";
+import { routeRequest, type CoreEnv } from "./router.ts";
 
 export default {
   async fetch(

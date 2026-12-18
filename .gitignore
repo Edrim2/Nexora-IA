@@ -169,3 +169,7 @@ vite.config.ts.timestamp-*
 # Electron compiled main/preload + installers
 electron/dist/
 release/
+
+# NEXORA CORE local secrets
+server/.dev.vars
+server/.wrangler/

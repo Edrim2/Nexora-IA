@@ -1,4 +1,3 @@
-
 export interface CoreMessage {
   role: "system" | "user" | "assistant";
   content: string;
@@ -10,12 +9,20 @@ export interface ProviderEnv {
   CLOUD_MODEL?: string;
 }
 
+export interface ProviderGenerateOptions {
+  model?: string;
+  maxTokens?: number;
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
 interface ProviderResponse {
   choices?: Array<{
     message?: {
       content?: string;
     };
   }>;
+  model?: string;
   error?: {
     message?: string;
   };
@@ -23,11 +30,13 @@ interface ProviderResponse {
 
 export async function generateCloudResponse(
   messages: CoreMessage[],
-  env: ProviderEnv
+  env: ProviderEnv,
+  options: ProviderGenerateOptions = {}
 ): Promise<{ text: string; model: string }> {
-  const { CLOUD_API_URL, CLOUD_API_KEY, CLOUD_MODEL } = env;
+  const { CLOUD_API_URL, CLOUD_API_KEY } = env;
+  const model = (options.model ?? env.CLOUD_MODEL ?? "").trim();
 
-  if (!CLOUD_API_URL || !CLOUD_API_KEY || !CLOUD_MODEL) {
+  if (!CLOUD_API_URL || !CLOUD_API_KEY || !model) {
     throw new Error("Provedor de IA não configurado.");
   }
 
@@ -38,9 +47,12 @@ export async function generateCloudResponse(
       "Authorization": `Bearer ${CLOUD_API_KEY}`
     },
     body: JSON.stringify({
-      model: CLOUD_MODEL,
-      messages
-    })
+      model,
+      messages,
+      ...(typeof options.maxTokens === "number" ? { max_tokens: options.maxTokens } : {}),
+      ...(typeof options.temperature === "number" ? { temperature: options.temperature } : {})
+    }),
+    signal: options.signal
   });
 
   if (!response.ok) {
@@ -63,6 +75,6 @@ export async function generateCloudResponse(
 
   return {
     text,
-    model: CLOUD_MODEL
+    model: typeof data.model === "string" && data.model.trim() ? data.model.trim() : model
   };
 }

@@ -1,44 +1,24 @@
 
-import { routeRequest, type CoreEnv } from "../src/router";
+import { routeRequest, type CoreEnv } from "../src/router.ts";
 
 export default {
   async fetch(request: Request): Promise<Response> {
-    const corsHeaders = {
-      "Access-Control-Allow-Origin": "*",
-      "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-      "Access-Control-Allow-Headers": "Content-Type, Authorization"
-    };
-
-    if (request.method === "OPTIONS") {
-      return new Response(null, {
-        status: 204,
-        headers: corsHeaders
-      });
-    }
-
     const env: CoreEnv = {
       CORE_VERSION: process.env.CORE_VERSION ?? "0.1.0",
       CLOUD_API_URL: process.env.CLOUD_API_URL,
       CLOUD_API_KEY: process.env.CLOUD_API_KEY,
-      CLOUD_MODEL: process.env.CLOUD_MODEL
+      CLOUD_MODEL: process.env.CLOUD_MODEL,
+      NEXORA_API_KEY: process.env.NEXORA_API_KEY,
+      NEXORA_MODEL: process.env.NEXORA_MODEL,
+      NEXORA_UPSTREAM_MODEL: process.env.NEXORA_UPSTREAM_MODEL
     };
 
     try {
-      const response = await routeRequest(request, env);
-      const headers = new Headers(response.headers);
-
-      for (const [key, value] of Object.entries(corsHeaders)) {
-        headers.set(key, value);
-      }
-
-      return new Response(response.body, {
-        status: response.status,
-        headers
-      });
+      return await routeRequest(request, env);
     } catch {
       return Response.json(
-        { error: "Erro interno do NEXORA CORE." },
-        { status: 500, headers: corsHeaders }
+        { error: { message: "Erro interno do NEXORA CORE." } },
+        { status: 500 }
       );
     }
   }
