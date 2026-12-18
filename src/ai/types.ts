@@ -18,7 +18,7 @@ export interface GenerateOptions {
   systemPrompt?: string;
   /** LocalAI v1.0.0: correlação, ecoada na resposta. */
   requestId?: string;
-  /** Modelo solicitado no provedor (ex.: GitHub Copilot / GitHub Models). */
+  /** Modelo solicitado no provedor (ex.: GitHub Copilot). */
   model?: string;
 }
 

@@ -161,12 +161,12 @@ export default function AiSettingsTool() {
 
       {draft.provider === "copilot" && (
         <>
-          <label className="field">Token do GitHub (GitHub Models)
+          <label className="field">Token do GitHub (acesso ao Copilot)
             <input
               type="password"
               value={draft.copilotToken}
               onChange={event => patch({ copilotToken: event.target.value })}
-              placeholder="github_pat_..."
+              placeholder="github_pat_... ou gho_..."
               autoComplete="off"
             />
           </label>
@@ -175,10 +175,14 @@ export default function AiSettingsTool() {
               list="nexora-ai-models"
               value={draft.copilotModel}
               onChange={event => setModel(event.target.value)}
-              placeholder="openai/gpt-4o"
+              placeholder="gpt-4o"
               spellCheck={false}
             />
           </label>
+          <p className="muted small">
+            Usa a API do GitHub Copilot (<code>api.githubcopilot.com</code>). O antigo GitHub Models
+            foi descontinuado em 30/07/2026. O token precisa ter acesso ao Copilot.
+          </p>
         </>
       )}
 

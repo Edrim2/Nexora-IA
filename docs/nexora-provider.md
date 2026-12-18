@@ -17,6 +17,30 @@ Abra **Configurações → IA · Configurações** (barra lateral → Configura�
 As escolhas ficam em `localStorage` na chave `nexora.ai.settings.v1`.
 O token antigo `nexora.copilot.token` é migrado automaticamente.
 
+### GitHub Copilot
+
+O provedor `GitHub Copilot` usa a API `https://api.githubcopilot.com` (Chat
+Completions), com `Copilot-Integration-Id: copilot-developer-cli` e o token do
+GitHub com acesso ao Copilot (`gho_`, `ghu_` ou fine-grained PAT `github_pat_`).
+Tokens que exigem troca usam `GET https://api.github.com/copilot_internal/v2/token`.
+O antigo **GitHub Models** (`models.github.ai`) foi descontinuado pelo GitHub em
+30/07/2026 e não é mais usado. Modelo padrão: `gpt-4o`.
+
+### Conexão nativa no Android
+
+Os motores de IA usam `src/ai/aiFetch.ts`: no Android (`Capacitor.isNativePlatform()`)
+a requisição é feita pelo `CapacitorHttp`, evitando CORS no WebView — o que antes
+aparecia como **"Failed to fetch"**. Em web/Node usa `fetch` normal. Erros de rede
+agora viram uma mensagem explícita em português.
+
+### Repositório dos provedores
+
+| Provedor | Endpoint padrão | Modelo padrão | Autenticação |
+| --- | --- | --- | --- |
+| NEXORA (próprio) | `https://api.nexora.ai/v1` | `nexora-1` | `Authorization: Bearer <chave>` |
+| GitHub Copilot | `https://api.githubcopilot.com` | `gpt-4o` | token do GitHub com Copilot (troca automática quando exigida) |
+| Servidor próprio | URL configurada (`/api/chat`) | configurável | opcional (`Bearer`) |
+
 ## Contrato do provedor NEXORA
 
 Base configurável (padrão `https://api.nexora.ai/v1`). Compatível com OpenAI Chat Completions:
@@ -106,8 +130,8 @@ real configurado no backend. Sem `CLOUD_API_URL`/`CLOUD_API_KEY`/modelo, ele
 responde 503 e não simula respostas.
 
 Exemplo de backend OpenAI-compatible: um servidor vLLM/llama.cpp próprio,
-Hugging Face Router ou GitHub Models — basta apontar `CLOUD_API_URL` para o
-endpoint `/chat/completions` correspondente e `CLOUD_MODEL`/`NEXORA_UPSTREAM_MODEL`
+Hugging Face Router, OpenRouter ou Azure AI Foundry — basta apontar `CLOUD_API_URL`
+para o endpoint `/chat/completions` correspondente e `CLOUD_MODEL`/`NEXORA_UPSTREAM_MODEL`
 para o modelo desejado.
 
 ### Rodar localmente
@@ -164,8 +188,8 @@ No app: Configurações → IA → provedor **NEXORA**, endpoint
 
 > O gateway encaminha `nexora-1` para `CLOUD_API_URL` (um backend
 > OpenAI-compatible: vLLM, llama.cpp em outro servidor, Hugging Face Router,
-> GitHub Models etc.). Ele não hospeda os pesos do modelo por si só; o backend
-> configurado precisa estar no ar.
+> OpenRouter, Azure AI Foundry etc.). Ele não hospeda os pesos do modelo por si
+> só; o backend configurado precisa estar no ar.
 
 ### Deploy pelo GitHub Actions (Cloudflare)
 

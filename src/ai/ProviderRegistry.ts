@@ -13,7 +13,7 @@ import type { AIEngine } from "./types.ts";
  *
  * Provedores embutidos:
  *  - `nexora`  — provedor próprio da NEXORA (padrão), com modelo próprio `nexora-1`;
- *  - `copilot` — GitHub Copilot / GitHub Models (opcional, requer token);
+ *  - `copilot` — GitHub Copilot (opcional, requer token com acesso ao Copilot);
  *  - `custom`  — servidor próprio compatível com `/api/chat` (opcional, requer URL).
  *
  * O antigo motor local (`llama.cpp` em 127.0.0.1:9931) foi removido do app:
@@ -92,7 +92,7 @@ export interface DefaultRegistryOptions {
   nexoraModel?: string;
   /** Token do GitHub para o provedor GitHub Copilot. */
   copilotToken?: string;
-  /** Modelo do GitHub Copilot (padrão `openai/gpt-4o`). */
+  /** Modelo do GitHub Copilot (padrão `gpt-4o`). */
   copilotModel?: string;
   /** URL de um servidor próprio (`/api/chat`). */
   cloudBaseUrl?: string;

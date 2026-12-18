@@ -208,7 +208,7 @@ Configurações → aba **IA · Configurações**:
 - **Provedor** — escolha entre `NEXORA (próprio)` (padrão), `GitHub Copilot` ou `Servidor próprio`.
 - **Modelo próprio** — `nexora-1` por padrão; pode ser alterado e há botão **Listar modelos**.
 - **NEXORA** — endpoint (padrão `https://api.nexora.ai/v1`) e chave da API; modelo padrão `nexora-1`.
-- **GitHub Copilot** — token do GitHub e modelo (padrão `openai/gpt-4o`).
+- **GitHub Copilot** — token do GitHub com acesso ao Copilot e modelo (padrão `gpt-4o`). Usa `https://api.githubcopilot.com`; o antigo GitHub Models foi descontinuado em 30/07/2026.
 - **Servidor próprio** — URL de um servidor compatível com `/api/chat`.
 - O antigo motor local (`llama.cpp` em `127.0.0.1:9931`) foi **removido** do app.
 
@@ -216,7 +216,7 @@ Implementação:
 
 - `NexoraEngine` — provedor próprio da NEXORA (API OpenAI-compatible: `/chat/completions`, `/models`), modelo próprio `nexora-1`.
 - `server/` (NEXORA CORE) — gateway que expõe `/v1/models` e `/v1/chat/completions`, valida a chave NEXORA e encaminha `nexora-1` para o backend OpenAI-compatible configurado. Pode rodar como Worker (Cloudflare) ou Node standalone em VPS/Docker (`server/Dockerfile` + `server/docker-compose.yml`). Guia: [`docs/nexora-provider.md`](docs/nexora-provider.md).
-- `CopilotEngine` — GitHub Models com token do GitHub.
+- `CopilotEngine` — GitHub Copilot (`api.githubcopilot.com`) com token do GitHub e troca de token quando necessária; requisições nativas no Android via `aiFetch` (`CapacitorHttp`), sem erro de CORS.
 - `CloudEngine` — servidor próprio `/api/chat`.
 - `ProviderRegistry` / `NexoraCore`: provedor selecionado fica primeiro; `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
 - `aiSettings.ts` + `useAiSettings.ts` — persistência das escolhas em `localStorage` (`nexora.ai.settings.v1`), migração do token antigo.

@@ -5,6 +5,7 @@ import type {
   GenerateOptions,
   GenerateResult
 } from "./types.ts";
+import { aiFetch } from "./aiFetch.ts";
 
 export interface CloudEngineConfig {
   baseUrl?: string;
@@ -55,7 +56,7 @@ export class CloudEngine implements AIEngine {
     };
     if (this.apiKey) headers.Authorization = `Bearer ${this.apiKey}`;
 
-    const response = await fetch(`${this.baseUrl}/api/chat`, {
+    const response = await aiFetch(`${this.baseUrl}/api/chat`, {
       method: "POST",
       headers,
       body: JSON.stringify({

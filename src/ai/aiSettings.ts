@@ -4,6 +4,7 @@ import {
   NEXORA_DEFAULT_MODEL,
   NEXORA_PROVIDER_ID
 } from "./NexoraEngine.ts";
+import { COPILOT_DEFAULT_MODEL } from "./CopilotEngine.ts";
 import { NexoraCore } from "../core/NexoraCore.ts";
 import type { GenerateOptions, GenerateResult } from "./types.ts";
 
@@ -25,7 +26,7 @@ export const AI_PROVIDER_OPTIONS: ReadonlyArray<{
   {
     id: "copilot",
     label: "GitHub Copilot",
-    description: "GitHub Models via token do GitHub."
+    description: "API do GitHub Copilot via token do GitHub com acesso ao Copilot."
   },
   {
     id: "custom",
@@ -52,7 +53,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   nexoraApiKey: "",
   nexoraModel: NEXORA_DEFAULT_MODEL,
   copilotToken: "",
-  copilotModel: "openai/gpt-4o",
+  copilotModel: COPILOT_DEFAULT_MODEL,
   customBaseUrl: "",
   customApiKey: "",
   customModel: NEXORA_DEFAULT_MODEL
@@ -60,6 +61,31 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
 
 function clean(value: unknown, fallback: string): string {
   return typeof value === "string" ? value.trim() : fallback;
+}
+
+const LEGACY_COPILOT_PREFIXES = [
+  "openai/",
+  "anthropic/",
+  "meta/",
+  "microsoft/",
+  "mistralai/",
+  "xai/",
+  "deepseek/",
+  "cohere/"
+];
+
+/** O antigo GitHub Models usava ids com namespace (`openai/gpt-4o`); o Copilot usa o id puro. */
+function normalizeCopilotModel(value: unknown): string {
+  const cleaned = clean(value, "");
+  if (!cleaned) return DEFAULT_AI_SETTINGS.copilotModel;
+  const lower = cleaned.toLowerCase();
+  for (const prefix of LEGACY_COPILOT_PREFIXES) {
+    if (lower.startsWith(prefix)) {
+      const rest = cleaned.slice(prefix.length).trim();
+      if (rest) return rest;
+    }
+  }
+  return cleaned;
 }
 
 export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unknown>> = {}): AiSettings {
@@ -73,7 +99,7 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     nexoraApiKey: clean(input.nexoraApiKey, ""),
     nexoraModel: clean(input.nexoraModel, "") || NEXORA_DEFAULT_MODEL,
     copilotToken: clean(input.copilotToken, ""),
-    copilotModel: clean(input.copilotModel, "") || DEFAULT_AI_SETTINGS.copilotModel,
+    copilotModel: normalizeCopilotModel(input.copilotModel),
     customBaseUrl: clean(input.customBaseUrl, ""),
     customApiKey: clean(input.customApiKey, ""),
     customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL
@@ -92,7 +118,7 @@ export function withModelForProvider(
   model: string
 ): AiSettings {
   const value = model.trim();
-  if (provider === "copilot") return { ...settings, copilotModel: value || DEFAULT_AI_SETTINGS.copilotModel };
+  if (provider === "copilot") return { ...settings, copilotModel: normalizeCopilotModel(value) };
   if (provider === "custom") return { ...settings, customModel: value || DEFAULT_AI_SETTINGS.customModel };
   return { ...settings, nexoraModel: value || NEXORA_DEFAULT_MODEL };
 }

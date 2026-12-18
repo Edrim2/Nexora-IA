@@ -155,7 +155,7 @@ test("settings: modelo próprio padrão e troca de modelo por provedor", () => {
   assert.equal(settings.provider, "nexora");
   assert.equal(settings.nexoraModel, "nexora-1");
   assert.equal(getModelForProvider(settings), "nexora-1");
-  assert.equal(getModelForProvider(settings, "copilot"), "openai/gpt-4o");
+  assert.equal(getModelForProvider(settings, "copilot"), "gpt-4o");
   assert.equal(DEFAULT_AI_SETTINGS.nexoraBaseUrl, "https://api.nexora.ai/v1");
 
   const changed = withModelForProvider(settings, "nexora", "nexora-2");

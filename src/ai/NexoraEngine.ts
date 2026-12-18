@@ -4,6 +4,7 @@ import type {
   GenerateOptions,
   GenerateResult
 } from "./types.ts";
+import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
 
 /**
  * NEXORA ENGINE — provedor de IA próprio da NEXORA.
@@ -168,9 +169,9 @@ export class NexoraEngine implements AIEngine {
     messages.push(...(options.history ?? []));
     messages.push({ role: "user", content: clean });
 
-    let response: Response;
+    let response: AiFetchResponse;
     try {
-      response = await fetch(`${this.baseUrl}/chat/completions`, {
+      response = await aiFetch(`${this.baseUrl}/chat/completions`, {
         method: "POST",
         headers: this.headers(),
         body: JSON.stringify({
@@ -209,7 +210,7 @@ export class NexoraEngine implements AIEngine {
     if (!this.hasCredentials()) return [own];
 
     try {
-      const response = await fetch(`${this.baseUrl}/models`, {
+      const response = await aiFetch(`${this.baseUrl}/models`, {
         headers: this.headers()
       });
       if (!response.ok) return [own];

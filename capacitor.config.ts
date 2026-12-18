@@ -6,8 +6,7 @@ const config: CapacitorConfig = {
   webDir: "dist",
   bundledWebRuntime: false,
   server: {
-    // llama.cpp (9931) usa plugin nativo; nexora-dev-core (9932) em 127.0.0.1 local.
-    // Permite http://127.0.0.1 no WebView. Nenhum servidor externo é usado.
+    // Permite http://127.0.0.1 no WebView (ex.: servidor de desenvolvimento local).
     allowMixedContent: true,
     androidScheme: "https"
   }
