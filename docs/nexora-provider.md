@@ -207,3 +207,19 @@ Depois rode o workflow **Deploy NEXORA CORE** em Actions. A URL publicada
 (`https://nexora-core.<seu-subdominio>.workers.dev`) é o endpoint do provedor:
 no app use `https://nexora-core.<seu-subdominio>.workers.dev/v1`, a mesma
 `NEXORA_API_KEY` e o modelo `nexora-1`.
+
+## Autonomia e missões
+
+Arquivos: `src/runtime/autonomy.ts` (configuração persistida em
+`nexora.autonomy.v1`) e `src/runtime/MissionRunner.ts` (loop autônomo testável).
+
+- A missão alterna entre a IA (provedor configurado) e o terminal Linux
+  embutido: a IA propõe um comando, o terminal executa de verdade, a saída volta
+  para o próximo passo até `DONE`/`FINAL:` ou o limite de passos.
+- `terminal`, `githubRead`, `githubWrite` e `maxSteps` controlam o que pode
+  acontecer sem confirmação. O envio de commits continua sendo uma ação
+  explícita no painel do Terminal.
+- Comandos destrutivos são bloqueados mesmo com autonomia total
+  (`isBlockedCommand`) e há testes em `tests/mission-runner.test.ts`.
+- O token do GitHub fica em Configurações → IA (`AiSettings.githubToken`) e é
+  usado para importar repositórios e enviar commits.

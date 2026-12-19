@@ -345,3 +345,14 @@ button,input,textarea,select{touch-action:manipulation}
 .provider-option.active b{color:#dffcf4}
 .provider-option.active small{color:#8fdac8}
 select option{background:#0b0f13;color:#eef2f7}
+
+/* ================= MISSIONS ================= */
+.mission-log{display:flex;flex-direction:column;gap:6px;max-height:280px;overflow-y:auto;padding:10px;border:1px solid #182124;border-radius:10px;background:#070a0c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1.5}
+.mission-line{display:flex;gap:8px;align-items:flex-start}
+.mission-line>span:last-child{white-space:pre-wrap;overflow-wrap:anywhere;min-width:0}
+.mission-step{color:#5f6973;flex-shrink:0;min-width:26px}
+.mission-line.command>span:last-child{color:#7cf7d4}
+.mission-line.output>span:last-child{color:#93a0aa}
+.mission-line.error>span:last-child{color:#f0b8c0}
+.mission-line.done>span:last-child{color:#dffcf4}
+.mission-line.thought>span:last-child{color:#8aa8ff}

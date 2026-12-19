@@ -209,6 +209,7 @@ Configurações → aba **IA · Configurações**:
 - **Modelo próprio** — `nexora-1` por padrão; pode ser alterado e há botão **Listar modelos**.
 - **NEXORA** — endpoint (padrão `https://api.nexora.ai/v1`) e chave da API; modelo padrão `nexora-1`.
 - **GitHub Copilot** — token do GitHub com acesso ao Copilot e modelo (padrão `gpt-4o`). Usa `https://api.githubcopilot.com`; o antigo GitHub Models foi descontinuado em 30/07/2026.
+- **Token do GitHub** (opcional) — usado pela autonomia para importar e enviar repositórios.
 - **Servidor próprio** — URL de um servidor compatível com `/api/chat`.
 - O antigo motor local (`llama.cpp` em `127.0.0.1:9931`) foi **removido** do app.
 
@@ -221,6 +222,17 @@ Implementação:
 - `ProviderRegistry` / `NexoraCore`: provedor selecionado fica primeiro; `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
 - `aiSettings.ts` + `useAiSettings.ts` — persistência das escolhas em `localStorage` (`nexora.ai.settings.v1`), migração do token antigo.
 - O chat (`runChatTurn`), o Studio, a Pesquisa e o agente usam o provedor selecionado nas Configurações.
+
+### Autonomia e missões (NEXORA como programadora)
+
+A NEXORA pode agir como uma programadora no terminal Linux embutido:
+
+- **Autonomia do terminal** (Configurações → IA, ligada por padrão) — executa comandos sem pedir permissão a cada passo.
+- **Missões** (aba Terminal) — você dá um objetivo (ex.: "analise o repositório importado e crie um jogo da velha"), ela executa comandos reais, lê a saída, corrige erros e continua até concluir (limite configurável de 3 a 40 passos).
+- **Importar repositório** — `owner/repo` ou URL do GitHub via API, direto no `/workspace` do terminal (não depende de `git` dentro da VM).
+- **Enviar alterações** — cria uma branch nova, prepara o commit com as mudanças feitas no terminal e envia ao GitHub (a ação de envio é um clique explícito).
+- **No chat** — `/sh <comando>` executa um comando; `/agente <objetivo>`, `/auto` ou `/missao` iniciam uma missão autônoma; `/ajuda` lista os comandos.
+- **Segurança** — mesmo com autonomia total, comandos destrutivos (apagar raiz, formatar disco, desligar) são bloqueados. Nada é simulado: cada passo mostra a saída real.
 
 ### Pesquisa (real)
 

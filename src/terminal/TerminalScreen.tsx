@@ -1,14 +1,16 @@
-import { useEffect, useMemo, useState } from "react";
-import { HardDrive, RefreshCw, FolderSync, Bot, Shield, Play, Wand2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Bot, FolderSync, GitBranch, HardDrive, Play, RefreshCw, Shield, Square, TerminalSquare, UploadCloud
+} from "lucide-react";
 
 import { LinuxTerminal } from "../studio/LinuxTerminal.tsx";
 import { listProjects, type Project } from "../studio/projects.ts";
-import { nexoraRuntime } from "../runtime/Runtime.ts";
-import { getAiCore, getModelForProvider, generateWithAi } from "../ai/aiSettings.ts";
-import { useAiSettings } from "../ai/useAiSettings.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
-import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
-import { GitBranch } from "lucide-react";
+import { loadAiSettings, generateWithAi } from "../ai/aiSettings.ts";
+import { useAiSettings } from "../ai/useAiSettings.ts";
+import { loadAutonomy, saveAutonomy, type AutonomyConfig } from "../runtime/autonomy.ts";
+import { runMission, type MissionEvent, type MissionResult } from "../runtime/MissionRunner.ts";
+import { GitHubConnector } from "../devintelligence/index.ts";
 
 interface ActivityItem {
   title: string;
@@ -16,36 +18,25 @@ interface ActivityItem {
   tone?: "ok" | "warn";
 }
 
-function formatTime(ts: number): string {
-  try {
-    return new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-  } catch {
-    return "";
-  }
-}
-
 export default function TerminalScreen() {
   const [projects, setProjects] = useState<Project[]>(() => listProjects());
   const [projectId, setProjectId] = useState<string>("");
-  const [runtimeLabel, setRuntimeLabel] = useState("verificando...");
-  const [providerLabel, setProviderLabel] = useState("verificando...");
-  const [command, setCommand] = useState("");
-  const [commandOut, setCommandOut] = useState("");
-  const [commandBusy, setCommandBusy] = useState(false);
-  const [aiGoal, setAiGoal] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
-  const [aiError, setAiError] = useState("");
-  const [autoMode, setAutoMode] = useState(false);
-  const [autoRunning, setAutoRunning] = useState(false);
   const [repoUrl, setRepoUrl] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoMsg, setRepoMsg] = useState("");
+  const [imported, setImported] = useState<{ owner: string; repo: string; files: Record<string, string> } | null>(null);
+
+  const [goal, setGoal] = useState("");
+  const [missionRunning, setMissionRunning] = useState(false);
+  const [events, setEvents] = useState<MissionEvent[]>([]);
+  const [mission, setMission] = useState<MissionResult | null>(null);
+  const [missionError, setMissionError] = useState("");
+  const [autonomy, setAutonomy] = useState<AutonomyConfig>(() => loadAutonomy());
+  const [pushMsg, setPushMsg] = useState("");
+  const stopRef = useRef(false);
   const { settings } = useAiSettings();
 
-  useEffect(() => {
-    setProjects(listProjects());
-  }, []);
-
+  useEffect(() => { setProjects(listProjects()); }, []);
   useEffect(() => {
     if (!projectId && projects.length > 0) setProjectId(projects[0].id);
   }, [projectId, projects]);
@@ -55,171 +46,149 @@ export default function TerminalScreen() {
     [projects, projectId]
   );
 
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const status = await nexoraRuntime.initialize();
-        if (!active) return;
-        setRuntimeLabel(status.state === "ready" ? "Runtime pronto" : (status.error ?? "Runtime indisponível"));
-      } catch (error) {
-        if (active) setRuntimeLabel(error instanceof Error ? error.message : "Runtime indisponível");
-      }
-    })();
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    (async () => {
-      try {
-        const core = getAiCore();
-        const engines = await core.listEngines();
-        const current = engines.find(engine => engine.id === settings.provider) ?? engines[0];
-        if (!active) return;
-        const model = getModelForProvider(settings);
-        setProviderLabel(current
-          ? `${current.label} · ${model}${current.available ? "" : " (não configurado)"}`
-          : `Provedor: ${settings.provider}`);
-      } catch {
-        if (active) setProviderLabel(`Provedor: ${settings.provider}`);
-      }
-    })();
-    return () => { active = false; };
-  }, [settings]);
-
-  const activity: ActivityItem[] = [
-    {
-      title: "Terminal isolado da IA",
-      detail: "Este terminal Linux roda em uma VM própria (WebAssembly). Você pode inspecionar arquivos e comandos em tempo real sem bloquear o chat ou o agente.",
-      tone: "ok"
-    },
-    {
-      title: "Projeto ativo",
-      detail: project
-        ? `${project.name} · ${Object.keys(project.files).length} arquivo(s) · atualizado ${formatTime(project.updatedAt)}`
-        : "Nenhum projeto no Studio ainda. Crie um projeto no Studio para sincronizar aqui.",
-      tone: project ? "ok" : "warn"
-    },
-    {
-      title: "IA configurada",
-      detail: providerLabel,
-      tone: "ok"
-    },
-    {
-      title: "Runtime",
-      detail: runtimeLabel,
-      tone: "ok"
-    }
-  ];
-
   function refreshProjects() {
     const next = listProjects();
     setProjects(next);
     if (!next.find(item => item.id === projectId)) setProjectId(next[0]?.id ?? "");
   }
 
-  async function runTerminalCommand(cmd = command): Promise<string> {
-    const clean = cmd.trim();
-    if (!clean || commandBusy) return "";
-    setCommandBusy(true);
-    setCommandOut(prev => (prev ? prev + "\n\n" : "") + `$ ${clean}\n`);
-    try {
-      const out = await linuxVm.runCommand(clean, { timeoutMs: 120000 });
-      const shown = out || "(sem saída)";
-      setCommandOut(prev => prev + shown);
-      return shown;
-    } catch (error) {
-      const msg = error instanceof Error ? error.message : String(error);
-      const shown = `[erro] ${msg}`;
-      setCommandOut(prev => prev + shown);
-      return shown;
-    } finally {
-      setCommandBusy(false);
-    }
+  function setAutonomyPatch(patch: Partial<AutonomyConfig>) {
+    setAutonomy(saveAutonomy(patch));
   }
 
-  async function askAiForCommand(contextOutput?: string): Promise<string | null> {
-    const goal = aiGoal.trim();
-    if (!goal || aiBusy) return null;
-    setAiBusy(true);
-    setAiError("");
-    try {
-      const prompt = contextOutput
-        ? `Objetivo: ${goal}\n\nÚltima saída do terminal:\n${contextOutput.slice(-4000)}\n\nResponda com o PRÓXIMO comando shell necessário. Se o objetivo já foi concluído, responda exatamente: DONE`
-        : `Objetivo: ${goal}\n\nResponda com o primeiro comando shell necessário.`;
-      const result = await generateWithAi(prompt, {
-        maxTokens: 300,
-        temperature: 0.2,
-        systemPrompt:
-          "Você é um assistente de terminal Linux dentro do NEXORA. " +
-          "Responda SOMENTE com um único comando shell seguro para executar no Linux. " +
-          "Sem explicação, sem markdown, sem crases. " +
-          "Se a tarefa precisar de vários passos, prefira um passo por vez. " +
-          "Prefira comandos compatíveis com BusyBox. " +
-          "Pode usar ls, cat, mkdir, cp, mv, echo, printf, sed, grep, find, pwd, touch, rm de arquivos específicos. " +
-          "Não use sudo. Não apague raiz. Não use rm -rf /. " +
-          "Quando terminar, responda exatamente DONE."
-      });
-      const cmd = result.text.trim().split("\n")[0]?.trim().replace(/^`+|`+$/g, "") ?? "";
-      if (!cmd) throw new Error("A IA não retornou um comando.");
-      if (cmd.toUpperCase() === "DONE") return "DONE";
-      setCommand(cmd);
-      return cmd;
-    } catch (error) {
-      setAiError(error instanceof Error ? error.message : "Falha ao gerar comando.");
-      return null;
-    } finally {
-      setAiBusy(false);
-    }
-  }
-
-  async function runAiAuto() {
-    if (autoRunning || !aiGoal.trim()) return;
-    setAutoRunning(true);
-    setAiError("");
-    try {
-      let lastOutput = "";
-      const maxSteps = settings.terminalAutonomy ? 20 : 8;
-      for (let step = 0; step < maxSteps; step++) {
-        if (!settings.terminalAutonomy && !autoMode && step > 0) break;
-        const cmd = await askAiForCommand(lastOutput || undefined);
-        if (!cmd) break;
-        if (cmd === "DONE") {
-          setCommandOut(prev => prev + "\n\n[IA] Objetivo concluído.");
-          break;
-        }
-        lastOutput = await runTerminalCommand(cmd);
-        if (!settings.terminalAutonomy && !autoMode) break;
-      }
-    } finally {
-      setAutoRunning(false);
-    }
-  }
-
-  async function importRepoToTerminal() {
+  async function importRepo() {
     const raw = repoUrl.trim();
     if (!raw || repoBusy) return;
     const m = raw.match(/github\.com\/([^/]+)\/([^/#?]+)/i) || raw.match(/^([^/\s]+)\/([^/\s]+)$/);
     if (!m) { setRepoMsg("Use owner/repo ou URL do GitHub."); return; }
     const owner = m[1];
     const repo = m[2].replace(/\.git$/i, "");
+    const token = loadAiSettings().githubToken;
     setRepoBusy(true);
     setRepoMsg("Importando repositório...");
     try {
-      const connector = new GitHubConnector({ tokenProvider: () => null });
-      const ws = new MemoryWorkspace(`${owner}/${repo}`);
-      const result = await connector.importInto(ws, owner, repo, undefined, 200);
+      const connector = new GitHubConnector({ tokenProvider: () => token || null });
+      const files: Record<string, string> = {};
+      const tree = await connector.listTree(owner, repo);
+      const blobs = tree.filter(item => item.type === "blob").slice(0, 250);
+      let skipped = 0;
+      for (const file of blobs) {
+        try { files[file.path] = await connector.readFile(owner, repo, file.path); } catch { skipped++; }
+      }
       await linuxVm.boot();
-      await linuxVm.pushProjectToVm(ws.toJSON());
-      setRepoMsg(`Repositório importado: ${result.imported} arquivo(s) no /workspace (${result.skipped} ignorado(s)).`);
-      setCommandOut(prev => (prev ? prev + "\n\n" : "") + `[github] ${owner}/${repo} importado para /workspace (${result.imported} arquivos)`);
+      await linuxVm.pushProjectToVm(files);
+      setImported({ owner, repo, files });
+      setRepoMsg(`Repositório importado: ${Object.keys(files).length} arquivo(s) no /workspace (${skipped} ignorado(s)).`);
     } catch (error) {
+      setImported(null);
       setRepoMsg(error instanceof Error ? error.message : "Falha ao importar repositório.");
     } finally {
       setRepoBusy(false);
     }
   }
+
+  async function runMissionNow() {
+    const objective = goal.trim();
+    if (!objective || missionRunning) return;
+    stopRef.current = false;
+    setMissionRunning(true);
+    setMission(null);
+    setMissionError("");
+    setEvents([]);
+    setPushMsg("");
+
+    const baseFiles = imported?.files ?? project?.files ?? {};
+    try {
+      const result = await runMission({
+        goal: objective,
+        autonomy,
+        repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
+        files: Object.keys(baseFiles).length > 0 ? baseFiles : undefined,
+        ai: {
+          generate: async (prompt, options) => {
+            const res = await generateWithAi(prompt, {
+              maxTokens: options?.maxTokens ?? 300,
+              temperature: 0.2,
+              systemPrompt: options?.systemPrompt
+            });
+            return res.text;
+          }
+        },
+        terminal: {
+          run: (command, opts) => linuxVm.runCommand(command, { timeoutMs: opts?.timeoutMs }),
+          pushFiles: files => linuxVm.pushProjectToVm(files),
+          readFiles: () => linuxVm.pullFromVm()
+        },
+        onEvent: event => {
+          setEvents(prev => [...prev, event]);
+          if (stopRef.current) throw new Error("Missão interrompida pelo usuário.");
+        }
+      });
+      setMission(result);
+    } catch (error) {
+      setMissionError(error instanceof Error ? error.message : String(error));
+    } finally {
+      setMissionRunning(false);
+    }
+  }
+
+  async function pushToGitHub() {
+    if (!imported) { setPushMsg("Importe um repositório primeiro."); return; }
+    const token = loadAiSettings().githubToken;
+    if (!token) { setPushMsg("Configure o token do GitHub em Configurações → IA."); return; }
+    setPushMsg("Preparando commit...");
+    try {
+      const connector = new GitHubConnector({ tokenProvider: () => token });
+      const current = await linuxVm.pullFromVm();
+      const before = imported.files;
+      const changes: Array<{ path: string; before: string | null; after: string | null }> = [];
+      for (const [path, content] of Object.entries(current)) {
+        if ((before[path] ?? null) !== content) changes.push({ path, before: before[path] ?? null, after: content });
+      }
+      for (const path of Object.keys(before)) {
+        if (!(path in current)) changes.push({ path, before: before[path], after: null });
+      }
+      if (changes.length === 0) { setPushMsg("Nenhuma alteração para enviar."); return; }
+
+      const branch = `nexora/missao-${Date.now().toString(36)}`;
+      const created = await connector.createBranch(imported.owner, imported.repo, "main", branch).catch(async (error) => {
+        // repositório pode usar outra branch padrão
+        const info = await connector.getRepository(imported.owner, imported.repo);
+        const base = (info as { defaultBranch?: string }).defaultBranch ?? "main";
+        return connector.createBranch(imported.owner, imported.repo, base, branch);
+      });
+
+      const summaryLines = mission?.steps.slice(0, 8).map(s => `- ${s.command}`).join("\n") ?? "";
+      const prepared = await connector.prepareCommit({
+        owner: imported.owner,
+        repo: imported.repo,
+        branch: created.branch,
+        message: `NEXORA: missão${goal.trim() ? ` "${goal.trim().slice(0, 60)}"` : ""}\n\n${summaryLines}`.trim(),
+        changes
+      });
+      const pushed = await connector.push(prepared, { authorized: true });
+      setPushMsg(`Enviado! Branch ${pushed.sha.slice(0, 7)} · ${changes.length} arquivo(s)${pushed.url ? ` · ${pushed.url}` : ""}`);
+    } catch (error) {
+      setPushMsg(error instanceof Error ? error.message : "Falha ao enviar ao GitHub.");
+    }
+  }
+
+  const activity: ActivityItem[] = [
+    {
+      title: "Autonomia",
+      detail: `Terminal ${autonomy.terminal ? "livre" : "manual"} · GitHub leitura ${autonomy.githubRead ? "livre" : "manual"} · envio ${autonomy.githubWrite ? "livre" : "sob clique"} · até ${autonomy.maxSteps} passos.`,
+      tone: "ok"
+    },
+    {
+      title: "Workspace",
+      detail: imported
+        ? `${imported.owner}/${imported.repo} · ${Object.keys(imported.files).length} arquivo(s) importado(s)`
+        : project
+          ? `${project.name} · ${Object.keys(project.files).length} arquivo(s)`
+          : "Sem projeto. Importe um repositório ou crie um projeto no Studio.",
+      tone: imported || project ? "ok" : "warn"
+    }
+  ];
 
   return (
     <div className="terminal-screen">
@@ -227,14 +196,15 @@ export default function TerminalScreen() {
         <div>
           <h2>Terminal <span>NEXORA</span></h2>
           <p>
-            Terminal Linux embutido para acompanhar e automatizar seu projeto em tempo real.
-            O workspace da IA continua rodando normalmente — você só observa, testa e executa comandos quando quiser.
+            Dê um objetivo à NEXORA e ela trabalha no terminal como uma programadora:
+            importa o repositório, executa comandos, lê os erros e continua até concluir.
+            Você acompanha tudo em tempo real.
           </p>
         </div>
         <div className="terminal-badges">
-          <span className="badge live"><i /> tempo real</span>
+          <span className="badge live"><i /> autonomia</span>
           <span className="badge"><HardDrive size={12} /> Linux VM</span>
-          <span className="badge"><Shield size={12} /> isolado</span>
+          <span className="badge"><Shield size={12} /> sandbox</span>
         </div>
       </div>
 
@@ -266,51 +236,100 @@ export default function TerminalScreen() {
         <div className="terminal-side">
           <div className="panel">
             <div className="panel-head">
-              <b>IA no terminal</b>
+              <b>Missão da NEXORA</b>
               <Bot size={14} color="#7cf7d4" />
             </div>
-            <label className="field">Peça um comando para a IA
-              <input
-                value={aiGoal}
-                onChange={e => setAiGoal(e.target.value)}
-                placeholder="Ex.: listar arquivos do workspace / criar pasta src / mostrar README"
+            <label className="field">Objetivo
+              <textarea
+                className="input"
+                rows={3}
+                value={goal}
+                onChange={e => setGoal(e.target.value)}
+                placeholder="Ex.: analise o repositório importado, crie um jogo da velha em HTML e teste a sintaxe"
               />
             </label>
             <div className="row">
-              <button className="small" onClick={() => void askAiForCommand()} disabled={aiBusy || !aiGoal.trim() || autoRunning}>
-                <Wand2 size={12} /> {aiBusy ? "Gerando..." : "Gerar comando"}
+              <button className="primary small" onClick={() => void runMissionNow()} disabled={missionRunning || !goal.trim()}>
+                <Play size={12} /> {missionRunning ? "Trabalhando..." : "Executar missão"}
               </button>
-              <button className="small" onClick={() => void runAiAuto()} disabled={aiBusy || commandBusy || autoRunning || !aiGoal.trim()}>
-                <Bot size={12} /> {autoRunning ? "Executando..." : "Executar 1 passo"}
+              <button className="small" onClick={() => { stopRef.current = true; }} disabled={!missionRunning}>
+                <Square size={12} /> Parar
               </button>
-              <label className="check" style={{ marginLeft: 4 }}>
-                <input type="checkbox" checked={autoMode} onChange={e => setAutoMode(e.target.checked)} />
-                auto (até 8 passos)
-              </label>
-            </div>
-            <label className="field">Comando
-              <input
-                value={command}
-                onChange={e => setCommand(e.target.value)}
-                placeholder="comando shell"
-                onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); void runTerminalCommand(); } }}
-              />
-            </label>
-            <div className="row">
-              <button className="primary small" onClick={() => void runTerminalCommand()} disabled={commandBusy || !command.trim()}>
-                <Play size={12} /> {commandBusy ? "Executando..." : "Executar"}
+              <button className="small" onClick={() => setEvents([])} disabled={missionRunning || events.length === 0}>
+                Limpar
               </button>
             </div>
-            {aiError && <div className="chat-error" role="alert"><b>Erro</b><span>{aiError}</span></div>}
-            <pre className="diff-view" style={{ maxHeight: 180, minHeight: 72 }}>{commandOut || "Saída do comando aparecerá aqui."}</pre>
-            <p className="muted small">A IA sugere comandos e pode executar passo a passo (com saída real do terminal). Marque "auto" para ela continuar até 8 passos. O terminal é um sandbox Linux isolado.</p>
+
+            {missionError && <div className="chat-error" role="alert"><b>Erro</b><span>{missionError}</span></div>}
+
+            {events.length > 0 && (
+              <div className="mission-log">
+                {events.map((event, index) => (
+                  <div key={index} className={`mission-line ${event.type}`}>
+                    <span className="mission-step">{event.step ? `#${event.step}` : "·"}</span>
+                    <span>{event.type === "command" ? `$ ${event.text}` : event.text}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {mission && (
+              <p className={mission.ok ? "ok-note" : "warn-note"}>
+                {mission.ok ? "Missão concluída" : "Missão encerrada com pendências"} · {mission.steps.length} passo(s) · {mission.summary}
+              </p>
+            )}
           </div>
 
           <div className="panel">
             <div className="panel-head">
-              <b>Atividade / contexto</b>
-              <Bot size={14} color="#7cf7d4" />
+              <b>Repositório GitHub</b>
+              <GitBranch size={14} color="#7cf7d4" />
             </div>
+            <label className="field">Repositório (owner/repo ou URL)
+              <input value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="Edrim2/Nexora-IA" />
+            </label>
+            <div className="row">
+              <button className="small" onClick={() => void importRepo()} disabled={repoBusy || !repoUrl.trim()}>
+                <FolderSync size={12} /> {repoBusy ? "Importando..." : "Importar para /workspace"}
+              </button>
+              <button className="small" onClick={() => void pushToGitHub()} disabled={!imported || missionRunning}>
+                <UploadCloud size={12} /> Enviar alterações
+              </button>
+            </div>
+            {repoMsg && <p className="muted small">{repoMsg}</p>}
+            {pushMsg && <p className="muted small">{pushMsg}</p>}
+            <p className="muted small">
+              O token do GitHub é lido de Configurações → IA. O envio cria uma branch nova e um commit com as
+              alterações feitas no terminal.
+            </p>
+          </div>
+
+          <div className="panel">
+            <div className="panel-head">
+              <b>Autonomia</b>
+              <TerminalSquare size={14} color="#7cf7d4" />
+            </div>
+            <label className="check">
+              <input type="checkbox" checked={autonomy.terminal} onChange={e => setAutonomyPatch({ terminal: e.target.checked })} />
+              Executar comandos no terminal sem pedir permissão
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={autonomy.githubRead} onChange={e => setAutonomyPatch({ githubRead: e.target.checked })} />
+              Importar repositórios do GitHub
+            </label>
+            <label className="check">
+              <input type="checkbox" checked={autonomy.githubWrite} onChange={e => setAutonomyPatch({ githubWrite: e.target.checked })} />
+              Enviar commits ao GitHub sem clique
+            </label>
+            <label className="field">Máximo de passos por missão
+              <input
+                type="number"
+                min={3}
+                max={40}
+                value={autonomy.maxSteps}
+                onChange={e => setAutonomyPatch({ maxSteps: Number(e.target.value) })}
+              />
+            </label>
             <div className="activity-feed">
               {activity.map((item, index) => (
                 <div key={index} className="activity-item">
@@ -322,40 +341,10 @@ export default function TerminalScreen() {
                 </div>
               ))}
             </div>
-          </div>
-
-          <div className="panel">
-            <div className="panel-head">
-              <b>Clonar repositório (GitHub)</b>
-              <GitBranch size={14} color="#7cf7d4" />
-            </div>
-            <label className="field">Repositório (owner/repo ou URL)
-              <input value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="Edrim2/Nexora-IA" />
-            </label>
-            <div className="row">
-              <button className="small" onClick={() => void importRepoToTerminal()} disabled={repoBusy || !repoUrl.trim()}>
-                <FolderSync size={12} /> {repoBusy ? "Importando..." : "Importar para /workspace"}
-              </button>
-            </div>
-            {repoMsg && <p className="muted small">{repoMsg}</p>}
-            <p className="muted small">Importa arquivos do GitHub via API e coloca no terminal Linux, sem depender de git dentro da VM.</p>
-          </div>
-
-          <div className="panel">
-            <div className="panel-head">
-              <b>Como usar</b>
-              <FolderSync size={14} color="#7cf7d4" />
-            </div>
-            <div className="terminal-note">
-              <b>1.</b> Clique em <b>Enviar projeto</b> para carregar os arquivos no Linux.
-              <br /><b>2.</b> Peça um comando para a IA ou digite no terminal.
-              <br /><b>3.</b> A IA do Studio também pode executar comandos no terminal Linux embutido (sandbox) quando você autorizar testes/execução.
-              <div className="kbd-row">
-                <span className="kbd">ls /workspace</span>
-                <span className="kbd">cd /workspace</span>
-                <span className="kbd">cat README.md</span>
-              </div>
-            </div>
+            <p className="muted small">
+              Mesmo com autonomia total, comandos que destroem o sistema são bloqueados. Nada é simulado:
+              cada passo mostra a saída real do terminal.
+            </p>
           </div>
         </div>
       </div>

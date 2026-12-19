@@ -45,6 +45,8 @@ export interface AiSettings {
   customBaseUrl: string;
   customApiKey: string;
   customModel: string;
+  /** Token do GitHub usado pela autonomia (importar/enviar repositórios). */
+  githubToken: string;
   /** Permite a IA executar comandos no terminal Linux sem confirmação manual. */
   terminalAutonomy: boolean;
 }
@@ -59,6 +61,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   customBaseUrl: "",
   customApiKey: "",
   customModel: NEXORA_DEFAULT_MODEL,
+  githubToken: "",
   terminalAutonomy: true
 };
 
@@ -106,6 +109,7 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     customBaseUrl: clean(input.customBaseUrl, ""),
     customApiKey: clean(input.customApiKey, ""),
     customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL,
+    githubToken: clean(input.githubToken, ""),
     terminalAutonomy: typeof input.terminalAutonomy === "boolean"
       ? input.terminalAutonomy
       : DEFAULT_AI_SETTINGS.terminalAutonomy

@@ -1,0 +1,207 @@
+import type { AutonomyConfig } from "./autonomy.ts";
+
+/**
+ * NEXORA MISSIONS — a NEXORA agindo como o programador.
+ *
+ * Uma missão recebe um objetivo (ex.: "crie um jogo da velha no repositório X"),
+ * abre o terminal, executa comandos de verdade, lê a saída e continua até concluir
+ * ou atingir o limite de passos. Nunca simula resultado: cada passo tem a saída real.
+ */
+
+export interface MissionTerminal {
+  /** Executa um comando no terminal e devolve a saída real. */
+  run(command: string, options?: { timeoutMs?: number }): Promise<string>;
+  /** Copia arquivos para o workspace do terminal. */
+  pushFiles?(files: Record<string, string>): Promise<void>;
+  /** Lê os arquivos do workspace do terminal. */
+  readFiles?(): Promise<Record<string, string>>;
+}
+
+export interface MissionAi {
+  generate(prompt: string, options?: { systemPrompt?: string; maxTokens?: number }): Promise<string>;
+}
+
+export interface MissionRepo {
+  owner: string;
+  repo: string;
+  branch?: string;
+}
+
+export interface MissionEvent {
+  type: "thought" | "command" | "output" | "error" | "done";
+  text: string;
+  step?: number;
+}
+
+export interface MissionOptions {
+  goal: string;
+  ai: MissionAi;
+  terminal: MissionTerminal;
+  autonomy: AutonomyConfig;
+  repo?: MissionRepo | null;
+  /** Arquivos já disponíveis no workspace (ex.: repositório importado). */
+  files?: Record<string, string>;
+  onEvent?: (event: MissionEvent) => void;
+  maxSteps?: number;
+}
+
+export interface MissionStep {
+  step: number;
+  command: string;
+  output: string;
+  error?: string;
+}
+
+export interface MissionResult {
+  ok: boolean;
+  goal: string;
+  steps: MissionStep[];
+  summary: string;
+}
+
+/** Comandos que nem a autonomia total permite: dano ao aparelho/VM. */
+const BLOCKED_PATTERNS: RegExp[] = [
+  /rm\s+-[a-z]*r[a-z]*f?\s+\/(\s|$)/i,
+  /rm\s+-[a-z]*f[a-z]*r?\s+\/(\s|$)/i,
+  /\bmkfs(\.\w+)?\b/i,
+  /\bdd\s+if=/i,
+  />\s*\/dev\/(sd|mmc|nvme)/i,
+  /\bshutdown\b|\breboot\b|\bpoweroff\b|\bhalt\b/i,
+  /:\(\)\s*\{/,
+  /\bchmod\s+(-R\s+)?777\s+\/(\s|$)/i,
+  /\b(curl|wget)\b[^|\n]*\|\s*(sh|bash)\b/i
+];
+
+export function isBlockedCommand(command: string): string | null {
+  const clean = command.trim();
+  if (!clean) return "Comando vazio.";
+  const denied = BLOCKED_PATTERNS.find(pattern => pattern.test(clean));
+  return denied ? `Comando bloqueado por segurança: ${clean.slice(0, 120)}` : null;
+}
+
+/** Extrai o primeiro comando de shell da resposta da IA. */
+export function parseMissionCommand(text: string): { kind: "command" | "done" | "final"; value: string } | null {
+  const clean = text
+    .replace(/```[a-z]*\n?/gi, "")
+    .replace(/```/g, "")
+    .trim();
+  if (!clean) return null;
+
+  const finalMatch = clean.match(/^FINAL:\s*([\s\S]+)$/i);
+  if (finalMatch) return { kind: "final", value: finalMatch[1].trim() };
+
+  if (/^DONE\.?$/i.test(clean)) return { kind: "done", value: "" };
+
+  const firstLine = clean.split("\n").map(line => line.trim()).find(line => line.length > 0) ?? "";
+  const withoutPrompt = firstLine.replace(/^\$\s*/, "").replace(/^`+|`+$/g, "").trim();
+  if (!withoutPrompt) return null;
+  if (/^DONE\.?$/i.test(withoutPrompt)) return { kind: "done", value: "" };
+  return { kind: "command", value: withoutPrompt };
+}
+
+const MISSION_SYSTEM_PROMPT = [
+  "Você é a NEXORA operando um terminal Linux real (BusyBox) como uma programadora autônoma.",
+  "Você recebe um objetivo e a saída do último comando e responde com UM único próximo passo.",
+  "Responda SEMPRE em um destes formatos, sem markdown:",
+  "- um único comando shell (ex.: ls /workspace)",
+  "- DONE (quando o objetivo foi concluído)",
+  "- FINAL: resumo curto do que foi feito (quando concluir e quiser explicar)",
+  "O projeto fica em /workspace. Prefira comandos compatíveis com BusyBox.",
+  "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
+  "Se um comando falhar, leia o erro e tente outra abordagem."
+].join(" ");
+
+export async function runMission(options: MissionOptions): Promise<MissionResult> {
+  const goal = options.goal.trim();
+  const steps: MissionStep[] = [];
+  const emit = (event: MissionEvent) => { try { options.onEvent?.(event); } catch { /* noop */ } };
+
+  if (!goal) {
+    return { ok: false, goal, steps, summary: "Objetivo vazio." };
+  }
+
+  if (options.files && options.terminal.pushFiles) {
+    try {
+      await options.terminal.pushFiles(options.files);
+      emit({ type: "thought", text: `${Object.keys(options.files).length} arquivo(s) enviados ao workspace.` });
+    } catch (error) {
+      emit({ type: "error", text: error instanceof Error ? error.message : String(error) });
+    }
+  }
+
+  const maxSteps = Math.max(1, Math.min(
+    options.maxSteps ?? options.autonomy.maxSteps,
+    options.autonomy.maxSteps,
+    40
+  ));
+
+  let lastOutput = "";
+  let finalText = "";
+
+  for (let step = 1; step <= maxSteps; step++) {
+    const prompt = lastOutput
+      ? `Objetivo: ${goal}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
+      : `Objetivo: ${goal}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`;
+
+    let answer = "";
+    try {
+      answer = await options.ai.generate(prompt, {
+        systemPrompt: MISSION_SYSTEM_PROMPT,
+        maxTokens: 300
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      emit({ type: "error", text: message });
+      return { ok: false, goal, steps, summary: `A IA falhou no passo ${step}: ${message}` };
+    }
+
+    const parsed = parseMissionCommand(answer);
+    if (!parsed) {
+      emit({ type: "error", text: "A IA não retornou um comando válido." });
+      return { ok: false, goal, steps, summary: "A IA não retornou um comando válido." };
+    }
+    if (parsed.kind === "final") {
+      finalText = parsed.value;
+      emit({ type: "done", text: finalText, step });
+      break;
+    }
+    if (parsed.kind === "done") {
+      emit({ type: "done", text: "Objetivo concluído.", step });
+      break;
+    }
+
+    const command = parsed.value;
+    const blocked = isBlockedCommand(command);
+    if (blocked) {
+      emit({ type: "error", text: blocked, step });
+      steps.push({ step, command, output: "", error: blocked });
+      lastOutput = blocked;
+      continue;
+    }
+
+    emit({ type: "command", text: command, step });
+    let output = "";
+    let error: string | undefined;
+    try {
+      output = await options.terminal.run(command, { timeoutMs: 120000 });
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+      output = `[erro] ${error}`;
+    }
+
+    steps.push({ step, command, output, error });
+    emit({ type: "output", text: output || "(sem saída)", step });
+    lastOutput = output || error || "";
+  }
+
+  const last = steps[steps.length - 1];
+  const summary = finalText ||
+    (last ? `Último passo: ${last.command} → ${(last.output || last.error || "").slice(0, 200)}` : "Nenhum passo executado.");
+
+  return {
+    ok: steps.every(step => !step.error),
+    goal,
+    steps,
+    summary
+  };
+}
