@@ -48,4 +48,12 @@ export {
 export type { HttpClient, HttpResponse, GitHubConnectorConfig } from "./GitHubConnector.ts";
 export { ProjectMemory, MemoryMemoryStore, LocalStorageMemoryStore } from "./ProjectMemory.ts";
 export { DevBrain, AgentControl, AgentStoppedError } from "./DevBrain.ts";
+export { Verifier } from "./Verifier.ts";
+export type { VerificationSummary, VerificationCheckResult, VerifierOptions } from "./Verifier.ts";
+export { planVerification, describePlan } from "./verificationPlan.ts";
+export type { VerificationCheck } from "./verificationPlan.ts";
+export { runStaticChecks, checkJsonFile, checkDelimiters, checkConflictMarkers } from "./staticChecks.ts";
+export type { CheckFinding } from "./staticChecks.ts";
+export { parseTestReport } from "./testReport.ts";
+export type { TestReport } from "./testReport.ts";
 export type { DevBrainOptions, ApplyMode, AgentState } from "./DevBrain.ts";

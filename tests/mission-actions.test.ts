@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  applyEdit,
+  extractJsonObjects,
+  isSafeRepoPath,
+  parseMissionActions
+} from "../src/runtime/missionActions.ts";
+
+test("isSafeRepoPath aceita caminho relativo e recusa travessia/absoluto", () => {
+  assert.equal(isSafeRepoPath("src/chat/chatService.ts"), true);
+  assert.equal(isSafeRepoPath("README.md"), true);
+  assert.equal(isSafeRepoPath("../fora.ts"), false);
+  assert.equal(isSafeRepoPath("/etc/passwd"), false);
+  assert.equal(isSafeRepoPath("src/../fora.ts"), false);
+  assert.equal(isSafeRepoPath("C:/windows"), false);
+  assert.equal(isSafeRepoPath("src\\\\a.ts"), false);
+  assert.equal(isSafeRepoPath(""), false);
+});
+
+test("extractJsonObjects pega objetos seguidos e ignora apóstrofos", () => {
+  const text = "Aqui: {\"a\":1} e don't esqueça {\"b\":[2,3]} fim";
+  assert.deepEqual(extractJsonObjects(text), [{ a: 1 }, { b: [2, 3] }]);
+});
+
+test("parseMissionActions valida ferramentas e campos", () => {
+  const parsed = parseMissionActions([
+    '{"tool":"write","path":"src/a.ts","content":"export const a = 1;"}',
+    '{"tool":"run","command":"ls"}'
+  ].join("\n"));
+  assert.equal(parsed.actions.length, 2);
+  assert.deepEqual(parsed.actions[0], { tool: "write", path: "src/a.ts", content: "export const a = 1;" });
+  assert.deepEqual(parsed.actions[1], { tool: "run", command: "ls" });
+  assert.deepEqual(parsed.errors, []);
+});
+
+test("parseMissionActions aceita array e reporta ações inválidas", () => {
+  const parsed = parseMissionActions(JSON.stringify([
+    { tool: "read", path: "../segredo" },
+    { tool: "hackear" },
+    { tool: "done", summary: "ok" }
+  ]));
+  assert.equal(parsed.actions.length, 1);
+  assert.equal(parsed.actions[0].tool, "done");
+  assert.equal(parsed.errors.length, 2);
+  assert.match(parsed.errors[0], /Caminho inválido/);
+  assert.match(parsed.errors[1], /Ferramenta desconhecida/);
+});
+
+test("parseMissionActions sem JSON devolve erro honesto", () => {
+  const parsed = parseMissionActions("vou criar o arquivo agora");
+  assert.deepEqual(parsed.actions, []);
+  assert.match(parsed.errors[0], /Nenhuma ação JSON/);
+});
+
+test("applyEdit exige ocorrência única", () => {
+  assert.deepEqual(applyEdit("a = 1;", "1", "2"), { ok: true, content: "a = 2;" });
+  assert.match((applyEdit("a = 1;", "9", "2") as { error: string }).error, /não encontrado/);
+  assert.match((applyEdit("x x", "x", "y") as { error: string }).error, /mais de uma vez/);
+});

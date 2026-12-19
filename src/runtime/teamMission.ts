@@ -1,0 +1,514 @@
+/**
+ * Equipe NEXORA (Fase 1) — orquestrador com papéis sequenciais.
+ *
+ * O orquestrador usa a IA para planejar e o código para validar, agendar,
+ * executar e verificar cada tarefa. Cada "funcionário" é uma chamada separada
+ * do modelo com papel, contexto e ferramentas próprios.
+ *
+ * Regras: nada de plano inválido executando às cegas, nada de "done" sem
+ * evidência, orçamento de tarefas e rodadas de correção.
+ */
+import { unifiedDiff } from "../devintelligence/diff.ts";
+import type { MissionTerminal } from "./MissionRunner.ts";
+import { applyEdit, parseMissionActions, type MissionAction } from "./missionActions.ts";
+
+export type TeamRole = "coder" | "tester" | "reviewer";
+
+export interface TeamTask {
+  id: string;
+  role: TeamRole;
+  title: string;
+  files: string[];
+  dependsOn: string[];
+  accept: string;
+}
+
+export interface TeamAi {
+  generate(
+    prompt: string,
+    options?: { systemPrompt?: string; maxTokens?: number; model?: string }
+  ): Promise<string>;
+}
+
+export interface TeamFileWorkspace {
+  read(path: string): Promise<string>;
+  write(path: string, content: string): Promise<void>;
+  list(): string[];
+}
+
+export interface TeamMissionEvent {
+  type: "plan" | "task" | "action" | "result" | "verify" | "review" | "done" | "error";
+  text: string;
+  taskId?: string;
+}
+
+export interface TeamMissionOptions {
+  goal: string;
+  ai: TeamAi;
+  terminal: MissionTerminal;
+  files: TeamFileWorkspace;
+  /** Contexto inicial (árvore do repo, memória...). */
+  context?: string;
+  /** Verificação real (testes/build). Sem ela, tarefas de teste são marcadas como não executadas. */
+  verify?: () => Promise<{ ok: boolean; output: string }>;
+  onEvent?: (event: TeamMissionEvent) => void;
+  maxTasks?: number;
+  maxStepsPerTask?: number;
+  maxFixRounds?: number;
+  planModel?: string;
+  coderModel?: string;
+  reviewerModel?: string;
+}
+
+export interface TeamTaskOutcome {
+  task: TeamTask;
+  status: "done" | "failed" | "blocked" | "skipped";
+  summary: string;
+}
+
+export interface TeamMissionResult {
+  ok: boolean;
+  plan: TeamTask[];
+  outcomes: TeamTaskOutcome[];
+  summary: string;
+}
+
+const MAX_PLAN_TASKS = 8;
+const MAX_FILE_CONTEXT = 10000;
+const MAX_TRANSCRIPT = 6000;
+const MAX_DIFF = 12000;
+
+// ------------------------------------------------------------------- plano
+
+function isSafePath(path: string): boolean {
+  const clean = path.trim();
+  return clean.length > 0 &&
+    clean.length <= 300 &&
+    !clean.startsWith("/") &&
+    !clean.includes("\\") &&
+    clean.split("/").every(part => part !== "" && part !== ".." && part !== ".");
+}
+
+export function parseTeamPlan(text: string, maxTasks = MAX_PLAN_TASKS): TeamTask[] | null {
+  const match = (text ?? "").match(/\{[\s\S]*\}/);
+  if (!match) return null;
+
+  let parsed: unknown;
+  try { parsed = JSON.parse(match[0]); } catch { return null; }
+  if (!parsed || typeof parsed !== "object") return null;
+
+  const rawTasks = (parsed as { tasks?: unknown }).tasks;
+  if (!Array.isArray(rawTasks) || rawTasks.length === 0) return null;
+
+  const tasks: TeamTask[] = [];
+  const ids = new Set<string>();
+
+  for (const raw of rawTasks.slice(0, maxTasks)) {
+    if (!raw || typeof raw !== "object") return null;
+    const record = raw as Record<string, unknown>;
+    const id = typeof record.id === "string" ? record.id.trim() : "";
+    const role = record.role;
+    const title = typeof record.title === "string" ? record.title.trim() : "";
+
+    if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id) || ids.has(id)) return null;
+    if (role !== "coder" && role !== "tester" && role !== "reviewer") return null;
+    if (!title || title.length > 200) return null;
+
+    const files = Array.isArray(record.files)
+      ? record.files.filter((file): file is string => typeof file === "string" && isSafePath(file))
+      : [];
+    const dependsOn = Array.isArray(record.dependsOn)
+      ? record.dependsOn.filter((dep): dep is string => typeof dep === "string")
+      : [];
+    const accept = typeof record.accept === "string" ? record.accept.trim().slice(0, 500) : "";
+
+    ids.add(id);
+    tasks.push({ id, role, title, files, dependsOn, accept });
+  }
+
+  // Dependências existem e não há ciclo.
+  for (const task of tasks) {
+    for (const dep of task.dependsOn) {
+      if (!ids.has(dep) || dep === task.id) return null;
+    }
+  }
+  if (hasCycle(tasks)) return null;
+
+  return tasks;
+}
+
+function hasCycle(tasks: readonly TeamTask[]): boolean {
+  const byId = new Map(tasks.map(task => [task.id, task]));
+  const visiting = new Set<string>();
+  const done = new Set<string>();
+
+  const visit = (id: string): boolean => {
+    if (done.has(id)) return false;
+    if (visiting.has(id)) return true;
+    visiting.add(id);
+    for (const dep of byId.get(id)?.dependsOn ?? []) {
+      if (visit(dep)) return true;
+    }
+    visiting.delete(id);
+    done.add(id);
+    return false;
+  };
+
+  return tasks.some(task => visit(task.id));
+}
+
+// ------------------------------------------------------------------ worker
+
+interface WorkerResult {
+  status: "done" | "blocked" | "limit";
+  summary: string;
+  actions: number;
+}
+
+interface WorkerContext {
+  task: TeamTask;
+  goal: string;
+  plan: readonly TeamTask[];
+  files: TeamFileWorkspace;
+  terminal: MissionTerminal;
+  ai: TeamAi;
+  model?: string;
+  maxSteps: number;
+  onEvent: (event: TeamMissionEvent) => void;
+  record: (action: MissionAction, result: string) => void;
+  /** Antes/depois de write/edit, para o diff da revisão. */
+  captureBefore?: (action: MissionAction) => Promise<void>;
+  captureAfter?: (action: MissionAction) => Promise<void>;
+}
+
+const WORKER_PROTOCOL = [
+  "Você trabalha em um workspace real e responde SOMENTE com ações em JSON, uma ou mais por resposta.",
+  'Ferramentas: {"tool":"read","path":"..."} · {"tool":"write","path":"...","content":"..."} · {"tool":"edit","path":"...","search":"trecho único","replace":"novo"} · {"tool":"run","command":"..."} · {"tool":"done","summary":"..."} · {"tool":"blocked","reason":"..."}',
+  "Use caminhos relativos ao workspace. edit exige que o trecho exista uma única vez.",
+  "Prefira ler antes de editar. Não use heredoc nem editores interativos.",
+  "Quando a tarefa estiver completa, responda com done e um resumo curto."
+].join(" ");
+
+async function workerPrompt(context: WorkerContext, transcript: string): Promise<string> {
+  const parts: string[] = [
+    `Papel: ${context.task.role}`,
+    `Objetivo geral: ${context.goal}`,
+    `Plano: ${context.plan.map(task => `${task.id} (${task.role}) ${task.title}`).join(" | ")}`,
+    `Sua tarefa (${context.task.id}): ${context.task.title}`,
+    context.task.accept ? `Critério de aceite: ${context.task.accept}` : "",
+    context.task.files.length > 0 ? `Arquivos da tarefa: ${context.task.files.join(", ")}` : "",
+    "Conteúdo atual dos arquivos da tarefa:"
+  ].filter(Boolean);
+
+  let budget = MAX_FILE_CONTEXT;
+  const paths = context.task.files.length > 0 ? context.task.files : context.files.list().slice(0, 20);
+  for (const path of paths) {
+    if (budget <= 0) break;
+    try {
+      const content = await context.files.read(path);
+      const snippet = content.slice(0, Math.max(0, budget));
+      parts.push(`--- ${path} ---\n${snippet}${content.length > snippet.length ? "\n…(truncado)" : ""}`);
+      budget -= snippet.length;
+    } catch {
+      parts.push(`--- ${path} --- (não existe ainda)`);
+    }
+  }
+
+  if (transcript) parts.push(`Ações já executadas nesta tarefa:\n${transcript.slice(-MAX_TRANSCRIPT)}`);
+  parts.push("Qual é a próxima ação? Responda só JSON.");
+  return parts.join("\n\n");
+}
+
+async function runWorker(context: WorkerContext): Promise<WorkerResult> {
+  let transcript = "";
+  let actionsRun = 0;
+
+  for (let step = 1; step <= context.maxSteps; step++) {
+    const prompt = await workerPrompt(context, transcript);
+    let answer = "";
+    try {
+      answer = await context.ai.generate(prompt, {
+        systemPrompt: WORKER_PROTOCOL,
+        maxTokens: 2500,
+        model: context.model
+      });
+    } catch (error) {
+      return { status: "blocked", summary: error instanceof Error ? error.message : String(error), actions: actionsRun };
+    }
+
+    const parsed = parseMissionActions(answer);
+    if (parsed.errors.length > 0) {
+      transcript += `\n[formato inválido] ${parsed.errors.slice(0, 4).join(" ")}`;
+    }
+    if (parsed.actions.length === 0) continue;
+
+    for (const action of parsed.actions) {
+      context.onEvent({ type: "action", taskId: context.task.id, text: describeAction(action) });
+
+      if (action.tool === "done") {
+        context.record(action, action.summary);
+        return { status: "done", summary: action.summary || "Concluído.", actions: actionsRun };
+      }
+      if (action.tool === "blocked") {
+        context.record(action, action.reason);
+        return { status: "blocked", summary: action.reason, actions: actionsRun };
+      }
+
+      const changesFile = action.tool === "write" || action.tool === "edit";
+      if (changesFile) await context.captureBefore?.(action);
+      const result = await executeAction(context, action);
+      if (changesFile) await context.captureAfter?.(action);
+      actionsRun++;
+      context.record(action, result);
+      transcript += `\n$ ${describeAction(action)}\n${result.slice(0, 1500)}`;
+    }
+  }
+
+  return { status: "limit", summary: `Limite de ${context.maxSteps} passos atingido.`, actions: actionsRun };
+}
+
+function describeAction(action: MissionAction): string {
+  switch (action.tool) {
+    case "run": return `run ${action.command}`;
+    case "write": return `write ${action.path} (${action.content.length} chars)`;
+    case "edit": return `edit ${action.path}`;
+    case "read": return `read ${action.path}`;
+    case "done": return `done ${action.summary}`;
+    case "blocked": return `blocked ${action.reason}`;
+  }
+}
+
+async function executeAction(context: WorkerContext, action: MissionAction): Promise<string> {
+  try {
+    if (action.tool === "run") {
+      const output = await context.terminal.run(action.command, { timeoutMs: 120000 });
+      return output || "(sem saída)";
+    }
+    if (action.tool === "read") {
+      const content = await context.files.read(action.path);
+      return content.slice(0, 8000) || "(arquivo vazio)";
+    }
+    if (action.tool === "write") {
+      await context.files.write(action.path, action.content);
+      return `arquivo escrito (${action.content.length} chars).`;
+    }
+    if (action.tool === "edit") {
+      const before = await context.files.read(action.path);
+      const edited = applyEdit(before, action.search, action.replace);
+      if (!edited.ok) return `[erro] ${edited.error}`;
+      await context.files.write(action.path, edited.content);
+      return "edição aplicada.";
+    }
+  } catch (error) {
+    return `[erro] ${error instanceof Error ? error.message : String(error)}`;
+  }
+  return "";
+}
+
+// -------------------------------------------------------------- orquestrador
+
+const PLAN_SYSTEM = [
+  "Você é a NEXORA, engenheira de software, planejando uma missão.",
+  "Responda SOMENTE com JSON válido no formato pedido, sem markdown.",
+  `No máximo ${MAX_PLAN_TASKS} tarefas. Cada tarefa deve ser pequena, verificável e com arquivos claros.`,
+  "Roles: coder (escreve código), tester (roda verificação), reviewer (revisa o diff).",
+  "Coloque no máximo um tester e coloque-o depois das tarefas de código."
+].join(" ");
+
+export async function runTeamMission(options: TeamMissionOptions): Promise<TeamMissionResult> {
+  const emit = (event: TeamMissionEvent) => { try { options.onEvent?.(event); } catch { /* noop */ } };
+  const maxTasks = Math.max(1, Math.min(options.maxTasks ?? 8, 12));
+  const maxStepsPerTask = Math.max(2, Math.min(options.maxStepsPerTask ?? 8, 20));
+  const maxFixRounds = Math.max(0, Math.min(options.maxFixRounds ?? 2, 4));
+
+  const goal = options.goal.trim();
+  if (!goal) return { ok: false, plan: [], outcomes: [], summary: "Objetivo vazio." };
+
+  // 1. Plano
+  const planPrompt = [
+    `Objetivo: ${goal}`,
+    options.context ? `Contexto do projeto:\n${options.context.slice(0, 12000)}` : "",
+    "Arquivos: " + options.files.list().slice(0, 120).join(", "),
+    'Responda: {"tasks":[{"id":"t1","role":"coder","title":"...","files":["..."],"dependsOn":[],"accept":"..."}]}'
+  ].filter(Boolean).join("\n\n");
+
+  let plan: TeamTask[] | null = null;
+  for (let attempt = 0; attempt < 2 && !plan; attempt++) {
+    try {
+      const answer = await options.ai.generate(
+        attempt === 0 ? planPrompt : `${planPrompt}\n\nO JSON anterior era inválido. Responda novamente só o JSON válido.`,
+        { systemPrompt: PLAN_SYSTEM, maxTokens: 1200, model: options.planModel }
+      );
+      plan = parseTeamPlan(answer, maxTasks);
+    } catch (error) {
+      emit({ type: "error", text: `Plano falhou: ${error instanceof Error ? error.message : "erro"}` });
+    }
+  }
+
+  if (!plan) {
+    plan = [{ id: "t1", role: "coder", title: goal.slice(0, 120), files: [], dependsOn: [], accept: "Implementar o objetivo" }];
+    if (options.verify) plan.push({ id: "t2", role: "tester", title: "Verificar", files: [], dependsOn: ["t1"], accept: "Verificação passar" });
+    emit({ type: "plan", text: "Plano automático (a IA não devolveu um plano válido):\\n" + plan.map(t => `${t.id} ${t.title}`).join("\\n") });
+  } else {
+    emit({ type: "plan", text: plan.map(task => `${task.id} (${task.role}) ${task.title}`).join("\\n") });
+  }
+
+  // 2. Execução
+  const tasks = [...plan];
+  const outcomes = new Map<string, TeamTaskOutcome>();
+  const completed = new Set<string>();
+  const diffs = new Map<string, { before: string | null; after: string }>();
+  let executions = 0;
+  let fixRounds = 0;
+
+  const runCoder = async (task: TeamTask): Promise<WorkerResult> => {
+    const result = await runWorker({
+      task,
+      goal,
+      plan: tasks,
+      files: options.files,
+      terminal: options.terminal,
+      ai: options.ai,
+      model: options.coderModel,
+      maxSteps: maxStepsPerTask,
+      onEvent: emit,
+      captureBefore: async action => {
+        if (action.tool !== "write" && action.tool !== "edit") return;
+        if (diffs.has(action.path)) return;
+        let before: string | null = null;
+        try { before = await options.files.read(action.path); } catch { before = null; }
+        diffs.set(action.path, { before, after: before ?? "" });
+      },
+      captureAfter: async action => {
+        if (action.tool !== "write" && action.tool !== "edit") return;
+        try {
+          const after = await options.files.read(action.path);
+          diffs.set(action.path, { before: diffs.get(action.path)?.before ?? null, after });
+        } catch { /* noop */ }
+      },
+      record: (action, result) => {
+        emit({ type: "result", taskId: task.id, text: `${describeAction(action)} → ${result.slice(0, 300)}` });
+      }
+    });
+    return result;
+  };
+
+  while (executions < maxTasks) {
+    const ready = tasks.filter(task => !outcomes.has(task.id) && task.dependsOn.every(dep => completed.has(dep)));
+    if (ready.length === 0) break;
+    const task = ready[0];
+    executions++;
+
+    emit({ type: "task", taskId: task.id, text: `Iniciando ${task.id}: ${task.title}` });
+
+    if (task.role === "coder") {
+      const result = await runCoder(task);
+      const outcome: TeamTaskOutcome = {
+        task,
+        status: result.status === "done" ? "done" : result.status === "blocked" ? "blocked" : "failed",
+        summary: result.summary
+      };
+      outcomes.set(task.id, outcome);
+      if (outcome.status === "done") completed.add(task.id);
+      emit({ type: "result", taskId: task.id, text: `${outcome.status}: ${outcome.summary}` });
+    } else if (task.role === "tester") {
+      if (!options.verify) {
+        outcomes.set(task.id, { task, status: "skipped", summary: "Sem verificador configurado." });
+        completed.add(task.id);
+        emit({ type: "verify", taskId: task.id, text: "Pulado: sem verificador configurado." });
+      } else {
+        try {
+          const result = await options.verify();
+          outcomes.set(task.id, {
+            task,
+            status: result.ok ? "done" : "failed",
+            summary: result.ok ? "Verificação passou." : "Verificação falhou."
+          });
+          if (result.ok) completed.add(task.id);
+          emit({ type: "verify", taskId: task.id, text: (result.ok ? "OK: " : "FALHOU: ") + result.output.slice(-2500) });
+
+          if (!result.ok && fixRounds < maxFixRounds) {
+            fixRounds++;
+            const fixTask: TeamTask = {
+              id: `fix${fixRounds}`,
+              role: "coder",
+              title: `Corrigir falhas da verificação (rodada ${fixRounds})`,
+              files: [],
+              dependsOn: [],
+              accept: "A verificação deve passar."
+            };
+            tasks.push(fixTask);
+            tasks.push({
+              id: `retest${fixRounds}`,
+              role: "tester",
+              title: `Verificar de novo (rodada ${fixRounds})`,
+              files: [],
+              dependsOn: [fixTask.id],
+              accept: "Verificação passar."
+            });
+            emit({ type: "task", taskId: fixTask.id, text: `Nova tarefa de correção: ${fixTask.id}` });
+          }
+        } catch (error) {
+          outcomes.set(task.id, { task, status: "failed", summary: error instanceof Error ? error.message : "erro" });
+          emit({ type: "error", taskId: task.id, text: "Verificação falhou ao rodar." });
+        }
+      }
+    } else {
+      // reviewer: lê o diff e aponta problemas reais
+      const diffText = [...diffs.entries()]
+        .map(([path, change]) => unifiedDiff(change.before ?? "", change.after, { fromFile: `a/${path}`, toFile: `b/${path}` }))
+        .join("\n")
+        .slice(0, MAX_DIFF);
+
+      if (!diffText.trim()) {
+        outcomes.set(task.id, { task, status: "done", summary: "Nada para revisar." });
+        completed.add(task.id);
+        emit({ type: "review", taskId: task.id, text: "Nada para revisar." });
+      } else {
+        try {
+          const review = await options.ai.generate(
+            `Objetivo: ${goal}\n\nRevise o diff abaixo e liste SOMENTE problemas reais (bugs, regressões, código incompleto). Se estiver tudo certo, responda exatamente OK.\n\n${diffText}`,
+            {
+              systemPrompt: "Você é a NEXORA revisora de código. Seja objetiva e em português. Não invente problemas.",
+              maxTokens: 800,
+              model: options.reviewerModel
+            }
+          );
+          const clean = review.trim();
+          const approved = /^OK\.?$/i.test(clean.split("\n")[0]?.trim() ?? "");
+          outcomes.set(task.id, { task, status: "done", summary: approved ? "Revisão aprovada." : clean.slice(0, 500) });
+          completed.add(task.id);
+          emit({ type: "review", taskId: task.id, text: clean.slice(0, 2500) });
+
+          if (!approved && fixRounds < maxFixRounds) {
+            fixRounds++;
+            const fixTask: TeamTask = {
+              id: `fix${fixRounds}`,
+              role: "coder",
+              title: `Corrigir revisão (rodada ${fixRounds})`,
+              files: [...diffs.keys()].slice(0, 10),
+              dependsOn: [],
+              accept: clean.slice(0, 500)
+            };
+            tasks.push(fixTask);
+            emit({ type: "task", taskId: fixTask.id, text: `Nova tarefa de correção: ${fixTask.id}` });
+          }
+        } catch (error) {
+          outcomes.set(task.id, { task, status: "failed", summary: error instanceof Error ? error.message : "erro" });
+        }
+      }
+    }
+  }
+
+  const list = [...outcomes.values()];
+  const failed = list.filter(outcome => outcome.status === "failed" || outcome.status === "blocked");
+  const ok = failed.length === 0 && [...completed].length > 0;
+  const summary = [
+    `${list.filter(o => o.status === "done").length}/${list.length} tarefa(s) concluída(s)`,
+    failed.length > 0 ? `${failed.length} com problema` : "",
+    `· ${executions} execução(ões)`
+  ].filter(Boolean).join(" ");
+
+  emit({ type: "done", text: summary });
+  return { ok, plan: tasks, outcomes: list, summary };
+}

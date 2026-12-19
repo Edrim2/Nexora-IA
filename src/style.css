@@ -408,3 +408,25 @@ select option{background:#0b0f13;color:#eef2f7}
 .lab-context{margin:0;padding:8px 10px;border:1px solid #5a2a32;border-radius:8px;background:#120b0d;color:#f0b8c0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1.5;white-space:pre;overflow:auto}
 .diff-details{margin-top:4px}
 .diff-details summary{cursor:pointer;color:#8ef5da;font-size:10px;padding:2px 0}
+
+/* ================= TESTADOR NEXORA ================= */
+.check-list{display:flex;flex-direction:column;gap:5px}
+.check-row{display:flex;align-items:center;gap:8px;padding:7px 9px;border:1px solid #1a2027;border-radius:8px;background:#0b0f13}
+.check-row .dot{width:7px;height:7px;border-radius:50%;background:#4ad6a3;box-shadow:0 0 8px rgba(74,214,163,.7);flex-shrink:0}
+.check-row .dot.warn{background:#f0b8c0;box-shadow:0 0 8px rgba(240,184,192,.6)}
+.check-row .dot.idle{background:#3a444d;box-shadow:none}
+.check-label{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.check-label b{font-size:10px;color:#edf2f6}
+.check-label small{font-size:9px;color:#7f8a95;overflow-wrap:anywhere}
+.check-label code{color:#9adbc9;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.findings{display:flex;flex-direction:column;gap:5px;max-height:220px;overflow-y:auto;margin-top:6px}
+.finding{padding:6px 8px;border-radius:7px;background:#0b0f13;border:1px solid #1a2027;font-size:9.5px;line-height:1.5;color:#aab5bf}
+.finding code{color:#9adbc9;margin-right:5px}
+.finding.error{border-color:#5a2a32;color:#f0b8c0}
+.finding.warning{border-color:#4b3f24;color:#f2d28a}
+.mission-line.plan>span:last-child{color:#8aa8ff}
+.mission-line.task>span:last-child{color:#e6f0ff;font-weight:600}
+.mission-line.action>span:last-child{color:#7cf7d4}
+.mission-line.result>span:last-child{color:#93a0aa}
+.mission-line.verify>span:last-child{color:#f2d28a}
+.mission-line.review>span:last-child{color:#c4b5fd}

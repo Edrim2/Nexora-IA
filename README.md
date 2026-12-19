@@ -242,6 +242,22 @@ Nova seção **Laboratório** no menu:
 - **Passo a passo (experimental)**: executa uma declaração por vez, destaca a linha atual e mostra uma tabela com os valores das variáveis a cada passo (com botões Próximo/Continuar/Parar).
 - **Linha do erro**: quando a execução falha, o stack trace é lido e o trecho do código ao redor da linha é destacado.
 
+### Testador NEXORA (verificação mais forte)
+
+Antes de aceitar código, o testador:
+- roda **checagens estáticas** sem toolchain: JSON inválido, delimitadores desbalanceados, marcadores de conflito de merge, arquivo vazio, TODO/placeholder;
+- **detecta** as verificações do projeto (scripts de `package.json`, `tsconfig`, testes, Go, Rust, Python, Gradle) e executa na ordem certa;
+- **lê a saída dos testes** (node --test, Jest, Pytest, Go, Cargo) e extrai contagem e nomes das falhas;
+- resume tudo com a saída real e deixa a IA corrigir com base nas evidências.
+
+### Equipe NEXORA (agentes com papéis)
+
+Botão **Equipe NEXORA** no Terminal:
+- o orquestrador pede um **plano em JSON** e valida (ids, papéis, dependências, ciclos, caminhos);
+- executa tarefas em sequência: **coder** (escreve/edita arquivos com ferramentas estruturadas), **tester** (verificação real), **reviewer** (revisa o diff);
+- se a verificação falha, cria tarefas de **correção e re-teste** (até rodadas configuradas);
+- cada "funcionário" é uma chamada separada do modelo com papel, contexto e ferramentas próprios - não um modelo dividido.
+
 ### Autonomia e missões (NEXORA como programadora)
 
 A NEXORA pode agir como uma programadora no terminal Linux embutido:

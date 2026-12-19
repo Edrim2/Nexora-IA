@@ -311,6 +311,27 @@ export class LinuxVm {
     return files;
   }
 
+  /** Lê um arquivo do /workspace (9p) pelo caminho relativo. */
+  async readWorkspaceFile(path: string): Promise<string> {
+    await this.boot();
+    const emulator = this.emulator as (SerialLike & { read_file?: (file: string) => Promise<Uint8Array> }) | null;
+    if (!emulator?.read_file) throw new Error("Leitura do filesystem 9p indisponível.");
+    const norm = normalizeWorkspacePath(path);
+    const data = await emulator.read_file(`/${norm}`);
+    return new TextDecoder().decode(data);
+  }
+
+  /** Escreve um arquivo no /workspace (9p), criando diretórios se preciso. */
+  async writeWorkspaceFile(path: string, content: string): Promise<void> {
+    await this.boot();
+    const emulator = this.emulator as (SerialLike & { create_file?: (file: string, data: Uint8Array) => Promise<unknown> }) | null;
+    if (!emulator?.create_file) throw new Error("Escrita no filesystem 9p indisponível.");
+    const norm = normalizeWorkspacePath(path);
+    const dir = norm.includes("/") ? norm.slice(0, norm.lastIndexOf("/")) : "";
+    if (dir) await this.runCommand(`mkdir -p /workspace/${dir}`);
+    await emulator.create_file(`/${norm}`, new TextEncoder().encode(content));
+  }
+
   persistVmWorkspace(): Record<string, string> | null {
     if (Object.keys(this.vmFiles).length === 0) return null;
     try {

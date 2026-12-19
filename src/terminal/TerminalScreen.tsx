@@ -16,11 +16,14 @@ import { buildRepoContext, formatRepoMemory } from "../runtime/repoContext.ts";
 import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts";
 import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
 import {
-  GitHubConnector, LocalAgentBridgeRunner, unifiedDiff,
-  type GitHubIssue, type GitHubPullRequest
+  GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier,
+  planVerification, runStaticChecks,
+  type GitHubIssue, type GitHubPullRequest, type VerificationSummary
 } from "../devintelligence/index.ts";
+import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
+import { runTeamMission, type TeamFileWorkspace } from "../runtime/teamMission.ts";
 
 const DEVCORE_KEY = "nexora.devcore.url";
 const VERIFY_KEY = "nexora.verify.command";
@@ -70,7 +73,8 @@ export default function TerminalScreen() {
   // Missão
   const [goal, setGoal] = useState("");
   const [missionRunning, setMissionRunning] = useState(false);
-  const [events, setEvents] = useState<MissionEvent[]>([]);
+  const [teamRunning, setTeamRunning] = useState(false);
+  const [events, setEvents] = useState<Array<{ type: string; text: string; step?: number }>>([]);
   const [mission, setMission] = useState<MissionResult | null>(null);
   const [missionError, setMissionError] = useState("");
   const [lastMission, setLastMission] = useState<LastMission | null>(() => readLastMission());
@@ -82,8 +86,9 @@ export default function TerminalScreen() {
   const [devCoreUrl, setDevCoreUrl] = useState(() => localStorage.getItem(DEVCORE_KEY) ?? "");
   const [verifyCommand, setVerifyCommand] = useState(() => localStorage.getItem(VERIFY_KEY) ?? "");
   const [verifyBusy, setVerifyBusy] = useState(false);
-  const [verifyOutput, setVerifyOutput] = useState("");
-  const [verifyOk, setVerifyOk] = useState<boolean | null>(null);
+  const [verification, setVerification] = useState<VerificationSummary | null>(null);
+  const [verifyError, setVerifyError] = useState("");
+  const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string> | null>(null);
 
   const [audit, setAudit] = useState<AuditEntry[]>(() => loadAudit());
 
@@ -102,6 +107,24 @@ export default function TerminalScreen() {
     () => projects.find(item => item.id === projectId) ?? projects[0] ?? null,
     [projects, projectId]
   );
+
+  // Arquivos atuais para as checagens: VM (depois de uma missão) > repo importado > projeto.
+  const filesForChecks = useMemo(
+    () => workspaceFiles ?? imported?.files ?? project?.files ?? {},
+    [workspaceFiles, imported, project]
+  );
+  const staticFindings = useMemo(() => runStaticChecks(filesForChecks), [filesForChecks]);
+  const plannedChecks = useMemo(() => {
+    const plan = planVerification(filesForChecks);
+    const extra = verifyCommand.trim();
+    if (extra && !plan.some(check => check.command === extra)) {
+      plan.push({
+        id: "manual", label: "Comando manual", command: extra,
+        kind: "test", required: false, reason: "comando informado por você"
+      });
+    }
+    return plan;
+  }, [filesForChecks, verifyCommand]);
 
   // O token é lido a cada requisição: mudar nas Configurações vale na hora.
   const github = useMemo(
@@ -139,6 +162,8 @@ export default function TerminalScreen() {
     try {
       const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken);
       setImported({ owner, repo, branch, files });
+      setWorkspaceFiles(files);
+      setVerification(null);
       setRepoMsg(`Importado: ${Object.keys(files).length} arquivo(s) de ${owner}/${repo} (${branch}) no /workspace.`);
       recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos)`);
     } catch (error) {
@@ -243,6 +268,140 @@ export default function TerminalScreen() {
 
   // ------------------------------------------------------------------ missão
 
+  function computeDiffs(baseFiles: Record<string, string>, current: Record<string, string>) {
+    const next: Array<{ path: string; diff: string }> = [];
+    for (const [path, content] of Object.entries(current)) {
+      const before = baseFiles[path] ?? "";
+      if (before !== content) {
+        next.push({ path, diff: unifiedDiff(before, content, { fromFile: `a/${path}`, toFile: `b/${path}` }) });
+      }
+    }
+    for (const path of Object.keys(baseFiles)) {
+      if (!(path in current)) {
+        next.push({ path, diff: unifiedDiff(baseFiles[path], "", { fromFile: `a/${path}`, toFile: "/dev/null" }) });
+      }
+    }
+    setDiffs(next.slice(0, 40));
+  }
+
+  async function pullWorkspace(): Promise<Record<string, string>> {
+    const current = await linuxVm.pullFromVm();
+    setWorkspaceFiles(current);
+    setVerification(null);
+    return current;
+  }
+
+  function createVmFilesWorkspace(initial: Record<string, string>): TeamFileWorkspace {
+    const known = new Set(Object.keys(initial));
+    return {
+      read: path => linuxVm.readWorkspaceFile(path),
+      write: async (path, content) => {
+        await linuxVm.writeWorkspaceFile(path, content);
+        known.add(path);
+      },
+      list: () => [...known]
+    };
+  }
+
+  /** Verificação real usada pela equipe: puxa os arquivos da VM e roda o plano detectado. */
+  async function verifyWorkspace(): Promise<{ ok: boolean; output: string }> {
+    const current = await pullWorkspace();
+    const checks = planVerification(current);
+    if (checks.length === 0) {
+      return { ok: true, output: "Nenhuma verificação automática detectada nos arquivos atuais." };
+    }
+    const remote = devCoreUrl.trim();
+    const runner = remote
+      ? new LocalAgentBridgeRunner(remote, undefined, appFetch)
+      : new LinuxVmCommandRunner();
+    const verifier = new Verifier(runner, {
+      cwd: remote ? "." : "/workspace",
+      authorized: true,
+      timeoutMs: 300000
+    });
+    const summary = await verifier.verify(current, checks);
+    setVerification(summary);
+    return { ok: summary.ok, output: summary.text };
+  }
+
+  async function runTeamNow() {
+    const goalText = goal.trim();
+    if (!goalText || teamRunning || missionRunning) return;
+    setTeamRunning(true);
+    setMission(null);
+    setMissionError("");
+    setEvents([]);
+    setDiffs([]);
+    setPushMsg("");
+
+    const baseFiles = workspaceFiles ?? imported?.files ?? project?.files ?? {};
+    const repo = imported ? repoKey(imported.owner, imported.repo) : "";
+
+    try {
+      // Garante que a VM tem o projeto antes da equipe editar.
+      await linuxVm.boot();
+      await linuxVm.pushProjectToVm(baseFiles);
+
+      const repoContext = Object.keys(baseFiles).length > 0
+        ? buildRepoContext(baseFiles, goalText)
+        : null;
+      const memory = repo ? loadRepoMemory(repo) : [];
+      const context = [
+        repoContext?.text ?? "",
+        memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : ""
+      ].filter(Boolean).join("\n\n");
+
+      const result = await runTeamMission({
+        goal: goalText,
+        context,
+        ai: {
+          generate: async (prompt, options) => {
+            const response = await generateWithAi(prompt, {
+              maxTokens: options?.maxTokens ?? 1200,
+              temperature: 0.2,
+              systemPrompt: options?.systemPrompt,
+              model: options?.model
+            });
+            return response.text;
+          }
+        },
+        terminal: createVmMissionTerminal({
+          importRepo: async (owner, repoName) => {
+            const { files, branch } = await importRepoToVm(owner, repoName, loadAiSettings().githubToken);
+            setImported(previous => previous ?? { owner, repo: repoName, branch, files });
+            recordAudit("github-import", `${owner}/${repoName} (${Object.keys(files).length} arquivos, pela equipe)`);
+            return `Repositório ${owner}/${repoName} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos).`;
+          },
+          initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
+        }),
+        files: createVmFilesWorkspace(baseFiles),
+        verify: verifyWorkspace,
+        onEvent: event => setEvents(previous => [...previous, {
+          type: event.type,
+          text: event.taskId ? `[${event.taskId}] ${event.text}` : event.text
+        }])
+      });
+
+      setMission({
+        ok: result.ok,
+        goal: goalText,
+        steps: [],
+        summary: result.summary
+      });
+      recordAudit(result.ok ? "mission" : "error", `equipe: ${goalText.slice(0, 100)} → ${result.summary.slice(0, 150)}`);
+      if (repo) addRepoMemory(repo, { goal: goalText, summary: result.summary });
+
+      const current = await pullWorkspace();
+      computeDiffs(baseFiles, current);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      setMissionError(message);
+      recordAudit("error", `equipe: ${message}`);
+    } finally {
+      setTeamRunning(false);
+    }
+  }
+
   async function runMissionNow(objective = goal) {
     const goalText = objective.trim();
     if (!goalText || missionRunning) return;
@@ -322,20 +481,8 @@ export default function TerminalScreen() {
       // Diff real do workspace depois da missão.
       if (Object.keys(baseFiles).length > 0) {
         try {
-          const current = await linuxVm.pullFromVm();
-          const next: Array<{ path: string; diff: string }> = [];
-          for (const [path, content] of Object.entries(current)) {
-            const before = baseFiles[path] ?? "";
-            if (before !== content) {
-              next.push({ path, diff: unifiedDiff(before, content, { fromFile: `a/${path}`, toFile: `b/${path}` }) });
-            }
-          }
-          for (const path of Object.keys(baseFiles)) {
-            if (!(path in current)) {
-              next.push({ path, diff: unifiedDiff(baseFiles[path], "", { fromFile: `a/${path}`, toFile: "/dev/null" }) });
-            }
-          }
-          setDiffs(next.slice(0, 40));
+          const current = await pullWorkspace();
+          computeDiffs(baseFiles, current);
         } catch {
           // diff é opcional
         }
@@ -368,39 +515,41 @@ export default function TerminalScreen() {
   // ------------------------------------------------------------- verificação
 
   async function verifyNow() {
-    const command = verifyCommand.trim();
-    if (!command || verifyBusy) return;
+    if (verifyBusy || plannedChecks.length === 0) return;
     setVerifyBusy(true);
-    setVerifyOutput("");
-    setVerifyOk(null);
+    setVerification(null);
+    setVerifyError("");
     try {
-      if (devCoreUrl.trim()) {
-        // Dev Core remoto: toolchain real (Node/Python/Git) na VPS/PC.
-        const runner = new LocalAgentBridgeRunner(devCoreUrl.trim(), undefined, appFetch);
-        const terminal = createRunnerTerminal(runner, { cwd: ".", authorized: true });
-        const output = await terminal.run(command, { timeoutMs: 300000 });
-        setVerifyOutput(output || "(sem saída)");
-        setVerifyOk(true);
-      } else {
-        const output = await linuxVm.runCommand(command, { timeoutMs: 300000 });
-        setVerifyOutput(output || "(sem saída)");
-        setVerifyOk(true);
-      }
+      const remote = devCoreUrl.trim();
+      const runner = remote
+        ? new LocalAgentBridgeRunner(remote, undefined, appFetch)
+        : new LinuxVmCommandRunner();
+      const verifier = new Verifier(runner, {
+        cwd: remote ? "." : "/workspace",
+        authorized: true,
+        timeoutMs: 300000
+      });
+      const summary = await verifier.verify(filesForChecks, plannedChecks);
+      setVerification(summary);
+      recordAudit(
+        summary.ok ? "mission" : "error",
+        `verificação: ${summary.checks.filter(c => c.status === "ok").length}/${summary.checks.length} ok`
+      );
     } catch (error) {
-      setVerifyOutput(error instanceof Error ? error.message : String(error));
-      setVerifyOk(false);
+      setVerifyError(error instanceof Error ? error.message : String(error));
     } finally {
       setVerifyBusy(false);
     }
   }
 
   function fixFromVerification() {
+    const evidence = verification?.text
+      ?? staticFindings.map(f => `${f.path}:${f.line} ${f.message}`).join("\n");
     const objective = [
-      `A verificação falhou ao rodar: ${verifyCommand}`,
-      "Saída:",
-      verifyOutput.slice(-4000),
+      "A verificação do projeto falhou. Corrija os arquivos em /workspace.",
       "",
-      "Corrija os arquivos em /workspace para a verificação passar."
+      "Evidências (saída real):",
+      evidence.slice(-6000)
     ].join("\n");
     setGoal(objective);
     void runMissionNow(objective);
@@ -482,6 +631,9 @@ export default function TerminalScreen() {
               <button className="primary small" onClick={() => void runMissionNow()} disabled={missionRunning || !goal.trim()}>
                 <Play size={12} /> {missionRunning ? "Trabalhando..." : "Executar missão"}
               </button>
+              <button className="small" onClick={() => void runTeamNow()} disabled={teamRunning || missionRunning || !goal.trim()}>
+                <Bot size={12} /> {teamRunning ? "Equipe trabalhando..." : "Equipe NEXORA"}
+              </button>
               <button className="small" onClick={() => { stopRef.current = true; }} disabled={!missionRunning}>
                 <Square size={12} /> Parar
               </button>
@@ -527,7 +679,7 @@ export default function TerminalScreen() {
           {/* ------------------------------------------------- verificação */}
           <div className="panel">
             <div className="panel-head">
-              <b>Verificação (testes/build)</b>
+              <b>Testador NEXORA</b>
               <Check size={14} color="#7cf7d4" />
             </div>
             <label className="field">NEXORA Dev Core (executor remoto, opcional)
@@ -538,7 +690,7 @@ export default function TerminalScreen() {
                 autoComplete="off"
               />
             </label>
-            <label className="field">Comando de verificação
+            <label className="field">Comando extra (opcional)
               <input
                 value={verifyCommand}
                 onChange={e => setVerifyCommand(e.target.value)}
@@ -546,22 +698,71 @@ export default function TerminalScreen() {
                 autoComplete="off"
               />
             </label>
+
+            <div className="check-list">
+              {plannedChecks.length === 0 && (
+                <p className="muted small">Nenhuma verificação detectada. Importe um projeto/repositório ou informe um comando.</p>
+              )}
+              {plannedChecks.map(check => {
+                const result = verification?.checks.find(item => item.check.id === check.id);
+                return (
+                  <div key={check.id} className="check-row">
+                    <span className={`dot ${result ? (result.status === "ok" ? "" : "warn") : "idle"}`} />
+                    <span className="check-label">
+                      <b>{check.label}</b>
+                      <small><code>{check.command}</code> · {check.required ? "obrigatória" : "opcional"}</small>
+                    </span>
+                    {result && (
+                      <span className={result.status === "ok" ? "ok-note" : "warn-note"}>
+                        {result.status === "ok" ? "ok" : result.status}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+
             <div className="row">
-              <button className="small" onClick={() => void verifyNow()} disabled={verifyBusy || !verifyCommand.trim()}>
-                <Play size={12} /> {verifyBusy ? "Rodando..." : "Verificar"}
+              <button className="primary small" onClick={() => void verifyNow()} disabled={verifyBusy || plannedChecks.length === 0}>
+                <Play size={12} /> {verifyBusy ? "Testando..." : "Verificar tudo"}
               </button>
-              {verifyOk === false && (
+              {(verification && !verification.ok) || staticFindings.some(f => f.severity === "error") ? (
                 <button className="small" onClick={fixFromVerification} disabled={missionRunning}>
                   <Bot size={12} /> Corrigir com a IA
                 </button>
-              )}
-              {verifyOk !== null && (
-                <span className={verifyOk ? "ok-note" : "warn-note"}>{verifyOk ? "verificação passou" : "verificação falhou"}</span>
+              ) : null}
+              {verification && (
+                <span className={verification.ok ? "ok-note" : "warn-note"}>
+                  {verification.ok ? "tudo passou" : `${verification.failed.length} falha(s)`}
+                </span>
               )}
             </div>
-            {verifyOutput && <pre className="lab-console" style={{ maxHeight: 180 }}>{verifyOutput}</pre>}
+
+            {verifyError && <div className="chat-error" role="alert"><b>Erro</b><span>{verifyError}</span></div>}
+
+            {staticFindings.length > 0 && (
+              <details className="diff-details" open={staticFindings.some(f => f.severity === "error")}>
+                <summary>{staticFindings.length} achado(s) estático(s)</summary>
+                <div className="findings">
+                  {staticFindings.map((finding, index) => (
+                    <div key={index} className={`finding ${finding.severity}`}>
+                      <code>{finding.path}:{finding.line}</code> {finding.message}
+                    </div>
+                  ))}
+                </div>
+              </details>
+            )}
+
+            {verification && (
+              <details className="diff-details" open={!verification.ok}>
+                <summary>Relatório da verificação</summary>
+                <pre className="lab-console" style={{ maxHeight: 260 }}>{verification.text}</pre>
+              </details>
+            )}
+
             <p className="muted small">
-              Sem Dev Core, roda no Linux embutido (BusyBox). Para testar projetos de verdade aponte para um Dev Core
+              Roda as verificações detectadas (testes, typecheck, lint, build) e checagens estáticas.
+              Sem Dev Core, usa o Linux embutido (BusyBox). Para testar projetos reais aponte para um Dev Core
               na sua VPS/PC (<code>node agent/src/serve.ts /caminho/do/projeto</code>).
             </p>
           </div>
