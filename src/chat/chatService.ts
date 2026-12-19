@@ -9,6 +9,7 @@ import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
 import { stripMarkdown } from "./markdown.ts";
+import { linuxVm } from "../studio/linuxVm.ts";
 
 export interface ChatTurnOptions {
   history: ChatMessage[];
@@ -43,6 +44,19 @@ export async function runChatTurn(
   if (command?.type === "forget") {
     clearFacts(options.store);
     return { text: "Memória apagada.", sources: [], failures: [], kind: "memory-cleared" };
+  }
+
+  // Comando direto no terminal Linux embutido.
+  const shellMatch = message.match(/^(?:\/sh|\/terminal|!sh)\s+([\s\S]+)/i);
+  if (shellMatch) {
+    const cmd = shellMatch[1].trim();
+    try {
+      const out = await linuxVm.runCommand(cmd, { timeoutMs: 120000 });
+      return { text: `$ ${cmd}\n${out || "(sem saída)"}`, sources: [], failures: [], kind: "answer" };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      return { text: `$ ${cmd}\n[erro] ${msg}`, sources: [], failures: [], kind: "answer" };
+    }
   }
 
   const sources: string[] = [];
