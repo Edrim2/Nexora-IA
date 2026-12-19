@@ -45,6 +45,8 @@ export interface AiSettings {
   customBaseUrl: string;
   customApiKey: string;
   customModel: string;
+  /** Permite a IA executar comandos no terminal Linux sem confirmação manual. */
+  terminalAutonomy: boolean;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -56,7 +58,8 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   copilotModel: COPILOT_DEFAULT_MODEL,
   customBaseUrl: "",
   customApiKey: "",
-  customModel: NEXORA_DEFAULT_MODEL
+  customModel: NEXORA_DEFAULT_MODEL,
+  terminalAutonomy: true
 };
 
 function clean(value: unknown, fallback: string): string {
@@ -102,7 +105,10 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     copilotModel: normalizeCopilotModel(input.copilotModel),
     customBaseUrl: clean(input.customBaseUrl, ""),
     customApiKey: clean(input.customApiKey, ""),
-    customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL
+    customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL,
+    terminalAutonomy: typeof input.terminalAutonomy === "boolean"
+      ? input.terminalAutonomy
+      : DEFAULT_AI_SETTINGS.terminalAutonomy
   };
 }
 

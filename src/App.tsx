@@ -661,7 +661,7 @@ export default function App() {
               )}
 
               <p className="footnote">
-                NEXORA AI · Respostas reais, sem simulações. · Use /sh comando para rodar no terminal.
+                NEXORA AI · Respostas reais, sem simulações. · /sh comando · /agente objetivo (terminal autônomo)
               </p>
             </div>
           </section>

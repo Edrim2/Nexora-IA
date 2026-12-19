@@ -69,7 +69,9 @@ export default function Studio() {
   const [bridgeUrl, setBridgeUrl] = useState(() => localStorage.getItem("nexora.devcore.url") ?? "");
   const [testSummary, setTestSummary] = useState<TestRunSummary | null>(null);
   const [testsBusy, setTestsBusy] = useState(false);
-  const [testsAuthorized, setTestsAuthorized] = useState(false);
+  const [testsAuthorized, setTestsAuthorized] = useState(() => {
+    try { return JSON.parse(localStorage.getItem("nexora.ai.settings.v1") ?? "{}")?.terminalAutonomy === true; } catch { return false; }
+  });
 
   // ---- github
   const [ghToken, setGhToken] = useState("");

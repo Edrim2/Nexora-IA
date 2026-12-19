@@ -133,6 +133,18 @@ export default function AiSettingsTool() {
         {AI_PROVIDER_OPTIONS.find(option => option.id === draft.provider)?.description}
       </p>
 
+      <label className="check" style={{ marginTop: 8 }}>
+        <input
+          type="checkbox"
+          checked={draft.terminalAutonomy}
+          onChange={e => patch({ terminalAutonomy: e.target.checked })}
+        />
+        Autonomia total do terminal (IA executa comandos sem pedir permissão)
+      </label>
+      <p className="muted small">
+        Quando ligado, a IA pode clonar/importar repositório e executar comandos no terminal Linux embutido automaticamente.
+      </p>
+
       {draft.provider === "nexora" && (
         <>
           <label className="field">Endpoint do provedor NEXORA

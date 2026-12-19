@@ -180,8 +180,9 @@ export default function TerminalScreen() {
     setAiError("");
     try {
       let lastOutput = "";
-      for (let step = 0; step < 8; step++) {
-        if (!autoMode && step > 0) break;
+      const maxSteps = settings.terminalAutonomy ? 20 : 8;
+      for (let step = 0; step < maxSteps; step++) {
+        if (!settings.terminalAutonomy && !autoMode && step > 0) break;
         const cmd = await askAiForCommand(lastOutput || undefined);
         if (!cmd) break;
         if (cmd === "DONE") {
@@ -189,7 +190,7 @@ export default function TerminalScreen() {
           break;
         }
         lastOutput = await runTerminalCommand(cmd);
-        if (!autoMode) break;
+        if (!settings.terminalAutonomy && !autoMode) break;
       }
     } finally {
       setAutoRunning(false);
