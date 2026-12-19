@@ -222,4 +222,10 @@ Arquivos: `src/runtime/autonomy.ts` (configuração persistida em
 - Comandos destrutivos são bloqueados mesmo com autonomia total
   (`isBlockedCommand`) e há testes em `tests/mission-runner.test.ts`.
 - O token do GitHub fica em Configurações → IA (`AiSettings.githubToken`) e é
-  usado para importar repositórios e enviar commits.
+  usado para importar repositórios, enviar commits e abrir Pull Requests.
+- Depois do commit a NEXORA abre um PR (branch → base) e registra a URL. Nunca
+  faz push direto na branch principal.
+- Verificação de testes/build pode rodar em um **NEXORA Dev Core** remoto
+  (`agent/src/serve.ts`) com toolchain real; a VM embutida é BusyBox.
+- Cada repositório guarda uma memória curta (`src/runtime/repoMemory.ts`) e as
+  ações ficam em um log de auditoria local (`src/runtime/auditLog.ts`).

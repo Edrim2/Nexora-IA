@@ -28,7 +28,7 @@ export interface MissionRepo {
 }
 
 export interface MissionEvent {
-  type: "thought" | "command" | "output" | "error" | "done";
+  type: "plan" | "thought" | "command" | "output" | "error" | "done";
   text: string;
   step?: number;
 }
@@ -41,6 +41,10 @@ export interface MissionOptions {
   repo?: MissionRepo | null;
   /** Arquivos já disponíveis no workspace (ex.: repositório importado). */
   files?: Record<string, string>;
+  /** Contexto extra para a IA (árvore do repositório, memória do projeto...). */
+  context?: string;
+  /** Gera um plano antes de executar (padrão: ligado). */
+  plan?: boolean;
   onEvent?: (event: MissionEvent) => void;
   /** Retorna `true` para interromper a missão entre passos. */
   shouldStop?: () => boolean;
@@ -131,6 +135,25 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     }
   }
 
+  // Plano curto antes da execução: dá direção e ajuda na retomada.
+  let plan = "";
+  if (options.plan !== false) {
+    try {
+      const context = (options.context ?? "").slice(0, 12000);
+      const answer = await options.ai.generate(
+        `Objetivo: ${goal}${context ? `\n\nContexto do projeto:\n${context}` : ""}\n\nMonte um plano curto de execução (no máximo 5 passos, uma linha cada). Não execute nada.`,
+        {
+          systemPrompt: "Você é a NEXORA, engenheira de software planejando uma tarefa. Responda em português, direto, sem markdown.",
+          maxTokens: 300
+        }
+      );
+      plan = answer.trim().slice(0, 2000);
+      if (plan) emit({ type: "plan", text: plan });
+    } catch {
+      // Plano é opcional: segue sem ele.
+    }
+  }
+
   const maxSteps = Math.max(1, Math.min(
     options.maxSteps ?? options.autonomy.maxSteps,
     options.autonomy.maxSteps,
@@ -148,9 +171,13 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       break;
     }
 
+    const planBlock = plan ? `\n\nPlano:\n${plan}` : "";
+    const contextBlock = options.context && step === 1
+      ? `\n\nContexto do projeto:\n${options.context.slice(0, 12000)}`
+      : "";
     const prompt = lastOutput
-      ? `Objetivo: ${goal}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
-      : `Objetivo: ${goal}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`;
+      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
+      : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`;
 
     let answer = "";
     try {

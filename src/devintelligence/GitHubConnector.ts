@@ -3,6 +3,8 @@ import { unifiedDiff } from "./diff.ts";
 import { normalizePath, assertWritablePath } from "./paths.ts";
 import {
   AuthorizationRequiredError,
+  type GitHubIssue,
+  type GitHubPullRequest,
   type GitHubRepository,
   type PreparedCommit,
   type PreparedCommitFile,
@@ -346,6 +348,123 @@ export class GitHubConnector {
     return { sha: commit.sha, url: commit.html_url ?? null };
   }
 
+  // ---------------------------------------------------- pull requests / issues
+
+  /** Abre um Pull Request (branch -> base). Não faz merge. */
+  async createPullRequest(options: {
+    owner: string;
+    repo: string;
+    title: string;
+    head: string;
+    base: string;
+    body?: string;
+    draft?: boolean;
+  }): Promise<GitHubPullRequest> {
+    this.requireToken();
+    assertRepoName(options.owner, options.repo);
+    if (!isValidBranchName(options.head)) throw new GitHubError(`Branch inválida: ${options.head}`);
+    if (!isValidBranchName(options.base)) throw new GitHubError(`Branch base inválida: ${options.base}`);
+    if (typeof options.title !== "string" || options.title.trim().length === 0) {
+      throw new GitHubError("Título do Pull Request obrigatório.");
+    }
+
+    const raw = await this.api<unknown>("POST", `/repos/${options.owner}/${options.repo}/pulls`, {
+      title: options.title.trim().slice(0, 256),
+      head: options.head,
+      base: options.base,
+      ...(options.body ? { body: options.body.slice(0, 60000) } : {}),
+      ...(options.draft ? { draft: true } : {})
+    });
+    const mapped = mapPullRequest(raw);
+    if (!mapped) throw new GitHubError("Resposta de Pull Request inválida.");
+    return mapped;
+  }
+
+  async listPullRequests(
+    owner: string,
+    repo: string,
+    options: { state?: "open" | "closed" | "all"; perPage?: number } = {}
+  ): Promise<GitHubPullRequest[]> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const state = options.state ?? "open";
+    const perPage = Math.min(100, Math.max(1, options.perPage ?? 20));
+    const data = await this.api<unknown[]>("GET", `/repos/${owner}/${repo}/pulls?state=${state}&per_page=${perPage}`);
+    if (!Array.isArray(data)) return [];
+    return data.map(mapPullRequest).filter((item): item is GitHubPullRequest => item !== null);
+  }
+
+  async getPullRequest(owner: string, repo: string, number: number): Promise<GitHubPullRequest> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    const raw = await this.api<unknown>("GET", `/repos/${owner}/${repo}/pulls/${number}`);
+    const mapped = mapPullRequest(raw);
+    if (!mapped) throw new GitHubError("Resposta de Pull Request inválida.");
+    return mapped;
+  }
+
+  /** Arquivos alterados por um Pull Request (patch por arquivo). */
+  async listPullRequestFiles(
+    owner: string,
+    repo: string,
+    number: number,
+    maxFiles = 100
+  ): Promise<Array<{ path: string; status: string; additions: number; deletions: number; patch: string }>> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    const data = await this.api<unknown[]>(
+      "GET",
+      `/repos/${owner}/${repo}/pulls/${number}/files?per_page=${Math.min(100, Math.max(1, maxFiles))}`
+    );
+    if (!Array.isArray(data)) return [];
+    return data.slice(0, maxFiles).map(raw => {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      return {
+        path: typeof r.filename === "string" ? r.filename : "",
+        status: typeof r.status === "string" ? r.status : "modified",
+        additions: typeof r.additions === "number" ? r.additions : 0,
+        deletions: typeof r.deletions === "number" ? r.deletions : 0,
+        patch: typeof r.patch === "string" ? r.patch : ""
+      };
+    }).filter(item => item.path.length > 0);
+  }
+
+  /** Comentário geral em um Pull Request/issue. */
+  async commentOnPullRequest(owner: string, repo: string, number: number, body: string): Promise<{ id: number; htmlUrl: string }> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    if (typeof body !== "string" || body.trim().length === 0) throw new GitHubError("Comentário vazio.");
+
+    const raw = await this.api<{ id?: number; html_url?: string }>(
+      "POST",
+      `/repos/${owner}/${repo}/issues/${number}/comments`,
+      { body: body.slice(0, 60000) }
+    );
+    return {
+      id: typeof raw?.id === "number" ? raw.id : 0,
+      htmlUrl: typeof raw?.html_url === "string" ? raw.html_url : ""
+    };
+  }
+
+  async listIssues(
+    owner: string,
+    repo: string,
+    options: { state?: "open" | "closed" | "all"; perPage?: number } = {}
+  ): Promise<GitHubIssue[]> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    const state = options.state ?? "open";
+    const perPage = Math.min(100, Math.max(1, options.perPage ?? 20));
+    const data = await this.api<unknown[]>("GET", `/repos/${owner}/${repo}/issues?state=${state}&per_page=${perPage}`);
+    if (!Array.isArray(data)) return [];
+    // A API de issues também devolve Pull Requests; aqui só interessam issues.
+    return data.map(mapIssue)
+      .filter((item): item is GitHubIssue => item !== null && !item.isPullRequest);
+  }
+
   // ------------------------------------------------------- workspace local
 
   /** Importa um repositório remoto para um `WorkspaceFs` (paralelismo limitado). */
@@ -466,6 +585,52 @@ interface GitHubRepoRaw {
   clone_url?: string; updated_at?: string;
   owner?: { login?: string };
   permissions?: { admin?: boolean; push?: boolean; pull?: boolean };
+}
+
+function assertNumber(value: number): void {
+  if (!Number.isInteger(value) || value <= 0) throw new GitHubError("Número inválido.");
+}
+
+function mapPullRequest(raw: unknown): GitHubPullRequest | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.number !== "number" || typeof r.title !== "string") return null;
+  const head = r.head as { ref?: unknown } | undefined;
+  const base = r.base as { ref?: unknown } | undefined;
+  const user = r.user as { login?: unknown } | undefined;
+  return {
+    number: r.number,
+    title: r.title,
+    state: typeof r.state === "string" ? r.state : "open",
+    htmlUrl: typeof r.html_url === "string" ? r.html_url : "",
+    head: typeof head?.ref === "string" ? head.ref : "",
+    base: typeof base?.ref === "string" ? base.ref : "",
+    user: typeof user?.login === "string" ? user.login : "",
+    body: typeof r.body === "string" ? r.body : "",
+    draft: r.draft === true,
+    merged: r.merged === true
+  };
+}
+
+function mapIssue(raw: unknown): GitHubIssue | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (typeof r.number !== "number" || typeof r.title !== "string") return null;
+  const labels = Array.isArray(r.labels)
+    ? r.labels.map(label => typeof label === "string" ? label : (label as { name?: unknown })?.name)
+        .filter((name): name is string => typeof name === "string")
+    : [];
+  const user = r.user as { login?: unknown } | undefined;
+  return {
+    number: r.number,
+    title: r.title,
+    state: typeof r.state === "string" ? r.state : "open",
+    htmlUrl: typeof r.html_url === "string" ? r.html_url : "",
+    body: typeof r.body === "string" ? r.body : "",
+    labels,
+    user: typeof user?.login === "string" ? user.login : "",
+    isPullRequest: typeof r.pull_request === "object" && r.pull_request !== null
+  };
 }
 
 function mapRepository(raw: unknown): GitHubRepository | null {

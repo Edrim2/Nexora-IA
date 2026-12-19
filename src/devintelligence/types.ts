@@ -365,6 +365,30 @@ export interface GitHubRepository {
   permissions?: { admin: boolean; push: boolean; pull: boolean };
 }
 
+export interface GitHubPullRequest {
+  number: number;
+  title: string;
+  state: string;
+  htmlUrl: string;
+  head: string;
+  base: string;
+  user: string;
+  body: string;
+  draft: boolean;
+  merged: boolean;
+}
+
+export interface GitHubIssue {
+  number: number;
+  title: string;
+  state: string;
+  htmlUrl: string;
+  body: string;
+  labels: string[];
+  user: string;
+  isPullRequest: boolean;
+}
+
 export interface PreparedCommitFile {
   path: string;
   /** `null` = remoção. */

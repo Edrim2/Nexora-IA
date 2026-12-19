@@ -249,3 +249,81 @@ test("previewDiff não envia nada", () => {
   assert.ok(diff.includes("-x"));
   assert.ok(diff.includes("+y"));
 });
+
+// ------------------------------------------------------- pull requests / issues
+
+test("createPullRequest valida e envia branch/base", async () => {
+  const http = new FakeHttp((url, method, body) => {
+    assert.equal(method, "POST");
+    assert.ok(url.endsWith("/repos/Edrim2/Nexora-IA/pulls"), url);
+    const payload = JSON.parse(String(body)) as { title: string; head: string; base: string; body?: string };
+    assert.equal(payload.title, "NEXORA: corrige chat");
+    assert.equal(payload.head, "nexora/missao-1");
+    assert.equal(payload.base, "main");
+    assert.match(payload.body ?? "", /testes/);
+    return { json: {
+      number: 7, title: "NEXORA: corrige chat", state: "open",
+      html_url: "https://github.com/Edrim2/Nexora-IA/pull/7",
+      head: { ref: "nexora/missao-1" }, base: { ref: "main" },
+      user: { login: "Edrim2" }, body: "testes", draft: false, merged: false
+    } };
+  });
+
+  const pr = await connector(http).createPullRequest({
+    owner: "Edrim2", repo: "Nexora-IA",
+    title: "NEXORA: corrige chat",
+    head: "nexora/missao-1", base: "main", body: "testes"
+  });
+  assert.equal(pr.number, 7);
+  assert.equal(pr.htmlUrl, "https://github.com/Edrim2/Nexora-IA/pull/7");
+  assert.equal(pr.head, "nexora/missao-1");
+
+  await assert.rejects(() => connector(http).createPullRequest({
+    owner: "Edrim2", repo: "Nexora-IA", title: " ", head: "x", base: "main"
+  }), /Título/);
+  await assert.rejects(() => connector(http).createPullRequest({
+    owner: "Edrim2", repo: "Nexora-IA", title: "ok", head: "branch inválida", base: "main"
+  }), /Branch inválida/);
+});
+
+test("listPullRequests, arquivos e comentário usam as rotas certas", async () => {
+  const http = new FakeHttp((url, method, body) => {
+    if (url.includes("/pulls?state=open") && method === "GET") {
+      return { json: [{ number: 3, title: "PR 3", state: "open", head: { ref: "a" }, base: { ref: "main" } }] };
+    }
+    if (url.includes("/pulls/3/files") && method === "GET") {
+      return { json: [{ filename: "src/a.ts", status: "modified", additions: 2, deletions: 1, patch: "@@" }] };
+    }
+    if (url.endsWith("/issues/3/comments") && method === "POST") {
+      assert.match(String(body), /revisão/);
+      return { json: { id: 99, html_url: "https://github.com/x/comment/99" } };
+    }
+    throw new Error(`rota inesperada: ${method} ${url}`);
+  });
+
+  const prs = await connector(http).listPullRequests("Edrim2", "Nexora-IA");
+  assert.equal(prs.length, 1);
+  assert.equal(prs[0].number, 3);
+
+  const files = await connector(http).listPullRequestFiles("Edrim2", "Nexora-IA", 3);
+  assert.equal(files[0].path, "src/a.ts");
+  assert.equal(files[0].additions, 2);
+
+  const comment = await connector(http).commentOnPullRequest("Edrim2", "Nexora-IA", 3, "revisão ok");
+  assert.equal(comment.id, 99);
+});
+
+test("listIssues ignora Pull Requests e preserva labels", async () => {
+  const http = new FakeHttp((url) => {
+    assert.ok(url.includes("/issues?state=open"), url);
+    return { json: [
+      { number: 10, title: "Bug no chat", state: "open", body: "descrição", labels: [{ name: "bug" }], user: { login: "Edrim2" } },
+      { number: 11, title: "PR disfarçado", state: "open", pull_request: { url: "x" } }
+    ] };
+  });
+
+  const issues = await connector(http).listIssues("Edrim2", "Nexora-IA");
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].number, 10);
+  assert.deepEqual(issues[0].labels, ["bug"]);
+});

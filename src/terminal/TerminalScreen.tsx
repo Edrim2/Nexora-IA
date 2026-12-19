@@ -1,49 +1,110 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bot, FolderSync, GitBranch, HardDrive, Play, RefreshCw, Shield, Square, TerminalSquare, UploadCloud
+  Bot, Check, FolderSync, GitBranch, GitPullRequest, HardDrive, ListChecks, Play,
+  RefreshCw, Shield, Square, TerminalSquare, UploadCloud, XCircle
 } from "lucide-react";
 
 import { LinuxTerminal } from "../studio/LinuxTerminal.tsx";
 import { listProjects, type Project } from "../studio/projects.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings, generateWithAi } from "../ai/aiSettings.ts";
-import { useAiSettings } from "../ai/useAiSettings.ts";
+import { appFetch } from "../app/capacitorFetch.ts";
 import { loadAutonomy, saveAutonomy, type AutonomyConfig } from "../runtime/autonomy.ts";
 import { runMission, type MissionEvent, type MissionResult } from "../runtime/MissionRunner.ts";
-import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
+import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
+import { buildRepoContext, formatRepoMemory } from "../runtime/repoContext.ts";
+import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts";
+import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
+import {
+  GitHubConnector, LocalAgentBridgeRunner, unifiedDiff,
+  type GitHubIssue, type GitHubPullRequest
+} from "../devintelligence/index.ts";
 
-interface ActivityItem {
-  title: string;
-  detail: string;
-  tone?: "ok" | "warn";
+const DEVCORE_KEY = "nexora.devcore.url";
+const VERIFY_KEY = "nexora.verify.command";
+const LAST_MISSION_KEY = "nexora.mission.last.v1";
+
+interface ImportedRepo {
+  owner: string;
+  repo: string;
+  branch: string;
+  files: Record<string, string>;
+}
+
+interface LastMission {
+  at: number;
+  goal: string;
+  plan: string;
+  summary: string;
+  repo: string;
+  steps: Array<{ command: string; output: string; error?: string }>;
+}
+
+function readLastMission(): LastMission | null {
+  try {
+    const raw = localStorage.getItem(LAST_MISSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as LastMission;
+    return typeof parsed?.goal === "string" ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export default function TerminalScreen() {
   const [projects, setProjects] = useState<Project[]>(() => listProjects());
   const [projectId, setProjectId] = useState<string>("");
+
+  // GitHub
   const [repoUrl, setRepoUrl] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoMsg, setRepoMsg] = useState("");
-  const [imported, setImported] = useState<{ owner: string; repo: string; files: Record<string, string> } | null>(null);
+  const [imported, setImported] = useState<ImportedRepo | null>(null);
+  const [prs, setPrs] = useState<GitHubPullRequest[]>([]);
+  const [issues, setIssues] = useState<GitHubIssue[]>([]);
+  const [githubBusy, setGithubBusy] = useState(false);
+  const [pushMsg, setPushMsg] = useState("");
 
+  // Missão
   const [goal, setGoal] = useState("");
   const [missionRunning, setMissionRunning] = useState(false);
   const [events, setEvents] = useState<MissionEvent[]>([]);
   const [mission, setMission] = useState<MissionResult | null>(null);
   const [missionError, setMissionError] = useState("");
+  const [lastMission, setLastMission] = useState<LastMission | null>(() => readLastMission());
+  const [diffs, setDiffs] = useState<Array<{ path: string; diff: string }>>([]);
   const [autonomy, setAutonomy] = useState<AutonomyConfig>(() => loadAutonomy());
-  const [pushMsg, setPushMsg] = useState("");
   const stopRef = useRef(false);
-  const { settings } = useAiSettings();
+
+  // Verificação (Dev Core remoto tem toolchain real)
+  const [devCoreUrl, setDevCoreUrl] = useState(() => localStorage.getItem(DEVCORE_KEY) ?? "");
+  const [verifyCommand, setVerifyCommand] = useState(() => localStorage.getItem(VERIFY_KEY) ?? "");
+  const [verifyBusy, setVerifyBusy] = useState(false);
+  const [verifyOutput, setVerifyOutput] = useState("");
+  const [verifyOk, setVerifyOk] = useState<boolean | null>(null);
+
+  const [audit, setAudit] = useState<AuditEntry[]>(() => loadAudit());
 
   useEffect(() => { setProjects(listProjects()); }, []);
   useEffect(() => {
     if (!projectId && projects.length > 0) setProjectId(projects[0].id);
   }, [projectId, projects]);
+  useEffect(() => {
+    try { localStorage.setItem(DEVCORE_KEY, devCoreUrl); } catch { /* noop */ }
+  }, [devCoreUrl]);
+  useEffect(() => {
+    try { localStorage.setItem(VERIFY_KEY, verifyCommand); } catch { /* noop */ }
+  }, [verifyCommand]);
 
   const project = useMemo(
     () => projects.find(item => item.id === projectId) ?? projects[0] ?? null,
     [projects, projectId]
+  );
+
+  // O token é lido a cada requisição: mudar nas Configurações vale na hora.
+  const github = useMemo(
+    () => new GitHubConnector({ tokenProvider: () => loadAiSettings().githubToken || null }),
+    []
   );
 
   function refreshProjects() {
@@ -56,6 +117,12 @@ export default function TerminalScreen() {
     setAutonomy(saveAutonomy(patch));
   }
 
+  function recordAudit(kind: Parameters<typeof appendAudit>[0]["kind"], detail: string) {
+    setAudit(appendAudit({ kind, detail }));
+  }
+
+  // ------------------------------------------------------------------ GitHub
+
   async function importRepo() {
     const raw = repoUrl.trim();
     if (!raw || repoBusy) return;
@@ -63,43 +130,158 @@ export default function TerminalScreen() {
     if (!m) { setRepoMsg("Use owner/repo ou URL do GitHub."); return; }
     const owner = m[1];
     const repo = m[2].replace(/\.git$/i, "");
-    const token = loadAiSettings().githubToken;
     setRepoBusy(true);
     setRepoMsg("Importando repositório...");
+    setPrs([]);
+    setIssues([]);
     try {
-      const connector = new GitHubConnector({ tokenProvider: () => token || null });
-      const ws = new MemoryWorkspace(`${owner}/${repo}`);
-      const result = await connector.importInto(ws, owner, repo, undefined, 250);
-      const files = ws.toJSON();
+      const info = await github.getRepository(owner, repo);
+      const files: Record<string, string> = {};
+      const tree = await github.listTree(owner, repo, info.defaultBranch);
+      const blobs = tree.filter(item => item.type === "blob").slice(0, 250);
+      for (const file of blobs) {
+        try { files[file.path] = await github.readFile(owner, repo, file.path, info.defaultBranch); } catch { /* ignora */ }
+      }
       await linuxVm.boot();
       await linuxVm.pushProjectToVm(files);
-      setImported({ owner, repo, files });
-      setRepoMsg(`Repositório importado: ${result.imported} arquivo(s) no /workspace (${result.skipped} ignorado(s)).`);
+      setImported({ owner, repo, branch: info.defaultBranch, files });
+      setRepoMsg(`Importado: ${Object.keys(files).length} arquivo(s) de ${owner}/${repo} (${info.defaultBranch}) no /workspace.`);
+      recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos)`);
     } catch (error) {
       setImported(null);
       setRepoMsg(error instanceof Error ? error.message : "Falha ao importar repositório.");
+      recordAudit("error", `importar ${owner}/${repo}: ${error instanceof Error ? error.message : "erro"}`);
     } finally {
       setRepoBusy(false);
     }
   }
 
-  async function runMissionNow() {
-    const objective = goal.trim();
-    if (!objective || missionRunning) return;
+  async function pushToGitHub() {
+    if (!imported) { setPushMsg("Importe um repositório primeiro."); return; }
+    if (githubBusy) return;
+    const token = loadAiSettings().githubToken;
+    if (!token) { setPushMsg("Configure o token do GitHub em Configurações → IA."); return; }
+    setGithubBusy(true);
+    setPushMsg("Lendo o workspace e preparando commit...");
+    try {
+      const current = await linuxVm.pullFromVm();
+      const before = imported.files;
+      const changes: Array<{ path: string; before: string | null; after: string | null }> = [];
+      for (const [path, content] of Object.entries(current)) {
+        if ((before[path] ?? null) !== content) changes.push({ path, before: before[path] ?? null, after: content });
+      }
+      for (const path of Object.keys(before)) {
+        if (!(path in current)) changes.push({ path, before: before[path], after: null });
+      }
+      if (changes.length === 0) { setPushMsg("Nenhuma alteração para enviar."); return; }
+
+      const branch = `nexora/missao-${Date.now().toString(36)}`;
+      const created = await github.createBranch(imported.owner, imported.repo, imported.branch, branch);
+
+      const summaryLines = mission?.steps.slice(0, 8).map(step => `- ${step.command}`).join("\n") ?? "";
+      const prepared = await github.prepareCommit({
+        owner: imported.owner,
+        repo: imported.repo,
+        branch: created.branch,
+        message: `NEXORA: missão${goal.trim() ? ` "${goal.trim().slice(0, 60)}"` : ""}\n\n${summaryLines}`.trim(),
+        changes
+      });
+      const pushed = await github.push(prepared, { authorized: true });
+      recordAudit("github-push", `${imported.owner}/${imported.repo} · ${branch} · ${changes.length} arquivo(s)`);
+
+      setPushMsg(`Commit enviado (${pushed.sha.slice(0, 7)}). Abrindo Pull Request...`);
+      try {
+        const pr = await github.createPullRequest({
+          owner: imported.owner,
+          repo: imported.repo,
+          title: `NEXORA: ${goal.trim().slice(0, 80) || "alterações autônomas"}`,
+          head: branch,
+          base: imported.branch,
+          body: [
+            "Alterações feitas pela NEXORA no terminal embutido.",
+            "",
+            goal.trim() ? `Objetivo: ${goal.trim()}` : "",
+            mission?.summary ? `Resumo: ${mission.summary}` : "",
+            "",
+            "```",
+            summaryLines || "(sem passos registrados)",
+            "```"
+          ].filter(Boolean).join("\n")
+        });
+        setPushMsg(`Pull Request #${pr.number} aberto: ${pr.htmlUrl}`);
+        recordAudit("pull-request", `#${pr.number} ${pr.title}`);
+        setPrs(await github.listPullRequests(imported.owner, imported.repo).catch(() => []));
+      } catch (error) {
+        setPushMsg(`Commit enviado, mas o PR falhou: ${error instanceof Error ? error.message : "erro"}`);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Falha ao enviar.";
+      setPushMsg(message);
+      recordAudit("error", `push: ${message}`);
+    } finally {
+      setGithubBusy(false);
+    }
+  }
+
+  async function loadPullRequests() {
+    if (!imported || githubBusy) return;
+    setGithubBusy(true);
+    try {
+      setPrs(await github.listPullRequests(imported.owner, imported.repo));
+    } catch (error) {
+      setPushMsg(error instanceof Error ? error.message : "Falha ao listar PRs.");
+    } finally {
+      setGithubBusy(false);
+    }
+  }
+
+  async function loadIssues() {
+    if (!imported || githubBusy) return;
+    setGithubBusy(true);
+    try {
+      setIssues(await github.listIssues(imported.owner, imported.repo));
+    } catch (error) {
+      setPushMsg(error instanceof Error ? error.message : "Falha ao listar issues.");
+    } finally {
+      setGithubBusy(false);
+    }
+  }
+
+  // ------------------------------------------------------------------ missão
+
+  async function runMissionNow(objective = goal) {
+    const goalText = objective.trim();
+    if (!goalText || missionRunning) return;
     stopRef.current = false;
     setMissionRunning(true);
     setMission(null);
     setMissionError("");
     setEvents([]);
+    setDiffs([]);
     setPushMsg("");
 
     const baseFiles = imported?.files ?? project?.files ?? {};
+    const repo = imported ? repoKey(imported.owner, imported.repo) : "";
+
+    // Contexto: árvore + arquivos relevantes + memória do repositório.
+    const repoContext = Object.keys(baseFiles).length > 0
+      ? buildRepoContext(baseFiles, goalText)
+      : null;
+    const memory = repo ? loadRepoMemory(repo) : [];
+    const context = [
+      repoContext?.text ?? "",
+      memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : ""
+    ].filter(Boolean).join("\n\n");
+
+    let plan = "";
     try {
       const result = await runMission({
-        goal: objective,
+        goal: goalText,
         autonomy,
         repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
         files: Object.keys(baseFiles).length > 0 ? baseFiles : undefined,
+        context,
+        shouldStop: () => stopRef.current,
         ai: {
           generate: async (prompt, options) => {
             const res = await generateWithAi(prompt, {
@@ -115,63 +297,123 @@ export default function TerminalScreen() {
           pushFiles: files => linuxVm.pushProjectToVm(files),
           readFiles: () => linuxVm.pullFromVm()
         },
-        onEvent: event => setEvents(prev => [...prev, event]),
-        shouldStop: () => stopRef.current
+        onEvent: event => {
+          setEvents(prev => [...prev, event]);
+          if (event.type === "plan") plan = event.text;
+        }
       });
+
       setMission(result);
+      recordAudit("mission", `${goalText.slice(0, 120)} → ${result.summary.slice(0, 150)}`);
+
+      if (repo) {
+        addRepoMemory(repo, { goal: goalText, summary: result.summary });
+      }
+
+      const stored: LastMission = {
+        at: Date.now(),
+        goal: goalText,
+        plan,
+        summary: result.summary,
+        repo,
+        steps: result.steps.map(step => ({ command: step.command, output: step.output.slice(0, 2000), error: step.error }))
+      };
+      try { localStorage.setItem(LAST_MISSION_KEY, JSON.stringify(stored)); } catch { /* noop */ }
+      setLastMission(stored);
+
+      // Diff real do workspace depois da missão.
+      if (Object.keys(baseFiles).length > 0) {
+        try {
+          const current = await linuxVm.pullFromVm();
+          const next: Array<{ path: string; diff: string }> = [];
+          for (const [path, content] of Object.entries(current)) {
+            const before = baseFiles[path] ?? "";
+            if (before !== content) {
+              next.push({ path, diff: unifiedDiff(before, content, { fromFile: `a/${path}`, toFile: `b/${path}` }) });
+            }
+          }
+          for (const path of Object.keys(baseFiles)) {
+            if (!(path in current)) {
+              next.push({ path, diff: unifiedDiff(baseFiles[path], "", { fromFile: `a/${path}`, toFile: "/dev/null" }) });
+            }
+          }
+          setDiffs(next.slice(0, 40));
+        } catch {
+          // diff é opcional
+        }
+      }
     } catch (error) {
-      setMissionError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      setMissionError(message);
+      recordAudit("error", `missão: ${message}`);
     } finally {
       setMissionRunning(false);
     }
   }
 
-  async function pushToGitHub() {
-    if (!imported) { setPushMsg("Importe um repositório primeiro."); return; }
-    const token = loadAiSettings().githubToken;
-    if (!token) { setPushMsg("Configure o token do GitHub em Configurações → IA."); return; }
-    setPushMsg("Preparando commit...");
+  function resumeLastMission() {
+    if (!lastMission || missionRunning) return;
+    const steps = lastMission.steps.slice(-5)
+      .map(step => `$ ${step.command}\n${(step.output || step.error || "").slice(0, 400)}`)
+      .join("\n\n");
+    const objective = [
+      lastMission.goal,
+      "",
+      "Continue de onde a missão anterior parou (não recomece do zero).",
+      lastMission.plan ? `Plano anterior:\n${lastMission.plan}` : "",
+      steps ? `Últimos passos:\n${steps}` : ""
+    ].filter(Boolean).join("\n");
+    setGoal(objective);
+    void runMissionNow(objective);
+  }
+
+  // ------------------------------------------------------------- verificação
+
+  async function verifyNow() {
+    const command = verifyCommand.trim();
+    if (!command || verifyBusy) return;
+    setVerifyBusy(true);
+    setVerifyOutput("");
+    setVerifyOk(null);
     try {
-      const connector = new GitHubConnector({ tokenProvider: () => token });
-      const current = await linuxVm.pullFromVm();
-      const before = imported.files;
-      const changes: Array<{ path: string; before: string | null; after: string | null }> = [];
-      for (const [path, content] of Object.entries(current)) {
-        if ((before[path] ?? null) !== content) changes.push({ path, before: before[path] ?? null, after: content });
+      if (devCoreUrl.trim()) {
+        // Dev Core remoto: toolchain real (Node/Python/Git) na VPS/PC.
+        const runner = new LocalAgentBridgeRunner(devCoreUrl.trim(), undefined, appFetch);
+        const terminal = createRunnerTerminal(runner, { cwd: ".", authorized: true });
+        const output = await terminal.run(command, { timeoutMs: 300000 });
+        setVerifyOutput(output || "(sem saída)");
+        setVerifyOk(true);
+      } else {
+        const output = await linuxVm.runCommand(command, { timeoutMs: 300000 });
+        setVerifyOutput(output || "(sem saída)");
+        setVerifyOk(true);
       }
-      for (const path of Object.keys(before)) {
-        if (!(path in current)) changes.push({ path, before: before[path], after: null });
-      }
-      if (changes.length === 0) { setPushMsg("Nenhuma alteração para enviar."); return; }
-
-      const branch = `nexora/missao-${Date.now().toString(36)}`;
-      const created = await connector.createBranch(imported.owner, imported.repo, "main", branch).catch(async (error) => {
-        // repositório pode usar outra branch padrão
-        const info = await connector.getRepository(imported.owner, imported.repo);
-        const base = (info as { defaultBranch?: string }).defaultBranch ?? "main";
-        return connector.createBranch(imported.owner, imported.repo, base, branch);
-      });
-
-      const summaryLines = mission?.steps.slice(0, 8).map(s => `- ${s.command}`).join("\n") ?? "";
-      const prepared = await connector.prepareCommit({
-        owner: imported.owner,
-        repo: imported.repo,
-        branch: created.branch,
-        message: `NEXORA: missão${goal.trim() ? ` "${goal.trim().slice(0, 60)}"` : ""}\n\n${summaryLines}`.trim(),
-        changes
-      });
-      const pushed = await connector.push(prepared, { authorized: true });
-      setPushMsg(`Enviado! Branch ${pushed.sha.slice(0, 7)} · ${changes.length} arquivo(s)${pushed.url ? ` · ${pushed.url}` : ""}`);
     } catch (error) {
-      setPushMsg(error instanceof Error ? error.message : "Falha ao enviar ao GitHub.");
+      setVerifyOutput(error instanceof Error ? error.message : String(error));
+      setVerifyOk(false);
+    } finally {
+      setVerifyBusy(false);
     }
   }
 
-  const activity: ActivityItem[] = [
+  function fixFromVerification() {
+    const objective = [
+      `A verificação falhou ao rodar: ${verifyCommand}`,
+      "Saída:",
+      verifyOutput.slice(-4000),
+      "",
+      "Corrija os arquivos em /workspace para a verificação passar."
+    ].join("\n");
+    setGoal(objective);
+    void runMissionNow(objective);
+  }
+
+  // ------------------------------------------------------------------- view
+
+  const activity = [
     {
       title: "Autonomia",
-      detail: `Terminal ${autonomy.terminal ? "livre" : "manual"} · GitHub leitura ${autonomy.githubRead ? "livre" : "manual"} · envio ${autonomy.githubWrite ? "livre" : "sob clique"} · até ${autonomy.maxSteps} passos.`,
-      tone: "ok"
+      detail: `Terminal ${autonomy.terminal ? "livre" : "manual"} · GitHub leitura ${autonomy.githubRead ? "livre" : "manual"} · envio ${autonomy.githubWrite ? "livre" : "sob clique"} · até ${autonomy.maxSteps} passos.`
     },
     {
       title: "Workspace",
@@ -179,8 +421,13 @@ export default function TerminalScreen() {
         ? `${imported.owner}/${imported.repo} · ${Object.keys(imported.files).length} arquivo(s) importado(s)`
         : project
           ? `${project.name} · ${Object.keys(project.files).length} arquivo(s)`
-          : "Sem projeto. Importe um repositório ou crie um projeto no Studio.",
-      tone: imported || project ? "ok" : "warn"
+          : "Sem projeto. Importe um repositório ou crie um projeto no Studio."
+    },
+    {
+      title: "Executor de verificação",
+      detail: devCoreUrl.trim()
+        ? `Dev Core remoto: ${devCoreUrl.trim()}`
+        : "Terminal Linux embutido (BusyBox: sem Node/Python/Git). Configure um Dev Core para testar projetos reais."
     }
   ];
 
@@ -191,8 +438,7 @@ export default function TerminalScreen() {
           <h2>Terminal <span>NEXORA</span></h2>
           <p>
             Dê um objetivo à NEXORA e ela trabalha no terminal como uma programadora:
-            importa o repositório, executa comandos, lê os erros e continua até concluir.
-            Você acompanha tudo em tempo real.
+            importa o repositório, executa comandos, lê os erros, testa e abre o Pull Request.
           </p>
         </div>
         <div className="terminal-badges">
@@ -208,26 +454,18 @@ export default function TerminalScreen() {
             <b>Shell Linux</b>
             <div className="row">
               <label className="muted small" htmlFor="terminal-project">Projeto</label>
-              <select
-                id="terminal-project"
-                value={project?.id ?? ""}
-                onChange={e => setProjectId(e.target.value)}
-              >
+              <select id="terminal-project" value={project?.id ?? ""} onChange={e => setProjectId(e.target.value)}>
                 {projects.length === 0 && <option value="">Sem projetos</option>}
-                {projects.map(item => (
-                  <option key={item.id} value={item.id}>{item.name}</option>
-                ))}
+                {projects.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
               </select>
-              <button className="small" onClick={refreshProjects} title="Atualizar lista de projetos">
-                <RefreshCw size={12} /> Atualizar
-              </button>
+              <button className="small" onClick={refreshProjects}><RefreshCw size={12} /> Atualizar</button>
             </div>
           </div>
-
           <LinuxTerminal project={project} />
         </div>
 
         <div className="terminal-side">
+          {/* ---------------------------------------------------- missão */}
           <div className="panel">
             <div className="panel-head">
               <b>Missão da NEXORA</b>
@@ -239,7 +477,7 @@ export default function TerminalScreen() {
                 rows={3}
                 value={goal}
                 onChange={e => setGoal(e.target.value)}
-                placeholder="Ex.: analise o repositório importado, crie um jogo da velha em HTML e teste a sintaxe"
+                placeholder="Ex.: leia o README e crie testes para src/chat"
               />
             </label>
             <div className="row">
@@ -249,9 +487,11 @@ export default function TerminalScreen() {
               <button className="small" onClick={() => { stopRef.current = true; }} disabled={!missionRunning}>
                 <Square size={12} /> Parar
               </button>
-              <button className="small" onClick={() => setEvents([])} disabled={missionRunning || events.length === 0}>
-                Limpar
-              </button>
+              {lastMission && (
+                <button className="small" onClick={resumeLastMission} disabled={missionRunning} title={lastMission.goal}>
+                  <ListChecks size={12} /> Continuar última
+                </button>
+              )}
             </div>
 
             {missionError && <div className="chat-error" role="alert"><b>Erro</b><span>{missionError}</span></div>}
@@ -272,8 +512,63 @@ export default function TerminalScreen() {
                 {mission.ok ? "Missão concluída" : "Missão encerrada com pendências"} · {mission.steps.length} passo(s) · {mission.summary}
               </p>
             )}
+
+            {diffs.length > 0 && (
+              <details className="diff-details" open={diffs.length <= 3}>
+                <summary>{diffs.length} arquivo(s) alterado(s) · ver diff</summary>
+                {diffs.map(item => (
+                  <div key={item.path} className="change-row">
+                    <div className="change-head"><code>{item.path}</code></div>
+                    <pre className="diff-view">{item.diff}</pre>
+                  </div>
+                ))}
+              </details>
+            )}
           </div>
 
+          {/* ------------------------------------------------- verificação */}
+          <div className="panel">
+            <div className="panel-head">
+              <b>Verificação (testes/build)</b>
+              <Check size={14} color="#7cf7d4" />
+            </div>
+            <label className="field">NEXORA Dev Core (executor remoto, opcional)
+              <input
+                value={devCoreUrl}
+                onChange={e => setDevCoreUrl(e.target.value)}
+                placeholder="http://127.0.0.1:9932"
+                autoComplete="off"
+              />
+            </label>
+            <label className="field">Comando de verificação
+              <input
+                value={verifyCommand}
+                onChange={e => setVerifyCommand(e.target.value)}
+                placeholder="npm test"
+                autoComplete="off"
+              />
+            </label>
+            <div className="row">
+              <button className="small" onClick={() => void verifyNow()} disabled={verifyBusy || !verifyCommand.trim()}>
+                <Play size={12} /> {verifyBusy ? "Rodando..." : "Verificar"}
+              </button>
+              {verifyOk === false && (
+                <button className="small" onClick={fixFromVerification} disabled={missionRunning}>
+                  <Bot size={12} /> Corrigir com a IA
+                </button>
+              )}
+              {verifyOk !== null && (
+                <span className={verifyOk ? "ok-note" : "warn-note"}>{verifyOk ? "verificação passou" : "verificação falhou"}</span>
+              )}
+            </div>
+            {verifyOutput && <pre className="lab-console" style={{ maxHeight: 180 }}>{verifyOutput}</pre>}
+            <p className="muted small">
+              Sem Dev Core, roda no Linux embutido (BusyBox). Para testar projetos de verdade aponte para um Dev Core
+              na sua VPS/PC (<code>node agent/src/serve.ts /caminho/do/projeto</code>).
+            </p>
+          </div>
+
+          {/* ---------------------------------------------------- GitHub */}
           <div className="panel">
             <div className="panel-head">
               <b>Repositório GitHub</b>
@@ -284,20 +579,53 @@ export default function TerminalScreen() {
             </label>
             <div className="row">
               <button className="small" onClick={() => void importRepo()} disabled={repoBusy || !repoUrl.trim()}>
-                <FolderSync size={12} /> {repoBusy ? "Importando..." : "Importar para /workspace"}
+                <FolderSync size={12} /> {repoBusy ? "Importando..." : "Importar"}
               </button>
-              <button className="small" onClick={() => void pushToGitHub()} disabled={!imported || missionRunning}>
-                <UploadCloud size={12} /> Enviar alterações
+              <button className="small" onClick={() => void pushToGitHub()} disabled={!imported || githubBusy}>
+                <UploadCloud size={12} /> Enviar e abrir PR
+              </button>
+              <button className="small" onClick={() => void loadPullRequests()} disabled={!imported || githubBusy}>
+                <GitPullRequest size={12} /> PRs
+              </button>
+              <button className="small" onClick={() => void loadIssues()} disabled={!imported || githubBusy}>
+                <ListChecks size={12} /> Issues
               </button>
             </div>
             {repoMsg && <p className="muted small">{repoMsg}</p>}
             {pushMsg && <p className="muted small">{pushMsg}</p>}
+
+            {prs.length > 0 && (
+              <div className="repo-list">
+                {prs.map(pr => (
+                  <a key={pr.number} className="repo-row" href={pr.htmlUrl} target="_blank" rel="noreferrer">
+                    <span><b>#{pr.number} {pr.title}</b><small>{pr.head} → {pr.base}</small></span>
+                  </a>
+                ))}
+              </div>
+            )}
+
+            {issues.length > 0 && (
+              <div className="repo-list">
+                {issues.map(issue => (
+                  <button
+                    key={issue.number}
+                    className="repo-row"
+                    onClick={() => setGoal(`${issue.title}\n\n${issue.body}`.trim())}
+                    title="Usar esta issue como objetivo da missão"
+                  >
+                    <span><b>#{issue.number} {issue.title}</b><small>{issue.labels.join(", ") || issue.user}</small></span>
+                  </button>
+                ))}
+              </div>
+            )}
+
             <p className="muted small">
-              O token do GitHub é lido de Configurações → IA. O envio cria uma branch nova e um commit com as
-              alterações feitas no terminal.
+              O token do GitHub é lido de Configurações → IA. O envio cria uma branch nova, um commit e um Pull Request
+              (nunca push direto na branch principal).
             </p>
           </div>
 
+          {/* ------------------------------------------------- autonomia */}
           <div className="panel">
             <div className="panel-head">
               <b>Autonomia</b>
@@ -324,21 +652,39 @@ export default function TerminalScreen() {
                 onChange={e => setAutonomyPatch({ maxSteps: Number(e.target.value) })}
               />
             </label>
+
             <div className="activity-feed">
               {activity.map((item, index) => (
                 <div key={index} className="activity-item">
-                  <span className={`dot ${item.tone === "warn" ? "warn" : ""}`} />
+                  <span className="dot" />
+                  <div><b>{item.title}</b><span>{item.detail}</span></div>
+                </div>
+              ))}
+            </div>
+
+            <p className="muted small">
+              Mesmo com autonomia total, comandos destrutivos são bloqueados. Nada é simulado: cada passo mostra a saída real.
+            </p>
+          </div>
+
+          {/* ------------------------------------------------- auditoria */}
+          <div className="panel">
+            <div className="panel-head">
+              <b>Atividade recente</b>
+              <button className="small" onClick={() => { clearAudit(); setAudit([]); }}>Limpar</button>
+            </div>
+            {audit.length === 0 && <p className="muted small">Nada registrado ainda.</p>}
+            <div className="activity-feed">
+              {audit.slice(0, 8).map((entry, index) => (
+                <div key={index} className="activity-item">
+                  <span className={`dot ${entry.kind === "error" ? "warn" : ""}`} />
                   <div>
-                    <b>{item.title}</b>
-                    <span>{item.detail}</span>
+                    <b>{entry.kind} · {formatAuditTime(entry.at)}</b>
+                    <span>{entry.detail}</span>
                   </div>
                 </div>
               ))}
             </div>
-            <p className="muted small">
-              Mesmo com autonomia total, comandos que destroem o sistema são bloqueados. Nada é simulado:
-              cada passo mostra a saída real do terminal.
-            </p>
           </div>
         </div>
       </div>

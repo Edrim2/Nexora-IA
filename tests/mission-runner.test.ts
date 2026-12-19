@@ -63,6 +63,7 @@ test("runMission executa passos reais e encerra no DONE", async () => {
     ai,
     terminal,
     autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 5 },
+    plan: false,
     onEvent: event => events.push(event)
   });
 
@@ -84,7 +85,8 @@ test("runMission respeita o máximo de passos e não simula falha", async () => 
     goal: "loop infinito",
     ai,
     terminal,
-    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 }
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 },
+    plan: false
   });
 
   assert.equal(result.steps.length, 3);
@@ -99,7 +101,8 @@ test("runMission registra erro do terminal e continua", async () => {
     goal: "testar erro",
     ai,
     terminal,
-    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 5 }
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 5 },
+    plan: false
   });
 
   assert.equal(result.steps.length, 2);
@@ -114,6 +117,7 @@ test("runMission envia arquivos ao terminal antes de começar", async () => {
     goal: "nada",
     ai,
     autonomy: DEFAULT_AUTONOMY,
+    plan: false,
     files: { "a.txt": "oi" },
     terminal: {
       async run() { return ""; },
@@ -123,4 +127,26 @@ test("runMission envia arquivos ao terminal antes de começar", async () => {
 
   assert.deepEqual(sent, [{ "a.txt": "oi" }]);
   assert.equal(result.ok, true);
+});
+
+test("runMission gera plano e inclui contexto no primeiro passo", async () => {
+  const ai = fakeAi(["1. listar\n2. ler", "ls /workspace", "DONE"]);
+  const terminal = fakeTerminal();
+  const events: MissionEvent[] = [];
+
+  const result = await runMission({
+    goal: "entender o projeto",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 4 },
+    context: "Árvore do repositório:\nsrc/a.ts",
+    onEvent: event => events.push(event)
+  });
+
+  assert.equal(result.steps.length, 1);
+  assert.ok(events.some(event => event.type === "plan" && /listar/.test(event.text)));
+  assert.match(ai.prompts[1], /Plano:/);
+  assert.match(ai.prompts[1], /Contexto do projeto:[\s\S]*src\/a\.ts/);
+  // contexto completo só no primeiro passo
+  assert.doesNotMatch(ai.prompts[2], /Contexto do projeto:/);
 });

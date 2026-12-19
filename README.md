@@ -249,7 +249,12 @@ A NEXORA pode agir como uma programadora no terminal Linux embutido:
 - **Autonomia do terminal** (Configurações → IA, ligada por padrão) — executa comandos sem pedir permissão a cada passo.
 - **Missões** (aba Terminal) — você dá um objetivo (ex.: "analise o repositório importado e crie um jogo da velha"), ela executa comandos reais, lê a saída, corrige erros e continua até concluir (limite configurável de 3 a 40 passos).
 - **Importar repositório** — `owner/repo` ou URL do GitHub via API, direto no `/workspace` do terminal (não depende de `git` dentro da VM).
-- **Enviar alterações** — cria uma branch nova, prepara o commit com as mudanças feitas no terminal e envia ao GitHub (a ação de envio é um clique explícito).
+- **Enviar e abrir PR** — cria branch, commit com as mudanças e abre um Pull Request no GitHub (nunca push direto na branch principal).
+- **Issues e PRs** — lista as issues abertas (um toque usa a issue como objetivo) e os Pull Requests do repositório.
+- **Verificação** — roda testes/build depois da missão; se falhar, um botão manda a IA corrigir com base na saída real. Use um **NEXORA Dev Core** remoto (`node agent/src/serve.ts`) para toolchain completo; sem ele roda no Linux embutido (BusyBox).
+- **Memória por repositório** — cada missão deixa um resumo que é lembrado nas próximas no mesmo projeto.
+- **Plano e retomada** — a missão começa com um plano curto e a última missão pode ser continuada de onde parou.
+- **Diff e auditoria** — depois da missão o app mostra o diff real dos arquivos alterados e registra tudo em um log de atividades.
 - **No chat** — `/sh <comando>` executa um comando; `/agente <objetivo>`, `/auto` ou `/missao` iniciam uma missão autônoma; `/ajuda` lista os comandos.
 - **Segurança** — mesmo com autonomia total, comandos destrutivos (apagar raiz, formatar disco, desligar) são bloqueados. Nada é simulado: cada passo mostra a saída real.
 
