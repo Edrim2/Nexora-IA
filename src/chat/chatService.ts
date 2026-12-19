@@ -14,7 +14,12 @@ import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings } from "../ai/aiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
-import { runMission, type MissionEvent } from "../runtime/MissionRunner.ts";
+import {
+  normalizeMissionCommand,
+  runMission,
+  unsupportedCommandReason,
+  type MissionEvent
+} from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
 
 export interface ChatAttachment {
@@ -79,9 +84,20 @@ export async function runChatTurn(
   // Comando direto no terminal Linux embutido.
   const shellMatch = message.match(/^(?:\/sh|\/terminal|!sh)\s+([\s\S]+)/i);
   if (shellMatch) {
-    const cmd = shellMatch[1].trim();
+    const cmd = normalizeMissionCommand(shellMatch[1]);
+    const unsupported = unsupportedCommandReason(cmd);
+    if (unsupported) {
+      return { text: `$ ${cmd}\n${unsupported}`, sources: [], failures: [], kind: "answer" };
+    }
     try {
-      const out = await linuxVm.runCommand(cmd, { timeoutMs: 120000 });
+      const shellSettings = loadAiSettings();
+      const terminal = createVmMissionTerminal({
+        importRepo: async (owner, repoName) => {
+          const result = await importRepoToVm(owner, repoName, shellSettings.githubToken);
+          return `Repositório ${owner}/${repoName} importado em /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos). Não há subpasta do repositório.`;
+        }
+      });
+      const out = await terminal.run(cmd, { timeoutMs: 120000 });
       return { text: `$ ${cmd}\n${out || "(sem saída)"}`, sources: [], failures: [], kind: "answer" };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);

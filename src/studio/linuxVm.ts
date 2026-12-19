@@ -11,6 +11,7 @@ import {
   encodeWorkspace,
   normalizeWorkspacePath
 } from "./linuxWorkspace.ts";
+import { markerPattern, stripCommandEcho } from "./serialOutput.ts";
 
 export type LinuxVmStatus = "idle" | "loading" | "booting" | "ready" | "stopping" | "error";
 
@@ -153,6 +154,7 @@ export class LinuxVm {
     // independente do formato do prompt, e captura o exit code.
     const marker = `__NX${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const sent = `${command}; echo ${marker}_$?`;
+    const pattern = markerPattern(marker);
     const startIndex = this.output.length;
     emulator.serial0_send(`${sent}\n`);
 
@@ -160,14 +162,12 @@ export class LinuxVm {
     return await new Promise<string>((resolve) => {
       const tick = () => {
         const text = this.output.slice(startIndex);
-        const match = text.match(new RegExp(`${marker}_(\\d+)`));
+        const match = text.match(pattern);
         if (match) {
           const exit = Number(match[1]);
-          let clean = text.slice(0, match.index ?? 0);
-          clean = clean.replace(/^\r?\n/, "");
-          if (clean.startsWith(sent)) clean = clean.slice(sent.length);
-          clean = clean.replace(/^\r?\n/, "").replace(/\r/g, "");
-          if (exit !== 0) clean += `${clean.endsWith("\n") || !clean ? "" : "\n"}[exit ${exit}]`;
+          let clean = stripCommandEcho(text.slice(0, match.index ?? 0), sent);
+          clean = clean.replace(/^\r?\n/, "").replace(/\r/g, "").trimEnd();
+          if (exit !== 0) clean += `${clean ? "\n" : ""}[exit ${exit}]`;
           resolve(clean);
         } else if (Date.now() - start > timeoutMs) {
           resolve(text.replace(/\r/g, ""));
