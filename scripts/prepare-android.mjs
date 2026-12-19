@@ -99,6 +99,11 @@ async function main() {
     manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"');
   }
 
+  // Teclado do Android: redimensiona a tela em vez de cobrir o campo de mensagem.
+  if (!manifest.includes("android:windowSoftInputMode")) {
+    manifest = manifest.replace(/<activity(\s)/, '<activity android:windowSoftInputMode="adjustResize"$1');
+  }
+
   await fs.writeFile(manifestPath, manifest, "utf8");
   log("AndroidManifest atualizado (INTERNET + cleartext local)");
 
@@ -106,6 +111,7 @@ async function main() {
   const finalManifest = await fs.readFile(manifestPath, "utf8");
   if (!finalManifest.includes("android.permission.INTERNET")) throw new Error("INTERNET não adicionada.");
   if (!/android:usesCleartextTraffic="true"/.test(finalManifest)) throw new Error("usesCleartextTraffic não aplicada.");
+  if (!/android:windowSoftInputMode="adjustResize"/.test(finalManifest)) throw new Error("windowSoftInputMode adjustResize ausente.");
 
   const forbidden = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.READ_CONTACTS", "android.permission.RECORD_AUDIO", "android.permission.READ_SMS"];

@@ -520,6 +520,7 @@ export default function App() {
             </ErrorBoundary>
           </section>
         ) : (
+          <ErrorBoundary label="Chat" resetKey={section}>
           <section className={`content ${
             section === "chat" && messages.length > 0
               ? "has-messages"
@@ -675,9 +676,21 @@ export default function App() {
                 <textarea
                   value={prompt}
                   onChange={event => setPrompt(event.target.value)}
-                  placeholder="Escreva sua ideia..."
+                  onKeyDown={event => {
+                    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+                      event.preventDefault();
+                      void send(prompt);
+                    }
+                  }}
+                  onFocus={event => {
+                    const target = event.target;
+                    setTimeout(() => {
+                      try { target.scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch { /* noop */ }
+                    }, 300);
+                  }}
+                  placeholder="Escreva sua ideia... (Enter envia, Shift+Enter quebra linha)"
+                  enterKeyHint="send"
                   rows={2}
-                  disabled={loading}
                 />
 
                 <div className="composer-bottom">
@@ -779,6 +792,7 @@ export default function App() {
               </p>
             </div>
           </section>
+          </ErrorBoundary>
         )}
       </main>
     </div>

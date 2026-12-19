@@ -112,6 +112,7 @@ export async function runChatTurn(
         goal,
         autonomy: loadAutonomy(),
         files,
+        shouldStop: () => options.signal?.aborted === true,
         onEvent: event => {
           options.onProgress?.(event);
           if (event.type === "command") lines.push(`$ ${event.text}`);

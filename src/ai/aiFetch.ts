@@ -23,6 +23,7 @@ export interface AiFetchResponse {
 
 const CONNECT_TIMEOUT_MS = 15000;
 const READ_TIMEOUT_MS = 120000;
+const WEB_TIMEOUT_MS = 180000;
 
 function isNative(): boolean {
   try {
@@ -116,16 +117,33 @@ async function webFetch(
   method: string,
   init: AiFetchInit
 ): Promise<AiFetchResponse> {
+  // Combina o cancelamento do usuário com um limite de tempo (quando suportado).
+  let signal = init.signal;
+  try {
+    const aborter = globalThis.AbortSignal;
+    if (aborter && typeof aborter.timeout === "function") {
+      const timeout = aborter.timeout(WEB_TIMEOUT_MS);
+      signal = signal && typeof aborter.any === "function"
+        ? aborter.any([signal, timeout])
+        : signal ?? timeout;
+    }
+  } catch {
+    signal = init.signal;
+  }
+
   let response: Response;
   try {
     response = await fetch(url, {
       method,
       headers: init.headers,
       body: init.body,
-      signal: init.signal
+      signal
     });
   } catch (error) {
     if (init.signal?.aborted) throw error;
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new Error("O provedor de IA demorou demais para responder. Tente novamente.");
+    }
     const detail = error instanceof Error ? error.message : String(error ?? "");
     throw networkError(undefined, detail);
   }
