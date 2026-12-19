@@ -239,6 +239,8 @@ Nova seção **Laboratório** no menu:
 - Mostra a saída real, erros e tempo de execução.
 - **Pedir correção à IA**: a NEXORA diagnostica o problema, devolve o código corrigido e mostra o **diff** antes de aplicar.
 - **Aplicar e executar** roda de novo na hora; também é possível carregar arquivo de código.
+- **Passo a passo (experimental)**: executa uma declaração por vez, destaca a linha atual e mostra uma tabela com os valores das variáveis a cada passo (com botões Próximo/Continuar/Parar).
+- **Linha do erro**: quando a execução falha, o stack trace é lido e o trecho do código ao redor da linha é destacado.
 
 ### Autonomia e missões (NEXORA como programadora)
 

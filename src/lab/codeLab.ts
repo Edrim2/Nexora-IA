@@ -97,3 +97,26 @@ export function parseAiDiagnosis(text: string): AiDiagnosis {
     fixedCode: fixedCode.trim() ? fixedCode : null
   };
 }
+
+
+/** Linha do erro a partir da stack trace devolvida pelo sandbox. */
+export function findErrorLine(error: string): number | null {
+  const match = error.match(/<anonymous>:(\d+):(\d+)/)
+    ?? error.match(/:(\d+):(\d+)\s*(?:\n|$)/)
+    ?? error.match(/\bline (\d+)\b/i);
+  if (!match) return null;
+  const line = Number(match[1]);
+  return Number.isFinite(line) && line > 0 ? line : null;
+}
+
+/** Trecho do código ao redor da linha do erro, com marcador. */
+export function codeContext(code: string, line: number, radius = 2): string {
+  const lines = code.split("\n");
+  if (lines.length === 0 || line < 1) return "";
+  const start = Math.max(0, line - 1 - radius);
+  const end = Math.min(lines.length, line + radius);
+  return lines.slice(start, end).map((text, offset) => {
+    const number = start + offset + 1;
+    return `${number === line ? ">" : " "} ${String(number).padStart(3, " ")} | ${text}`;
+  }).join("\n");
+}

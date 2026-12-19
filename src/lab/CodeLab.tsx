@@ -1,14 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Bug, Check, Eraser, FileCode2, Play, RefreshCw, Sparkles, Wand2 } from "lucide-react";
+import { Bug, Check, ChevronRight, Eraser, FastForward, FileCode2, Play, RefreshCw, Sparkles, Square, Wand2 } from "lucide-react";
 
 import { generateWithAi } from "../ai/aiSettings.ts";
 import { unifiedDiff } from "../devintelligence/index.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
-import { runJavaScript } from "./jsSandbox.ts";
+import { runJavaScript, startStepSession, type StepSession, type StepSnapshot } from "./jsSandbox.ts";
+import { buildStepProgram, type StepProgram } from "./stepProgram.ts";
 import {
   LAB_LANGUAGES,
   buildDiagnosisPrompt,
+  codeContext,
   detectLanguage,
+  findErrorLine,
   formatRun,
   parseAiDiagnosis,
   type AiDiagnosis,
@@ -47,6 +50,16 @@ export default function CodeLab() {
   const [note, setNote] = useState("");
   const fileRef = useRef<HTMLInputElement | null>(null);
 
+  // ---- passo a passo
+  const [stepMode, setStepMode] = useState(false);
+  const [stepping, setStepping] = useState(false);
+  const [snapshot, setSnapshot] = useState<StepSnapshot | null>(null);
+  const [stepLogs, setStepLogs] = useState<string[]>([]);
+  const [stepError, setStepError] = useState("");
+  const sessionRef = useRef<StepSession | null>(null);
+  const programRef = useRef<StepProgram | null>(null);
+  const stepLogsRef = useRef<string[]>([]);
+
   useEffect(() => {
     try { localStorage.setItem(CODE_KEY, code.slice(0, 200000)); } catch { /* noop */ }
   }, [code]);
@@ -55,17 +68,109 @@ export default function CodeLab() {
     try { localStorage.setItem(LANGUAGE_KEY, language); } catch { /* noop */ }
   }, [language]);
 
+  useEffect(() => () => { sessionRef.current?.stop(); }, []);
+
   const diff = useMemo(() => {
     if (!diagnosis?.fixedCode || diagnosis.fixedCode === code) return "";
     return unifiedDiff(code, diagnosis.fixedCode, { fromFile: "atual", toFile: "corrigido" });
   }, [diagnosis, code]);
 
+  const errorLine = useMemo(() => {
+    if (!run || run.ok || !run.error) return null;
+    return findErrorLine(run.error);
+  }, [run]);
+
+  function resetStepState() {
+    sessionRef.current?.stop();
+    sessionRef.current = null;
+    programRef.current = null;
+    setStepping(false);
+    setSnapshot(null);
+    setStepLogs([]);
+    setStepError("");
+  }
+
+  function startStepping() {
+    resetStepState();
+    const program = buildStepProgram(code);
+    if (!program) {
+      setRun({
+        language,
+        ok: false,
+        output: "",
+        error: "Passo a passo não suportado para este código (import/export ou vazio). Desligue o modo passo a passo para executar normalmente.",
+        durationMs: 0,
+        timedOut: false
+      });
+      return;
+    }
+    programRef.current = program;
+    stepLogsRef.current = [];
+    setRun(null);
+
+    const session = startStepSession({
+      program: program.source,
+      onLog: line => {
+        stepLogsRef.current = [...stepLogsRef.current, line];
+        setStepLogs(stepLogsRef.current);
+      },
+      onStep: next => {
+        setSnapshot(next);
+        if (next.done) setStepping(false);
+      },
+      onDone: result => {
+        setStepping(false);
+        sessionRef.current = null;
+        if (!result.ok && result.error) {
+          setStepError(result.error);
+          setRun({
+            language: "javascript",
+            ok: false,
+            output: stepLogsRef.current.join("\n"),
+            error: result.error,
+            durationMs: 0,
+            timedOut: false
+          });
+        } else {
+          setRun({
+            language: "javascript",
+            ok: true,
+            output: stepLogsRef.current.join("\n"),
+            error: "",
+            durationMs: 0,
+            timedOut: false
+          });
+        }
+      }
+    });
+
+    if (!session) {
+      setRun({
+        language,
+        ok: false,
+        output: "",
+        error: "Sandbox passo a passo indisponível neste ambiente.",
+        durationMs: 0,
+        timedOut: false
+      });
+      return;
+    }
+    sessionRef.current = session;
+    setStepping(true);
+  }
+
   async function execute(): Promise<LabRun | null> {
-    if (running) return null;
-    setRunning(true);
+    if (running || stepping) return null;
     setNote("");
     setDiagnosis(null);
     setAiError("");
+
+    if (language === "javascript" && stepMode) {
+      startStepping();
+      return null;
+    }
+
+    setRunning(true);
     const started = Date.now();
 
     try {
@@ -84,14 +189,7 @@ export default function CodeLab() {
       } else {
         try {
           const output = await linuxVm.runCommand(code, { timeoutMs: 120000 });
-          result = {
-            language,
-            ok: true,
-            output,
-            error: "",
-            durationMs: Date.now() - started,
-            timedOut: false
-          };
+          result = { language, ok: true, output, error: "", durationMs: Date.now() - started, timedOut: false };
         } catch (error) {
           result = {
             language,
@@ -143,11 +241,11 @@ export default function CodeLab() {
   async function applyFix(rerun: boolean) {
     const fixed = diagnosis?.fixedCode;
     if (!fixed) return;
+    resetStepState();
     setCode(fixed);
     setDiagnosis(null);
     setNote("Correção aplicada no editor.");
     if (rerun) {
-      // Executa logo após o estado atualizar.
       setTimeout(() => { void executeWith(fixed); }, 0);
     }
   }
@@ -185,6 +283,7 @@ export default function CodeLab() {
     const file = files?.[0];
     if (!file) return;
     const text = await file.text();
+    resetStepState();
     setCode(text);
     setLanguage(detectLanguage(file.name));
     setRun(null);
@@ -193,6 +292,10 @@ export default function CodeLab() {
   }
 
   const combined = run ? formatRun(run) : "";
+  const stepOutput = stepLogs.join("\n");
+  const currentStatement = snapshot && programRef.current && snapshot.index > 0
+    ? programRef.current.statements[snapshot.index - 1]
+    : null;
 
   return (
     <div className="lab">
@@ -212,7 +315,15 @@ export default function CodeLab() {
           <div className="panel-head">
             <b>Código</b>
             <div className="row">
-              <select value={language} onChange={e => { setLanguage(e.target.value as LabLanguage); setRun(null); setDiagnosis(null); }}>
+              <select
+                value={language}
+                onChange={e => {
+                  setLanguage(e.target.value as LabLanguage);
+                  setRun(null);
+                  setDiagnosis(null);
+                  resetStepState();
+                }}
+              >
                 {LAB_LANGUAGES.map(item => (
                   <option key={item.id} value={item.id}>{item.label}</option>
                 ))}
@@ -234,30 +345,104 @@ export default function CodeLab() {
             className="lab-code"
             spellCheck={false}
             value={code}
-            onChange={e => setCode(e.target.value)}
+            onChange={e => { setCode(e.target.value); }}
             aria-label="Código"
           />
 
           <div className="row">
-            <button className="primary small" onClick={() => void execute()} disabled={running || !code.trim()}>
-              <Play size={12} /> {running ? "Executando..." : "Executar"}
-            </button>
+            {stepping ? (
+              <>
+                <button className="primary small" onClick={() => sessionRef.current?.next()}>
+                  <ChevronRight size={12} /> Próximo passo
+                </button>
+                <button className="small" onClick={() => sessionRef.current?.continueAll()}>
+                  <FastForward size={12} /> Continuar
+                </button>
+                <button className="small" onClick={() => { sessionRef.current?.stop(); resetStepState(); }}>
+                  <Square size={12} /> Parar
+                </button>
+              </>
+            ) : (
+              <button className="primary small" onClick={() => void execute()} disabled={running || !code.trim()}>
+                <Play size={12} /> {running ? "Executando..." : "Executar"}
+              </button>
+            )}
             <button className="small" onClick={() => void askAiFix()} disabled={aiBusy || !code.trim()}>
               <Sparkles size={12} /> {aiBusy ? "Analisando..." : "Pedir correção à IA"}
             </button>
-            <button className="small" onClick={() => { setCode(EXAMPLES[language]); setRun(null); setDiagnosis(null); setNote(""); }}>
+            <button className="small" onClick={() => { resetStepState(); setCode(EXAMPLES[language]); setRun(null); setDiagnosis(null); setNote(""); }}>
               <RefreshCw size={12} /> Exemplo
             </button>
-            <button className="small" onClick={() => { setCode(""); setRun(null); setDiagnosis(null); setNote(""); }}>
+            <button className="small" onClick={() => { resetStepState(); setCode(""); setRun(null); setDiagnosis(null); setNote(""); }}>
               <Eraser size={12} /> Limpar
             </button>
           </div>
 
-          <p className="muted small">
-            {LAB_LANGUAGES.find(item => item.id === language)?.hint}. O código roda isolado e com limite de tempo.
-          </p>
+          <div className="row">
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={stepMode}
+                disabled={language !== "javascript" || stepping}
+                onChange={e => { setStepMode(e.target.checked); resetStepState(); }}
+              />
+              Passo a passo (experimental)
+            </label>
+            <span className="muted small">
+              {LAB_LANGUAGES.find(item => item.id === language)?.hint}
+            </span>
+          </div>
 
           {note && <p className="ok-note">{note}</p>}
+
+          {stepMode && (snapshot || stepError) && (
+            <div className="step-panel">
+              <div className="panel-head">
+                <b>Execução passo a passo</b>
+                {snapshot && <span className="muted small">passo {snapshot.index}{snapshot.done ? " · fim" : ""}</span>}
+              </div>
+
+              {currentStatement && (() => {
+                const lines = code.split("\n");
+                const first = Math.max(0, currentStatement.startLine - 2);
+                const last = Math.min(lines.length, currentStatement.endLine + 1);
+                return (
+                  <div className="step-code">
+                    {lines.slice(first, last).map((line, offset) => {
+                      const number = first + offset + 1;
+                      const active = number >= currentStatement.startLine && number <= currentStatement.endLine;
+                      return (
+                        <div key={number} className={`step-code-line ${active ? "active" : ""}`}>
+                          <span className="step-code-number">{number}</span>
+                          <span>{line || " "}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                );
+              })()}
+
+              {snapshot && (
+                <table className="var-table">
+                  <thead><tr><th>Variável</th><th>Valor</th></tr></thead>
+                  <tbody>
+                    {Object.entries(snapshot.variables).length === 0 && (
+                      <tr><td colSpan={2} className="muted">Nenhuma variável declarada ainda.</td></tr>
+                    )}
+                    {Object.entries(snapshot.variables).map(([name, value]) => (
+                      <tr key={name}>
+                        <td><code>{name}</code></td>
+                        <td><code>{typeof value === "string" ? value : JSON.stringify(value)}</code></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+
+              {stepError && <p className="warn-note">{stepError}</p>}
+              {stepOutput && <pre className="lab-console">{stepOutput}</pre>}
+            </div>
+          )}
 
           <div className="lab-output">
             <div className="lab-output-head">
@@ -271,6 +456,9 @@ export default function CodeLab() {
             <pre className={`lab-console ${run && !run.ok ? "has-error" : ""}`}>
               {combined || "Execute o código para ver a saída real."}
             </pre>
+            {errorLine !== null && (
+              <pre className="lab-context">{codeContext(code, errorLine)}</pre>
+            )}
           </div>
         </div>
 
@@ -295,18 +483,14 @@ export default function CodeLab() {
                 <div className="lab-explanation">{diagnosis.explanation}</div>
               )}
 
-              {diff && (
-                <pre className="diff-view">{diff}</pre>
-              )}
+              {diff && <pre className="diff-view">{diff}</pre>}
 
               {diagnosis.fixedCode && (
                 <div className="row">
                   <button className="primary small" onClick={() => void applyFix(true)}>
                     <Check size={12} /> Aplicar e executar
                   </button>
-                  <button className="small" onClick={() => void applyFix(false)}>
-                    Só aplicar
-                  </button>
+                  <button className="small" onClick={() => void applyFix(false)}>Só aplicar</button>
                   <button className="small" onClick={() => void askAiFix()}>Pedir outra</button>
                 </div>
               )}

@@ -394,3 +394,15 @@ select option{background:#0b0f13;color:#eef2f7}
 .lab-console.has-error{border-color:#5a2a32;color:#f0b8c0}
 .lab-diagnosis{min-width:0}
 .lab-explanation{padding:10px 12px;border:1px solid #182427;border-radius:10px;background:#0a0f12;color:#c7d3cf;font-size:10.5px;line-height:1.7;white-space:pre-wrap}
+
+/* ================= LAB: passo a passo ================= */
+.step-panel{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid #182427;border-radius:10px;background:#0a0f12}
+.step-code{max-height:220px;overflow:auto;padding:6px 0;border:1px solid #1a2327;border-radius:8px;background:#070a0c;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1.55}
+.step-code-line{display:flex;gap:8px;padding:0 8px;white-space:pre}
+.step-code-line.active{background:rgba(124,247,212,.09);box-shadow:inset 2px 0 0 #7cf7d4;padding-left:6px}
+.step-code-number{min-width:24px;text-align:right;color:#5f6973}
+.var-table{width:100%;border-collapse:collapse;font-size:10px}
+.var-table th,.var-table td{text-align:left;padding:4px 6px;border-bottom:1px solid #162023}
+.var-table th{color:#7f8a95;font-weight:600;font-size:9px;text-transform:uppercase;letter-spacing:.5px}
+.var-table code{color:#9adbc9;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;overflow-wrap:anywhere}
+.lab-context{margin:0;padding:8px 10px;border:1px solid #5a2a32;border-radius:8px;background:#120b0d;color:#f0b8c0;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;line-height:1.5;white-space:pre;overflow:auto}
