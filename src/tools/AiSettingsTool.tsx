@@ -113,16 +113,22 @@ export default function AiSettingsTool() {
         <div className="stat"><span>Modelo ativo</span><b>{getModelForProvider(settings)}</b></div>
       </div>
 
-      <label className="field">Provedor de IA
-        <select
-          value={draft.provider}
-          onChange={event => patch({ provider: event.target.value as AiProviderId })}
-        >
+      <div className="field">
+        <span>Provedor de IA</span>
+        <div className="provider-options">
           {AI_PROVIDER_OPTIONS.map(option => (
-            <option key={option.id} value={option.id}>{option.label}</option>
+            <button
+              key={option.id}
+              type="button"
+              className={`provider-option ${draft.provider === option.id ? "active" : ""}`}
+              onClick={() => patch({ provider: option.id })}
+            >
+              <b>{option.label}</b>
+              <small>{option.id === "nexora" ? "Modelo próprio" : option.id === "copilot" ? "Token GitHub" : "API /api/chat"}</small>
+            </button>
           ))}
-        </select>
-      </label>
+        </div>
+      </div>
       <p className="muted small">
         {AI_PROVIDER_OPTIONS.find(option => option.id === draft.provider)?.description}
       </p>
