@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
+  ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, FlaskConical, Menu,
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Wrench, X, Square
 } from "lucide-react";
 
@@ -18,6 +18,7 @@ import Studio from "./studio/Studio";
 import Research from "./research/Research";
 import Tools from "./tools/Tools";
 import TerminalScreen from "./terminal/TerminalScreen";
+import CodeLab from "./lab/CodeLab";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import MessageContent from "./app/MessageContent.tsx";
@@ -27,12 +28,13 @@ import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
-type Section = "chat" | "studio" | "research" | "tools" | "terminal";
+type Section = "chat" | "studio" | "research" | "tools" | "terminal" | "lab";
 
 const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "chat", label: "Conversar", icon: MessageSquare },
   { id: "studio", label: "Studio", icon: Code2 },
   { id: "terminal", label: "Terminal", icon: TerminalSquare },
+  { id: "lab", label: "Laboratório", icon: FlaskConical },
   { id: "research", label: "Pesquisa", icon: Compass },
   { id: "tools", label: "Ferramentas", icon: Wrench }
 ];
@@ -505,6 +507,12 @@ export default function App() {
           <section className="content studio-content">
             <ErrorBoundary label="Terminal" resetKey={section}>
               <TerminalScreen />
+            </ErrorBoundary>
+          </section>
+        ) : section === "lab" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Laboratório" resetKey={section}>
+              <CodeLab />
             </ErrorBoundary>
           </section>
         ) : section === "research" ? (

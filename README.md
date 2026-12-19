@@ -231,6 +231,15 @@ Implementação:
 - Botão **Tentar de novo** depois de erro e log ao vivo quando uma missão roda no terminal.
 - `/ajuda` lista todos os comandos.
 
+### Laboratório de código (depuração assistida)
+
+Nova seção **Laboratório** no menu:
+
+- Executa código **JavaScript** em sandbox isolado (Web Worker, sem DOM/rede, 5 s) e comandos **Shell** no terminal Linux embutido.
+- Mostra a saída real, erros e tempo de execução.
+- **Pedir correção à IA**: a NEXORA diagnostica o problema, devolve o código corrigido e mostra o **diff** antes de aplicar.
+- **Aplicar e executar** roda de novo na hora; também é possível carregar arquivo de código.
+
 ### Autonomia e missões (NEXORA como programadora)
 
 A NEXORA pode agir como uma programadora no terminal Linux embutido:

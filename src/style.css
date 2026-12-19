@@ -374,3 +374,23 @@ select option{background:#0b0f13;color:#eef2f7}
 .attach-button:hover{border-color:#2a5a4e;color:#7cf7d4}
 .speed-row{flex-wrap:wrap}
 .inline-code{padding:1px 5px;border-radius:5px;background:#0b1513;border:1px solid #1b2c28;color:#9adbc9;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
+
+/* ================= LABORATÓRIO DE CÓDIGO ================= */
+.lab{display:flex;flex-direction:column;gap:12px;width:100%;min-width:0}
+.lab-hero{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;flex-wrap:wrap;padding:14px 16px;border:1px solid #18332d;border-radius:14px;background:
+  radial-gradient(ellipse at 85% 0%,rgba(124,247,212,.10),transparent 40%),
+  linear-gradient(180deg,#0d1416,#090c0f);box-shadow:0 10px 30px rgba(0,0,0,.25), inset 0 1px 0 rgba(124,247,212,.05)}
+.lab-hero h2{margin:0;font:600 20px/1.2 'Space Grotesk';letter-spacing:-.5px;color:#f3f7f8}
+.lab-hero h2 span{color:#7cf7d4}
+.lab-hero p{margin:6px 0 0;color:#8a949e;font-size:10px;line-height:1.7;max-width:720px}
+.lab-grid{display:grid;grid-template-columns:1fr;gap:12px;min-width:0}
+@media(min-width:980px){.lab-grid{grid-template-columns:minmax(0,1.5fr) minmax(300px,1fr)}}
+.lab-editor{min-width:0}
+.lab-code{width:100%;min-height:320px;resize:vertical;background:#070a0c;border:1px solid #1a2327;border-radius:10px;color:#dbe7e3;padding:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;line-height:1.6;tab-size:2;outline:none}
+.lab-code:focus{border-color:#2a5a4e}
+.lab-output{display:flex;flex-direction:column;gap:6px}
+.lab-output-head{display:flex;align-items:center;justify-content:space-between;font-size:10px;color:#8a949e}
+.lab-console{margin:0;min-height:110px;max-height:300px;overflow:auto;padding:10px;border:1px solid #1a2327;border-radius:10px;background:#070a0c;color:#b9c7c2;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.lab-console.has-error{border-color:#5a2a32;color:#f0b8c0}
+.lab-diagnosis{min-width:0}
+.lab-explanation{padding:10px 12px;border:1px solid #182427;border-radius:10px;background:#0a0f12;color:#c7d3cf;font-size:10.5px;line-height:1.7;white-space:pre-wrap}
