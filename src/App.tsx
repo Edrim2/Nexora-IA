@@ -150,16 +150,20 @@ export default function App() {
 
   useEffect(() => {
     if (messages.length === 0) return;
-    setConversations(previous => {
-      const next = upsertConversation(previous, {
-        id: currentId,
-        title: titleFrom(messages),
-        updatedAt: Date.now(),
-        messages
+    try {
+      setConversations(previous => {
+        const next = upsertConversation(previous, {
+          id: currentId,
+          title: titleFrom(messages),
+          updatedAt: Date.now(),
+          messages
+        });
+        try { saveConversations(next); } catch { /* storage cheio: não trava o chat */ }
+        return next;
       });
-      saveConversations(next);
-      return next;
-    });
+    } catch {
+      // nunca bloquear o chat por falha de persistência
+    }
   }, [messages, currentId]);
 
   useEffect(() => {
