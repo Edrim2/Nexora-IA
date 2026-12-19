@@ -119,10 +119,8 @@ export default function TerminalScreen() {
           pushFiles: files => linuxVm.pushProjectToVm(files),
           readFiles: () => linuxVm.pullFromVm()
         },
-        onEvent: event => {
-          setEvents(prev => [...prev, event]);
-          if (stopRef.current) throw new Error("Missão interrompida pelo usuário.");
-        }
+        onEvent: event => setEvents(prev => [...prev, event]),
+        shouldStop: () => stopRef.current
       });
       setMission(result);
     } catch (error) {

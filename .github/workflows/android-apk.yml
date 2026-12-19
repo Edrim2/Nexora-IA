@@ -103,7 +103,10 @@ jobs:
 
             if [ -d /tmp/nexora-icon/res ]; then
               cp -R /tmp/nexora-icon/res/. android/app/src/main/res/
-              echo "NEXORA icon installed."
+              test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+              test -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+              test -f android/app/src/main/res/drawable/ic_launcher_foreground.xml
+              echo "NEXORA icon installed and verified ($(stat -c%s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png) bytes)."
             else
               echo "Icon archive has no res directory."
               find /tmp/nexora-icon -maxdepth 3 -type d

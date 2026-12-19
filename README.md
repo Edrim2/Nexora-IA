@@ -223,6 +223,14 @@ Implementação:
 - `aiSettings.ts` + `useAiSettings.ts` — persistência das escolhas em `localStorage` (`nexora.ai.settings.v1`), migração do token antigo.
 - O chat (`runChatTurn`), o Studio, a Pesquisa e o agente usam o provedor selecionado nas Configurações.
 
+### Chat da NEXORA
+
+- Conversa normal usa o provedor efetivo (o selecionado ou, se ele não estiver configurado, outro disponível) e mostra qual IA respondeu.
+- Anexos de texto pelo clipe (até 5 arquivos, 200 KB cada) para a IA analisar código, logs e documentos.
+- Respostas com blocos de código preservados (linguagem + botão copiar), em vez de texto achatado.
+- Botão **Tentar de novo** depois de erro e log ao vivo quando uma missão roda no terminal.
+- `/ajuda` lista todos os comandos.
+
 ### Autonomia e missões (NEXORA como programadora)
 
 A NEXORA pode agir como uma programadora no terminal Linux embutido:

@@ -356,3 +356,20 @@ select option{background:#0b0f13;color:#eef2f7}
 .mission-line.error>span:last-child{color:#f0b8c0}
 .mission-line.done>span:last-child{color:#dffcf4}
 .mission-line.thought>span:last-child{color:#8aa8ff}
+
+/* ================= CHAT: código e blocos ================= */
+.message-text{white-space:normal}
+.message-plain{white-space:pre-wrap}
+.code-block{margin:8px 0;border:1px solid #1e2a30;border-radius:10px;background:#070a0c;overflow:hidden;max-width:100%}
+.code-block-head{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 9px;border-bottom:1px solid #162023;color:#7f8a95;font-size:9px;letter-spacing:.6px;text-transform:uppercase}
+.code-copy{display:inline-flex;gap:4px;align-items:center;border:0;background:none;color:#9adbc9;font-size:9px;padding:2px}
+.code-block pre{margin:0;padding:10px;overflow-x:auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;line-height:1.6;color:#dbe7e3;white-space:pre}
+.code-block code{font-family:inherit}
+
+/* ================= CHAT: anexos ================= */
+.attachment-row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}
+.attachment-chip{display:inline-flex;align-items:center;gap:5px;padding:4px 7px;border:1px solid #1f3a35;border-radius:999px;background:#0b1412;color:#9adbc9;font-size:9px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.attachment-chip button{display:inline-flex;border:0;background:none;color:#7f8a95;padding:0;margin-left:2px}
+.attach-button{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #1e252d;border-radius:7px;background:#0b0f13;color:#8a949e;flex-shrink:0}
+.attach-button:hover{border-color:#2a5a4e;color:#7cf7d4}
+.speed-row{flex-wrap:wrap}

@@ -8,12 +8,18 @@ import type { ChatMessage } from "../ai/types.ts";
 import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
-import { stripMarkdown } from "./markdown.ts";
+import { normalizeAssistantText } from "./assistantText.ts";
+import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings } from "../ai/aiSettings.ts";
 import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
-import { runMission } from "../runtime/MissionRunner.ts";
+import { runMission, type MissionEvent } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
+
+export interface ChatAttachment {
+  name: string;
+  content: string;
+}
 
 export interface ChatTurnOptions {
   history: ChatMessage[];
@@ -21,6 +27,10 @@ export interface ChatTurnOptions {
   maxTokens?: number;
   store?: KeyValueStore;
   fetcher?: PageFetcher;
+  /** Arquivos de texto anexados à mensagem (enviados no prompt, não no histórico). */
+  attachments?: ChatAttachment[];
+  /** Recebe os passos da missão autônoma em tempo real. */
+  onProgress?: (event: MissionEvent) => void;
 }
 
 export interface ChatTurnResult {
@@ -78,26 +88,21 @@ export async function runChatTurn(
     }
   }
 
-  // Agente autônomo: clona repo (se houver link) e executa comandos no terminal.
-  const agentMatch = message.match(/^(?:\/agente|\/auto|\/missao|\/missão)\s+([\s\S]+)/i);
+  // Missão autônoma: só por comando explícito ou pedido claro de execução com repositório.
   const settings = loadAiSettings();
-  const repoLink = message.match(/https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)/i);
-  const wantsTerminalAction = /\b(terminal|comando|shell|bash|repo|repositorio|repositório|github|git|clone|clonar|arquivo|pasta|diretorio|diretório|c[oó]digo|projeto|build|compile|npm|node|python|ls|cat|mkdir)\b/i.test(message)
-    || Boolean(repoLink);
-  const shouldAutoAgent = Boolean(agentMatch) || (settings.terminalAutonomy && wantsTerminalAction);
+  const intent = detectAutonomousIntent(message, settings.terminalAutonomy);
 
-  if (shouldAutoAgent) {
-    const goal = agentMatch ? agentMatch[1].trim() : message;
+  if (intent.autonomous) {
+    const goal = intent.goal;
     const lines: string[] = [];
     try {
       let files: Record<string, string> | undefined;
-      if (repoLink) {
-        const owner = repoLink[1];
-        const repo = repoLink[2].replace(/\.git$/i, "");
-        lines.push(`[terminal] Importando ${owner}/${repo}...`);
+      const repo = extractRepo(goal);
+      if (repo) {
+        lines.push(`[terminal] Importando ${repo.owner}/${repo.repo}...`);
         const connector = new GitHubConnector({ tokenProvider: () => settings.githubToken || null });
-        const ws = new MemoryWorkspace(`${owner}/${repo}`);
-        const importedRepo = await connector.importInto(ws, owner, repo, undefined, 200);
+        const ws = new MemoryWorkspace(`${repo.owner}/${repo.repo}`);
+        const importedRepo = await connector.importInto(ws, repo.owner, repo.repo, undefined, 200);
         files = ws.toJSON();
         lines.push(`[terminal] Repositório importado: ${importedRepo.imported} arquivo(s) em /workspace.`);
       }
@@ -107,6 +112,12 @@ export async function runChatTurn(
         goal,
         autonomy: loadAutonomy(),
         files,
+        onEvent: event => {
+          options.onProgress?.(event);
+          if (event.type === "command") lines.push(`$ ${event.text}`);
+          if (event.type === "output") lines.push(event.text);
+          if (event.type === "error") lines.push(`[erro] ${event.text}`);
+        },
         ai: {
           generate: async (prompt, missionOptions) => {
             const response = await (core ?? getAiCore()).generate(
@@ -129,10 +140,6 @@ export async function runChatTurn(
         }
       });
 
-      for (const step of result.steps) {
-        lines.push(`$ ${step.command}`);
-        lines.push(step.output || step.error || "(sem saída)");
-      }
       lines.push(`[terminal] ${result.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${result.summary}`);
       return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };
     } catch (error) {
@@ -157,6 +164,11 @@ export async function runChatTurn(
   }
 
   let prompt = message;
+  const attachments = (options.attachments ?? []).filter(item => item.content.trim());
+  if (attachments.length > 0) {
+    prompt += "\n\nArquivos anexados pelo usuário:\n\n" +
+      attachments.map(item => `--- ${item.name} ---\n${item.content}`).join("\n\n");
+  }
   if (pageBlocks.length > 0) {
     prompt += `\n\nConteúdo das páginas consultadas (use somente isto como fonte):\n\n${pageBlocks.join("\n\n")}`;
   }
@@ -176,5 +188,5 @@ export async function runChatTurn(
     "auto"
   );
 
-  return { text: stripMarkdown(result.text), sources, failures, kind: "answer" };
+  return { text: normalizeAssistantText(result.text), sources, failures, kind: "answer" };
 }

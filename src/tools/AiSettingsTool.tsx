@@ -42,6 +42,16 @@ export default function AiSettingsTool() {
     setSavedNote("");
   }
 
+  /** Trocar de provedor aplica na hora (não espera o botão Salvar). */
+  function selectProvider(id: AiProviderId) {
+    const next = replace({ ...draft, provider: id });
+    setDraft(next);
+    setSavedNote(`Provedor ativo: ${providerLabel(id)} · modelo ${getModelForProvider(next)}.`);
+    setStatusOk(null);
+    setStatusNote("");
+    setError("");
+  }
+
   async function listModels() {
     setBusy(true);
     setError("");
@@ -82,6 +92,11 @@ export default function AiSettingsTool() {
       }
       const found = await core.listModels(draft.provider);
       setModels(found);
+      if (draft.provider === "copilot" && found.length === 0) {
+        setStatusOk(false);
+        setStatusNote("O Copilot não listou modelos. Verifique se o token tem acesso ao Copilot.");
+        return;
+      }
       setStatusOk(true);
       setStatusNote(`Conexão OK · ${engine.label} · modelo ${selectedModel}.`);
     } catch (err) {
@@ -121,7 +136,7 @@ export default function AiSettingsTool() {
               key={option.id}
               type="button"
               className={`provider-option ${draft.provider === option.id ? "active" : ""}`}
-              onClick={() => patch({ provider: option.id })}
+              onClick={() => selectProvider(option.id)}
             >
               <b>{option.label}</b>
               <small>{option.id === "nexora" ? "Modelo próprio" : option.id === "copilot" ? "Token GitHub" : "API /api/chat"}</small>

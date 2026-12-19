@@ -25,12 +25,6 @@ interface SerialLike {
   serial0_send: (data: string) => void;
 }
 
-interface Vm9pLike {
-  read_dir?: (dir: string) => Promise<string[]>;
-  read_file?: (file: string) => Promise<Uint8Array | null>;
-  stat?: (path: string) => Promise<{ type?: number } | null>;
-}
-
 interface V86Like extends SerialLike {
   add_listener: (event: string, listener: (byte: number) => void) => void;
   remove_listener?: (event: string, listener: (byte: number) => void) => void;
@@ -266,7 +260,7 @@ export class LinuxVm {
     }
     const mkdirCmd = [...mkdirs].map(d => `/workspace/${d}`).join(" ");
     if (mkdirCmd) {
-      await this.sendCommand(`mkdir -p ${mkdirCmd}`);
+      await this.runCommand(`mkdir -p ${mkdirCmd}`);
     }
     for (const path of paths) {
       const norm = normalizeWorkspacePath(path);
@@ -277,18 +271,17 @@ export class LinuxVm {
   }
 
   async readVmWorkspace(): Promise<Record<string, string>> {
-    const emulator = this.emulator as (SerialLike & { fs9p?: Vm9pLike }) | null;
-    const fs9p = emulator?.fs9p;
-    if (!fs9p?.read_dir || !fs9p.read_file) {
+    const emulator = this.emulator as (SerialLike & { read_file?: (file: string) => Promise<Uint8Array> }) | null;
+    if (!emulator?.read_file) {
       throw new Error("Leitura do filesystem 9p indisponível.");
     }
-    const listing = await this.sendCommand("find /workspace -type f");
+    const listing = await this.runCommand("find /workspace -type f");
     const files: Record<string, string> = {};
     const lines = listing.split("\n").map(l => l.trim()).filter(l => l.length > 0);
     for (const line of lines) {
       const guestPath = line.startsWith("/workspace/") ? line : `/workspace/${line}`;
       const fsPath = `/${guestPath.replace(/^\/workspace\//, "")}`;
-      const data = await fs9p.read_file(fsPath);
+      const data = await emulator.read_file(fsPath);
       if (!data) continue;
       const content = new TextDecoder().decode(data);
       const rel = guestPath.replace(/^\/workspace\//, "");

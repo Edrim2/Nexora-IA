@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowUp, BrainCircuit, Bot, Code2, Compass, Cpu, Menu,
-  MessageSquare, Plus, Search, Settings2, Sparkles, TerminalSquare, Wrench, X, Square
+  MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Wrench, X, Square
 } from "lucide-react";
 
-import { getAiCore, getModelForProvider } from "./ai/aiSettings.ts";
+import { getAiCore, getModelForProvider, type AiProviderId } from "./ai/aiSettings.ts";
 import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
 import {
@@ -19,6 +19,9 @@ import Research from "./research/Research";
 import Tools from "./tools/Tools";
 import TerminalScreen from "./terminal/TerminalScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
+import { NexoraMark } from "./app/NexoraMark.tsx";
+import MessageContent from "./app/MessageContent.tsx";
+import type { MissionEvent } from "./runtime/MissionRunner.ts";
 
 import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
@@ -50,6 +53,10 @@ export default function App() {
   );
   const [aiProviderLabel, setAiProviderLabel] = useState("NEXORA");
   const [aiModel, setAiModel] = useState("nexora-1");
+  const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
+  const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
+  const [attachError, setAttachError] = useState("");
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const [runtimeReady, setRuntimeReady] = useState(false);
   const [runtimeError, setRuntimeError] = useState("");
@@ -124,17 +131,21 @@ export default function App() {
       try {
         const core = getAiCore();
         const engines = await core.listEngines();
-        const current = engines.find(engine => engine.id === aiSettings.provider)
+        const selected = engines.find(engine => engine.id === aiSettings.provider);
+        // O chat usa fallback real: se o selecionado não está configurado, usa outro disponível.
+        const effective = (selected?.available ? selected : engines.find(engine => engine.available))
+          ?? selected
           ?? engines[0];
         if (!active) return;
-        setAiProviderLabel(current?.label ?? aiSettings.provider);
-        setAiModel(getModelForProvider(aiSettings));
-        setAiConfigured(Boolean(current?.available));
+        const model = getModelForProvider(aiSettings, (effective?.id as AiProviderId) ?? aiSettings.provider);
+        setAiProviderLabel(effective?.label ?? aiSettings.provider);
+        setAiModel(model);
+        setAiConfigured(Boolean(effective?.available));
         setAiStatusMessage(
-          current
-            ? current.available
-              ? `${current.label} · ${getModelForProvider(aiSettings)}`
-              : `Configure o provedor ${current.label} em Configurações → IA.`
+          effective
+            ? effective.available
+              ? `${effective.label} · ${model}`
+              : `Configure o provedor ${effective.label} em Configurações → IA.`
             : "Provedor de IA não encontrado."
         );
       } catch (error) {
@@ -181,31 +192,48 @@ export default function App() {
     event: React.FormEvent<HTMLFormElement>
   ) {
     event.preventDefault();
+    await send(prompt);
+  }
 
-    const content = prompt.trim();
+  async function send(rawContent: string, historyOverride?: StoredMessage[]) {
+    const content = rawContent.trim();
 
     if (!content || loading) return;
+
+    const files = attachments;
 
     abortRef.current?.abort();
 
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const history = trimHistory([...messages]);
+    const history = trimHistory([...(historyOverride ?? messages)]);
+
+    const shown = files.length > 0
+      ? `${content}\n\n${files.map(file => `📎 ${file.name}`).join("\n")}`
+      : content;
 
     setMessages(previous => [
       ...previous,
-      { role: "user", content }
+      { role: "user", content: shown }
     ]);
 
     setPrompt("");
+    setAttachments([]);
     setError("");
+    setMissionLog([]);
     setLoading(true);
 
     try {
       const result = await runChatTurn(
         content,
-        { history, signal: controller.signal, maxTokens }
+        {
+          history,
+          signal: controller.signal,
+          maxTokens,
+          attachments: files,
+          onProgress: event => setMissionLog(previous => [...previous, event])
+        }
       );
 
       if (controller.signal.aborted) return;
@@ -246,6 +274,35 @@ export default function App() {
     setLoading(false);
   }
 
+  async function attachFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setAttachError("");
+    const next: Array<{ name: string; content: string }> = [];
+    for (const file of Array.from(files).slice(0, 5)) {
+      if (file.size > 200_000) {
+        setAttachError(`${file.name} é grande demais (máximo 200 KB).`);
+        continue;
+      }
+      try {
+        next.push({ name: file.name, content: await file.text() });
+      } catch {
+        setAttachError(`Não foi possível ler ${file.name}.`);
+      }
+    }
+    setAttachments(previous => [...previous, ...next].slice(0, 5));
+  }
+
+  function retryLast() {
+    if (loading) return;
+    const lastUserIndex = messages.map(message => message.role).lastIndexOf("user");
+    if (lastUserIndex === -1) return;
+    const last = messages[lastUserIndex];
+    const history = messages.slice(0, lastUserIndex);
+    setMessages(history);
+    setError("");
+    void send(last.content, history);
+  }
+
   function openConversation(conv: Conversation) {
     if (loading) return;
     setCurrentId(conv.id);
@@ -260,7 +317,7 @@ export default function App() {
     if (loading) return;
     setConversations(previous => {
       const next = deleteConversation(previous, id);
-      saveConversations(next);
+      try { saveConversations(next); } catch { /* storage cheio: não trava */ }
       return next;
     });
     if (id === currentId) {
@@ -294,7 +351,7 @@ export default function App() {
       <aside className={`sidebar ${drawer ? "open" : ""}`}>
         <div className="brand">
           <div className="brand-icon">
-            <BrainCircuit size={23} />
+            <NexoraMark size={23} />
           </div>
 
           <div>
@@ -434,7 +491,7 @@ export default function App() {
 
           <div className="top-status">
             <i />
-            <span>Prévia</span>
+            <span>{aiConfigured ? `IA · ${aiProviderLabel}` : "IA não configurada"}</span>
           </div>
         </header>
 
@@ -478,7 +535,7 @@ export default function App() {
                     >
                       <div className="message-avatar">
                         {message.role === "assistant"
-                          ? <BrainCircuit size={17} />
+                          ? <NexoraMark size={17} />
                           : <Bot size={17} />}
                       </div>
 
@@ -489,9 +546,7 @@ export default function App() {
                             : "VOCÊ"}
                         </div>
 
-                        <div className="message-text">
-                          {message.content}
-                        </div>
+                        <MessageContent text={message.content} />
 
                         {message.sources && message.sources.length > 0 && (
                           <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
@@ -511,7 +566,7 @@ export default function App() {
                   {loading && (
                     <div className="message-row assistant">
                       <div className="message-avatar">
-                        <BrainCircuit size={17} />
+                        <NexoraMark size={17} />
                       </div>
 
                       <div className="message-bubble">
@@ -521,6 +576,16 @@ export default function App() {
                           <span />
                           <span />
                         </div>
+                        {missionLog.length > 0 && (
+                          <div className="mission-log">
+                            {missionLog.map((event, index) => (
+                              <div key={index} className={`mission-line ${event.type}`}>
+                                <span className="mission-step">{event.step ? `#${event.step}` : "·"}</span>
+                                <span>{event.type === "command" ? `$ ${event.text}` : event.text}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -536,7 +601,7 @@ export default function App() {
                 </div>
 
                 <div className="hero-icon">
-                  <BrainCircuit size={36} />
+                  <NexoraMark size={40} />
                 </div>
 
                 <h1>
@@ -590,6 +655,23 @@ export default function App() {
               </div>
 
               <form className="composer" onSubmit={sendMessage}>
+                {attachments.length > 0 && (
+                  <div className="attachment-row">
+                    {attachments.map((file, index) => (
+                      <span key={`${file.name}-${index}`} className="attachment-chip">
+                        <Paperclip size={11} /> {file.name}
+                        <button
+                          type="button"
+                          aria-label={`Remover ${file.name}`}
+                          onClick={() => setAttachments(previous => previous.filter((_, i) => i !== index))}
+                        >
+                          <X size={11} />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 <textarea
                   value={prompt}
                   onChange={event => setPrompt(event.target.value)}
@@ -600,6 +682,24 @@ export default function App() {
 
                 <div className="composer-bottom">
                   <span className="speed-row">
+                    <input
+                      ref={fileInputRef}
+                      type="file"
+                      multiple
+                      hidden
+                      accept=".txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.java,.kt,.go,.rs,.css,.html,.xml,.yml,.yaml,.toml,.sql,.sh,.c,.h,.cpp,.vue,.svelte"
+                      onChange={event => { void attachFiles(event.target.files); event.target.value = ""; }}
+                    />
+                    <button
+                      type="button"
+                      className="attach-button"
+                      onClick={() => fileInputRef.current?.click()}
+                      disabled={loading}
+                      title="Anexar arquivo de texto"
+                      aria-label="Anexar arquivo"
+                    >
+                      <Paperclip size={14} />
+                    </button>
                     {loading
                       ? "NEXORA está processando..."
                       : `Provedor: ${aiProviderLabel} · modelo: ${aiModel}`}
@@ -657,10 +757,20 @@ export default function App() {
                 </div>
               )}
 
+              {attachError && (
+                <div className="chat-error" role="status">
+                  <b>Anexo</b>
+                  <span>{attachError}</span>
+                </div>
+              )}
+
               {error && (
                 <div className="chat-error" role="alert">
                   <b>Não foi possível obter uma resposta.</b>
                   <span>{error}</span>
+                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={retryLast}>
+                    <RefreshCw size={12} /> Tentar de novo
+                  </button>
                 </div>
               )}
 

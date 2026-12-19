@@ -42,6 +42,8 @@ export interface MissionOptions {
   /** Arquivos já disponíveis no workspace (ex.: repositório importado). */
   files?: Record<string, string>;
   onEvent?: (event: MissionEvent) => void;
+  /** Retorna `true` para interromper a missão entre passos. */
+  shouldStop?: () => boolean;
   maxSteps?: number;
 }
 
@@ -137,8 +139,15 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
 
   let lastOutput = "";
   let finalText = "";
+  let stopped = false;
 
   for (let step = 1; step <= maxSteps; step++) {
+    if (options.shouldStop?.()) {
+      stopped = true;
+      emit({ type: "done", text: "Missão interrompida pelo usuário.", step });
+      break;
+    }
+
     const prompt = lastOutput
       ? `Objetivo: ${goal}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
       : `Objetivo: ${goal}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`;
@@ -195,8 +204,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   }
 
   const last = steps[steps.length - 1];
-  const summary = finalText ||
-    (last ? `Último passo: ${last.command} → ${(last.output || last.error || "").slice(0, 200)}` : "Nenhum passo executado.");
+  const summary = finalText || (stopped ? "Interrompida pelo usuário." :
+    last ? `Último passo: ${last.command} → ${(last.output || last.error || "").slice(0, 200)}` : "Nenhum passo executado.");
 
   return {
     ok: steps.every(step => !step.error),
