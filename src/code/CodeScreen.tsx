@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
-  Bot, Check, FileText, FolderSync, GitPullRequest, Play, RefreshCw, RotateCcw,
-  Save, Shield, Sparkles, Square, UploadCloud, X, Zap
+  ArrowUp, Bot, Check, Cpu, FileText, FolderSync, GitPullRequest, Play, Plus,
+  RefreshCw, RotateCcw, Save, Shield, Sparkles, Square, TerminalSquare, UploadCloud, X, Zap
 } from "lucide-react";
 
 import { CODE_MAX_PRESET, codeSession, type CodeSessionState } from "./codeSession.ts";
+import { buildCodeFeed, type CodeFeedItem } from "./codeFeed.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { getModelForProvider } from "../ai/aiSettings.ts";
 import { useAiSettings } from "../ai/useAiSettings.ts";
@@ -47,6 +48,9 @@ export default function CodeScreen() {
   const [repoUrl, setRepoUrl] = useState("");
   const [importMsg, setImportMsg] = useState("");
   const [busy, setBusy] = useState("");
+  const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [now, setNow] = useState(() => Date.now());
 
   // Workspace compartilhado entre a aba mobile e o painel lateral desktop.
   const [files, setFiles] = useState<Record<string, string>>(state.baseFiles);
@@ -57,6 +61,14 @@ export default function CodeScreen() {
   useEffect(() => {
     setGoal(state.goal);
   }, [state.goal]);
+
+  const running = state.status === "running" || state.status === "awaiting-approval";
+
+  useEffect(() => {
+    if (!running) return;
+    const timer = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [running]);
 
   useEffect(() => {
     if (Object.keys(state.baseFiles).length > 0 && Object.keys(files).length === 0) {
@@ -120,13 +132,28 @@ export default function CodeScreen() {
     if (!goal.trim()) return;
     setTab("agent");
     setBusy("run");
+
+    const extra = attachments.length > 0
+      ? `\n\nContexto anexado pelo usuário:\n\n${attachments.map(file => `--- ${file.name} ---\n${file.content}`).join("\n\n")}`
+      : "";
     try {
-      await codeSession.run(goal);
+      await codeSession.run(`${goal}${extra}`);
+      setAttachments([]);
     } catch (error) {
       setImportMsg(error instanceof Error ? error.message : "Falha ao executar.");
     } finally {
       setBusy("");
     }
+  }
+
+  async function attachFiles(list: FileList | null) {
+    if (!list) return;
+    const next: Array<{ name: string; content: string }> = [];
+    for (const file of Array.from(list).slice(0, 5)) {
+      if (file.size > 200_000) continue;
+      try { next.push({ name: file.name, content: await file.text() }); } catch { /* ignora */ }
+    }
+    setAttachments(previous => [...previous, ...next].slice(0, 5));
   }
 
   async function verify() {
@@ -150,7 +177,10 @@ export default function CodeScreen() {
   }
 
   const steps = state.events.filter(event => event.type === "action").length;
-  const running = state.status === "running" || state.status === "awaiting-approval";
+  const elapsed = running && state.startedAt > 0
+    ? Math.max(0, Math.floor((now - state.startedAt) / 1000))
+    : 0;
+  const feed = useMemo(() => buildCodeFeed(state.events, state.goal), [state.events, state.goal]);
   const audit = useMemo(() => loadAudit().slice(0, 5), [state.updatedAt]);
 
   const workspace = (
@@ -296,10 +326,26 @@ export default function CodeScreen() {
                 ))}
               </div>
 
+              <div className="code-conversation">
+                {feed.length === 0 && (
+                  <p className="muted small">
+                    Descreva o objetivo abaixo. A equipe planeja, escreve, testa e revisa -
+                    os passos aparecem aqui em tempo real.
+                  </p>
+                )}
+                {feed.map((item, index) => <FeedRow key={index} item={item} />)}
+                {running && (
+                  <div className="code-working">
+                    <span className="typing-indicator"><span /><span /><span /></span>
+                    Trabalhando há {elapsed}s
+                  </div>
+                )}
+              </div>
+
               {state.pending && (
                 <div className="approval-card">
                   <div className="panel-head">
-                    <b> Aprovar alteração</b>
+                    <b>Aprovar alteração</b>
                     <code>{state.pending.path}</code>
                   </div>
                   <pre className="diff-view">{state.pending.diff || "(sem diferença)"}</pre>
@@ -309,21 +355,6 @@ export default function CodeScreen() {
                   </div>
                 </div>
               )}
-
-              <div className="mission-log code-log">
-                {state.events.length === 0 && (
-                  <p className="muted small">
-                    Descreva o objetivo abaixo. A equipe planeja, escreve, testa e revisa -
-                    os passos aparecem aqui em tempo real.
-                  </p>
-                )}
-                {state.events.map((event, index) => (
-                  <div key={index} className={`mission-line ${event.type}`}>
-                    <span className="mission-step">{event.taskId ? event.taskId : "·"}</span>
-                    <span>{event.text}</span>
-                  </div>
-                ))}
-              </div>
 
               {state.error && <div className="chat-error" role="alert"><b>Erro</b><span>{state.error}</span></div>}
               {state.summary && <p className="ok-note">{state.summary}</p>}
@@ -421,12 +452,29 @@ export default function CodeScreen() {
 
           {/* composer */}
           <div className="code-composer">
+            {attachments.length > 0 && (
+              <div className="attachment-row">
+                {attachments.map((file, index) => (
+                  <span key={`${file.name}-${index}`} className="attachment-chip">
+                    <FileText size={11} /> {file.name}
+                    <button
+                      type="button"
+                      aria-label={`Remover ${file.name}`}
+                      onClick={() => setAttachments(previous => previous.filter((_, i) => i !== index))}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+
             <textarea
-              className="input"
+              className="input code-input"
               rows={2}
               value={goal}
               onChange={event => setGoal(event.target.value)}
-              placeholder="O que a NEXORA deve fazer? Ex.: crie um jogo de xadrez completo em /workspace"
+              placeholder="Peça uma alteração ou continue a conversa..."
               onKeyDown={event => {
                 if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                   event.preventDefault();
@@ -434,11 +482,43 @@ export default function CodeScreen() {
                 }
               }}
             />
-            <div className="row">
-              <button className="primary small" onClick={() => void run()} disabled={running || !goal.trim()}>
-                <Sparkles size={12} /> {running ? "Equipe trabalhando..." : "Executar Code máximo"}
+
+            <div className="composer-bar">
+              <input
+                ref={fileInputRef}
+                type="file"
+                hidden
+                multiple
+                accept=".txt,.md,.json,.ts,.tsx,.js,.jsx,.py,.java,.kt,.go,.rs,.css,.html,.xml,.yml,.yaml,.toml,.sql,.sh"
+                onChange={event => { void attachFiles(event.target.files); event.target.value = ""; }}
+              />
+              <button type="button" className="icon-button" onClick={() => fileInputRef.current?.click()} title="Anexar contexto">
+                <Plus size={15} />
               </button>
-              <span className="muted small">Enter envia · Shift+Enter quebra linha</span>
+
+              <button
+                type="button"
+                className={`pill ${state.pairMode ? "warn" : ""}`}
+                onClick={() => codeSession.setPairMode(!state.pairMode)}
+                title="Pair aprova cada alteração; Acesso total aplica direto."
+              >
+                <Shield size={12} /> {state.pairMode ? "Aprovar cada ação" : "Acesso total"}
+              </button>
+
+              <span className="pill"><Cpu size={12} /> {getModelForProvider(settings)}</span>
+              <span className="pill"><Zap size={12} /> Máximo</span>
+
+              <span className="composer-spacer" />
+
+              {running ? (
+                <button type="button" className="send stop" onClick={() => codeSession.stop()} aria-label="Parar">
+                  <Square size={14} />
+                </button>
+              ) : (
+                <button type="button" className="send" onClick={() => void run()} disabled={!goal.trim()} aria-label="Enviar">
+                  <ArrowUp size={16} />
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -449,4 +529,52 @@ export default function CodeScreen() {
       </div>
     </div>
   );
+}
+
+function FeedRow({ item }: { item: CodeFeedItem }) {
+  if (item.kind === "user") {
+    return <div className="code-msg-user">{item.text}</div>;
+  }
+  if (item.kind === "tool") {
+    return (
+      <div className="code-tool">
+        <TerminalSquare size={12} />
+        <div className="code-tool-body">
+          <div className="code-tool-line"><b>{item.label}</b> <code>{item.text}</code></div>
+          {item.detail && (
+            <details className="code-tool-detail">
+              <summary>resultado</summary>
+              <pre>{item.detail}</pre>
+            </details>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (item.kind === "verify") {
+    return (
+      <div className="code-tool verify">
+        <Check size={12} />
+        <div className="code-tool-body">
+          <div className="code-tool-line"><b>{item.label}</b> {item.text}</div>
+          {item.detail && (
+            <details className="code-tool-detail">
+              <summary>detalhes</summary>
+              <pre>{item.detail}</pre>
+            </details>
+          )}
+        </div>
+      </div>
+    );
+  }
+  if (item.kind === "review") {
+    return <div className="code-msg review"><b>Revisão</b>{item.text}</div>;
+  }
+  if (item.kind === "error") {
+    return <div className="code-msg error">{item.text}</div>;
+  }
+  if (item.kind === "note") {
+    return <div className="code-note">{item.text}</div>;
+  }
+  return <div className="code-msg">{item.text}</div>;
 }
