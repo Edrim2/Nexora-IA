@@ -78,6 +78,40 @@ const BLOCKED_PATTERNS: RegExp[] = [
   /\b(curl|wget)\b[^|\n]*\|\s*(sh|bash)\b/i
 ];
 
+/** Remove `<...>` em volta de URLs (a IA às vezes escreve `git clone <https://...>`). */
+export function normalizeMissionCommand(command: string): string {
+  return command
+    .replace(/<\s*(https?:\/\/[^>\s]+)\s*>/g, "$1")
+    .replace(/^\s*\$\s*/, "")
+    .trim();
+}
+
+/** Comandos interativos/heredoc que travariam o terminal serial. */
+export function unsupportedCommandReason(command: string): string | null {
+  if (/<<-?\s*['"]?[A-Za-z_][\w]*/.test(command)) {
+    return "Heredoc (<<EOF) não é suportado no terminal serial. Escreva arquivos com printf 'conteúdo' > caminho ou use sed.";
+  }
+  if (/^\s*(vi|vim|nano|emacs|less|more|top|htop|watch|man)\b/.test(command)) {
+    return "Programa interativo não é suportado. Use comandos não interativos.";
+  }
+  return null;
+}
+
+export interface GitCloneCommand {
+  owner: string;
+  repo: string;
+  url: string;
+}
+
+/** Detecta `git clone` de um repositório GitHub (que a VM não consegue clonar sozinha). */
+export function parseGitCloneCommand(command: string): GitCloneCommand | null {
+  const match = command.match(
+    /^git\s+clone\s+(?:[^\s]+\s+)*(?:https?:\/\/github\.com\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i
+  );
+  if (!match) return null;
+  return { owner: match[1], repo: match[2], url: `https://github.com/${match[1]}/${match[2]}` };
+}
+
 export function isBlockedCommand(command: string): string | null {
   const clean = command.trim();
   if (!clean) return "Comando vazio.";
@@ -113,6 +147,13 @@ const MISSION_SYSTEM_PROMPT = [
   "- DONE (quando o objetivo foi concluído)",
   "- FINAL: resumo curto do que foi feito (quando concluir e quiser explicar)",
   "O projeto fica em /workspace. Prefira comandos compatíveis com BusyBox.",
+  "Quando um repositório é importado, os arquivos ficam direto em /workspace (não existe subpasta com o nome do repositório).",
+  "git clone de repositório GitHub é interceptado pelo app: os arquivos aparecem em /workspace automaticamente.",
+  "Não há rede nem gerenciador de pacotes: não tente npm install, pip, apt, curl ou wget. Use o que já existe.",
+  "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
+  "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",
+  "Para várias linhas: printf '%s\\n' 'a' 'b' 'c' > arquivo.txt",
+  "Para editar: sed -i 's/antigo/novo/g' arquivo.txt",
   "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
   "Se um comando falhar, leia o erro e tente outra abordagem."
 ].join(" ");
@@ -206,8 +247,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       break;
     }
 
-    const command = parsed.value;
-    const blocked = isBlockedCommand(command);
+    const command = normalizeMissionCommand(parsed.value);
+    const blocked = isBlockedCommand(command) ?? unsupportedCommandReason(command);
     if (blocked) {
       emit({ type: "error", text: blocked, step });
       steps.push({ step, command, output: "", error: blocked });

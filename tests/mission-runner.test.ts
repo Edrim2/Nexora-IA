@@ -3,8 +3,11 @@ import assert from "node:assert/strict";
 
 import {
   isBlockedCommand,
+  normalizeMissionCommand,
+  parseGitCloneCommand,
   parseMissionCommand,
   runMission,
+  unsupportedCommandReason,
   type MissionEvent
 } from "../src/runtime/MissionRunner.ts";
 import { DEFAULT_AUTONOMY } from "../src/runtime/autonomy.ts";
@@ -149,4 +152,52 @@ test("runMission gera plano e inclui contexto no primeiro passo", async () => {
   assert.match(ai.prompts[1], /Contexto do projeto:[\s\S]*src\/a\.ts/);
   // contexto completo só no primeiro passo
   assert.doesNotMatch(ai.prompts[2], /Contexto do projeto:/);
+});
+
+test("normalizeMissionCommand tira < > de URL e $ do início", () => {
+  assert.equal(
+    normalizeMissionCommand("$ git clone <https://github.com/Edrim2/Chess-xora>"),
+    "git clone https://github.com/Edrim2/Chess-xora"
+  );
+  assert.equal(normalizeMissionCommand("echo < 1"), "echo < 1");
+});
+
+test("parseGitCloneCommand reconhece URLs do GitHub", () => {
+  assert.deepEqual(
+    parseGitCloneCommand("git clone https://github.com/Edrim2/Chess-xora"),
+    { owner: "Edrim2", repo: "Chess-xora", url: "https://github.com/Edrim2/Chess-xora" }
+  );
+  assert.deepEqual(
+    parseGitCloneCommand("git clone --depth 1 https://github.com/Edrim2/Chess-xora.git pasta"),
+    { owner: "Edrim2", repo: "Chess-xora", url: "https://github.com/Edrim2/Chess-xora" }
+  );
+  assert.equal(parseGitCloneCommand("git status"), null);
+  assert.equal(parseGitCloneCommand("git clone https://gitlab.com/a/b"), null);
+});
+
+test("unsupportedCommandReason avisa heredoc e editor interativo", () => {
+  assert.match(unsupportedCommandReason("cat > x.ts <<EOF") ?? "", /Heredoc/);
+  assert.match(unsupportedCommandReason("vi arquivo.txt") ?? "", /interativo/);
+  assert.equal(unsupportedCommandReason("printf 'oi' > a.txt"), null);
+});
+
+test("runMission normaliza URL e não executa heredoc", async () => {
+  const ai = fakeAi([
+    "git clone <https://github.com/Edrim2/Chess-xora>",
+    "cat > x.ts <<EOF",
+    "DONE"
+  ]);
+  const terminal = fakeTerminal();
+
+  const result = await runMission({
+    goal: "clonar",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 5 },
+    plan: false
+  });
+
+  // o clone foi normalizado (sem < >) e o heredoc não chegou ao terminal
+  assert.deepEqual(terminal.ran, ["git clone https://github.com/Edrim2/Chess-xora"]);
+  assert.match(result.steps[1].error ?? "", /Heredoc/);
 });

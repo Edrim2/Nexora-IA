@@ -12,7 +12,8 @@ import { normalizeAssistantText } from "./assistantText.ts";
 import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings } from "../ai/aiSettings.ts";
-import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
+import { importRepoToVm } from "../runtime/githubWorkspace.ts";
+import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { runMission, type MissionEvent } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
 
@@ -97,14 +98,14 @@ export async function runChatTurn(
     const lines: string[] = [];
     try {
       let files: Record<string, string> | undefined;
+      const preImported = new Set<string>();
       const repo = extractRepo(goal);
       if (repo) {
         lines.push(`[terminal] Importando ${repo.owner}/${repo.repo}...`);
-        const connector = new GitHubConnector({ tokenProvider: () => settings.githubToken || null });
-        const ws = new MemoryWorkspace(`${repo.owner}/${repo.repo}`);
-        const importedRepo = await connector.importInto(ws, repo.owner, repo.repo, undefined, 200);
-        files = ws.toJSON();
-        lines.push(`[terminal] Repositório importado: ${importedRepo.imported} arquivo(s) em /workspace.`);
+        const result = await importRepoToVm(repo.owner, repo.repo, settings.githubToken, { maxFiles: 200 });
+        files = result.files;
+        preImported.add(`${repo.owner}/${repo.repo}`);
+        lines.push(`[terminal] Repositório importado: ${Object.keys(files).length} arquivo(s) em /workspace.`);
       }
       await linuxVm.boot();
 
@@ -135,10 +136,13 @@ export async function runChatTurn(
             return response.text;
           }
         },
-        terminal: {
-          run: (command, runOptions) => linuxVm.runCommand(command, { timeoutMs: runOptions?.timeoutMs }),
-          pushFiles: fileMap => linuxVm.pushProjectToVm(fileMap)
-        }
+        terminal: createVmMissionTerminal({
+          importRepo: async (owner, repoName) => {
+            const result = await importRepoToVm(owner, repoName, settings.githubToken);
+            return `Repositório ${owner}/${repoName} importado para /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos).`;
+          },
+          initialImported: preImported
+        })
       });
 
       lines.push(`[terminal] ${result.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${result.summary}`);

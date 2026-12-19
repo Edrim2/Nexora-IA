@@ -21,7 +21,7 @@ export const DEFAULT_AUTONOMY: AutonomyConfig = {
   terminal: true,
   githubRead: true,
   githubWrite: false,
-  maxSteps: 16
+  maxSteps: 24
 };
 
 const AUTONOMY_KEY = "nexora.autonomy.v1";

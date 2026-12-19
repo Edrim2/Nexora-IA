@@ -19,6 +19,8 @@ import {
   GitHubConnector, LocalAgentBridgeRunner, unifiedDiff,
   type GitHubIssue, type GitHubPullRequest
 } from "../devintelligence/index.ts";
+import { importRepoToVm } from "../runtime/githubWorkspace.ts";
+import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 
 const DEVCORE_KEY = "nexora.devcore.url";
 const VERIFY_KEY = "nexora.verify.command";
@@ -135,17 +137,9 @@ export default function TerminalScreen() {
     setPrs([]);
     setIssues([]);
     try {
-      const info = await github.getRepository(owner, repo);
-      const files: Record<string, string> = {};
-      const tree = await github.listTree(owner, repo, info.defaultBranch);
-      const blobs = tree.filter(item => item.type === "blob").slice(0, 250);
-      for (const file of blobs) {
-        try { files[file.path] = await github.readFile(owner, repo, file.path, info.defaultBranch); } catch { /* ignora */ }
-      }
-      await linuxVm.boot();
-      await linuxVm.pushProjectToVm(files);
-      setImported({ owner, repo, branch: info.defaultBranch, files });
-      setRepoMsg(`Importado: ${Object.keys(files).length} arquivo(s) de ${owner}/${repo} (${info.defaultBranch}) no /workspace.`);
+      const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken);
+      setImported({ owner, repo, branch, files });
+      setRepoMsg(`Importado: ${Object.keys(files).length} arquivo(s) de ${owner}/${repo} (${branch}) no /workspace.`);
       recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos)`);
     } catch (error) {
       setImported(null);
@@ -292,11 +286,15 @@ export default function TerminalScreen() {
             return res.text;
           }
         },
-        terminal: {
-          run: (command, opts) => linuxVm.runCommand(command, { timeoutMs: opts?.timeoutMs }),
-          pushFiles: files => linuxVm.pushProjectToVm(files),
-          readFiles: () => linuxVm.pullFromVm()
-        },
+        terminal: createVmMissionTerminal({
+          importRepo: async (owner, repo) => {
+            const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken);
+            setImported(previous => previous ?? { owner, repo, branch, files });
+            recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos, pela IA)`);
+            return `Repositório ${owner}/${repo} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
+          },
+          initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
+        }),
         onEvent: event => {
           setEvents(prev => [...prev, event]);
           if (event.type === "plan") plan = event.text;

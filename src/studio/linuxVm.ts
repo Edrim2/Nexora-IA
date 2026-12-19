@@ -35,7 +35,6 @@ interface V86Ctor {
   new (options: Record<string, unknown>): V86Like;
 }
 
-const PROMPT = "%~ ";
 const MAX_OUTPUT = 262144;
 const BASE_URL = (import.meta as unknown as { env: Record<string, string> }).env?.BASE_URL ?? "/";
 const V86_SCRIPT_URL = `${BASE_URL}nexora-linux/libv86.js`;
@@ -44,7 +43,7 @@ const V86_FALLBACK_URL = `${BASE_URL}nexora-linux/v86-fallback.wasm`;
 const BIOS_URL = `${BASE_URL}nexora-linux/bios/seabios.bin`;
 const VGABIOS_URL = `${BASE_URL}nexora-linux/bios/vgabios.bin`;
 const BZIMAGE_URL = `${BASE_URL}nexora-linux/buildroot-bzimage68.bin`;
-const BOOT_TIMEOUT_MS = 90000;
+const BOOT_TIMEOUT_MS = 180000;
 
 function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
@@ -128,14 +127,19 @@ export class LinuxVm {
   }
 
   private async waitForReady(): Promise<void> {
+    // Não depende do formato do prompt (que muda entre imagens): pergunta ao
+    // shell e espera uma resposta única.
     const deadline = Date.now() + BOOT_TIMEOUT_MS;
+    let ready = false;
     while (Date.now() < deadline) {
-      if (this.output.trimEnd().endsWith(PROMPT.trimEnd()) || this.output.includes("%~")) {
-        break;
-      }
-      await sleep(100);
+      const emulator = this.emulator as SerialLike | null;
+      if (!emulator?.serial0_send) throw new Error("Emulador serial indisponível.");
+      emulator.serial0_send("\necho N$((20+1))X\n");
+      await sleep(2500);
+      if (/N21X/.test(this.output.slice(-4000))) { ready = true; break; }
     }
-    if (Date.now() >= deadline) throw new Error("Boot do Linux expirou antes de exibir o prompt.");
+    if (!ready) throw new Error("Boot do Linux expirou antes de exibir o prompt.");
+
     await this.sendCommand("mkdir -p /workspace");
     await this.sendCommand("mount -t 9p -o trans=virtio,version=9p2000.L host9p /workspace");
     await this.sendCommand("cd /workspace");
@@ -144,17 +148,29 @@ export class LinuxVm {
   private async sendCommand(command: string, timeoutMs = 30000): Promise<string> {
     const emulator = this.emulator as SerialLike | null;
     if (!emulator?.serial0_send) throw new Error("Emulador serial indisponível.");
-    const marker = this.output.length;
-    emulator.serial0_send(`${command}\n`);
+
+    // Marcador único no fim do comando: sabe exatamente quando terminou,
+    // independente do formato do prompt, e captura o exit code.
+    const marker = `__NX${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+    const sent = `${command}; echo ${marker}_$?`;
+    const startIndex = this.output.length;
+    emulator.serial0_send(`${sent}\n`);
+
     const start = Date.now();
     return await new Promise<string>((resolve) => {
       const tick = () => {
-        const text = this.output;
-        if (text.endsWith(PROMPT) && text.length > marker + PROMPT.length + 1) {
-          resolve(text.slice(marker));
+        const text = this.output.slice(startIndex);
+        const match = text.match(new RegExp(`${marker}_(\\d+)`));
+        if (match) {
+          const exit = Number(match[1]);
+          let clean = text.slice(0, match.index ?? 0);
+          clean = clean.replace(/^\r?\n/, "");
+          if (clean.startsWith(sent)) clean = clean.slice(sent.length);
+          clean = clean.replace(/^\r?\n/, "").replace(/\r/g, "");
+          if (exit !== 0) clean += `${clean.endsWith("\n") || !clean ? "" : "\n"}[exit ${exit}]`;
+          resolve(clean);
         } else if (Date.now() - start > timeoutMs) {
-          resolve(text.slice(marker));
-          return;
+          resolve(text.replace(/\r/g, ""));
         } else {
           setTimeout(tick, 60);
         }
@@ -177,11 +193,7 @@ export class LinuxVm {
       const clean = command.trim();
       if (!clean) return "";
       const raw = await this.sendCommand(clean, options.timeoutMs ?? 30000);
-      // Remove o echo do comando e o prompt final para devolver só a saída.
-      const lines = raw.replace(/\r/g, "").split("\n");
-      if (lines.length > 0 && lines[0].trim() === clean) lines.shift();
-      while (lines.length > 0 && lines[lines.length - 1].trimEnd().endsWith("%~")) lines.pop();
-      return lines.join("\n").trimEnd();
+      return raw.trimEnd();
     };
     const next = this.commandQueue.then(run, run);
     this.commandQueue = next.then(() => undefined, () => undefined);

@@ -30,6 +30,18 @@ npm run build            # prebuild roda o prepare
 O Vite copia `public/` para o `dist/`; o Capacitor empacota em `android/app/src/main/assets/public/`.
 O workflow `.github/workflows/android-apk.yml` dispara o prepare automaticamente via `prebuild`.
 
+## Robustez do shell
+
+- O boot não depende do formato do prompt: o app pergunta ao shell
+  (`echo N$((20+1))X`) até receber `N21X`, com limite de 180 s.
+- Cada comando recebe um marcador único no fim (`; echo __NX..._$?`), então a
+  saída é capturada com o exit code mesmo se o prompt mudar.
+- `git clone` de repositório GitHub é interceptado: a VM não tem git nem rede,
+  então o app importa o repositório pela API para `/workspace` (sem subpasta).
+- Heredocs (`<<EOF`) e editores interativos (`vi`, `nano`, `less`) são recusados
+  com uma dica - eles travariam o console serial. Para escrever arquivos:
+  `printf '%s\n' 'linha 1' 'linha 2' > arquivo`.
+
 ## Limites atuais
 
 - Kernel guest 32-bit; sem 64-bit.
