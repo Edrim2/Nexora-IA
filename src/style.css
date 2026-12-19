@@ -373,3 +373,4 @@ select option{background:#0b0f13;color:#eef2f7}
 .attach-button{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #1e252d;border-radius:7px;background:#0b0f13;color:#8a949e;flex-shrink:0}
 .attach-button:hover{border-color:#2a5a4e;color:#7cf7d4}
 .speed-row{flex-wrap:wrap}
+.inline-code{padding:1px 5px;border-radius:5px;background:#0b1513;border:1px solid #1b2c28;color:#9adbc9;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}

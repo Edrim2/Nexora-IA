@@ -10,7 +10,7 @@ import { loadAiSettings, generateWithAi } from "../ai/aiSettings.ts";
 import { useAiSettings } from "../ai/useAiSettings.ts";
 import { loadAutonomy, saveAutonomy, type AutonomyConfig } from "../runtime/autonomy.ts";
 import { runMission, type MissionEvent, type MissionResult } from "../runtime/MissionRunner.ts";
-import { GitHubConnector } from "../devintelligence/index.ts";
+import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
 
 interface ActivityItem {
   title: string;
@@ -68,17 +68,13 @@ export default function TerminalScreen() {
     setRepoMsg("Importando repositório...");
     try {
       const connector = new GitHubConnector({ tokenProvider: () => token || null });
-      const files: Record<string, string> = {};
-      const tree = await connector.listTree(owner, repo);
-      const blobs = tree.filter(item => item.type === "blob").slice(0, 250);
-      let skipped = 0;
-      for (const file of blobs) {
-        try { files[file.path] = await connector.readFile(owner, repo, file.path); } catch { skipped++; }
-      }
+      const ws = new MemoryWorkspace(`${owner}/${repo}`);
+      const result = await connector.importInto(ws, owner, repo, undefined, 250);
+      const files = ws.toJSON();
       await linuxVm.boot();
       await linuxVm.pushProjectToVm(files);
       setImported({ owner, repo, files });
-      setRepoMsg(`Repositório importado: ${Object.keys(files).length} arquivo(s) no /workspace (${skipped} ignorado(s)).`);
+      setRepoMsg(`Repositório importado: ${result.imported} arquivo(s) no /workspace (${result.skipped} ignorado(s)).`);
     } catch (error) {
       setImported(null);
       setRepoMsg(error instanceof Error ? error.message : "Falha ao importar repositório.");

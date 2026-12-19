@@ -12,7 +12,13 @@ export default function MessageContent({ text }: { text: string }) {
       {blocks.map((block, index) => block.type === "code" ? (
         <CodeBlock key={index} language={block.language} code={block.code} />
       ) : (
-        <span key={index} className="message-plain">{block.text}</span>
+        <span key={index} className="message-plain">
+          {block.text.split(/(`[^`\n]+`)/g).map((part, partIndex) =>
+            part.startsWith("`") && part.endsWith("`") && part.length > 2
+              ? <code key={partIndex} className="inline-code">{part.slice(1, -1)}</code>
+              : part
+          )}
+        </span>
       ))}
     </div>
   );

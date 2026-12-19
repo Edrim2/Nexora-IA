@@ -191,16 +191,16 @@ export class GitHubConnector {
     return data.content;
   }
 
-  /** Lê vários arquivos. Falhas individuais são reportadas, não silenciadas. */
+  /** Lê vários arquivos (com paralelismo limitado). Falhas individuais são reportadas, não silenciadas. */
   async readFiles(owner: string, repo: string, paths: string[], ref?: string): Promise<Array<{ path: string; content: string | null; error?: string }>> {
-    const out: Array<{ path: string; content: string | null; error?: string }> = [];
-    for (const path of paths) {
+    const out: Array<{ path: string; content: string | null; error?: string }> = new Array(paths.length);
+    await mapLimit(paths, 4, async (path, index) => {
       try {
-        out.push({ path, content: await this.readFile(owner, repo, path, ref) });
+        out[index] = { path, content: await this.readFile(owner, repo, path, ref) };
       } catch (error) {
-        out.push({ path, content: null, error: error instanceof Error ? redactSecrets(error.message) : "erro" });
+        out[index] = { path, content: null, error: error instanceof Error ? redactSecrets(error.message) : "erro" };
       }
-    }
+    });
     return out;
   }
 
@@ -348,14 +348,14 @@ export class GitHubConnector {
 
   // ------------------------------------------------------- workspace local
 
-  /** Importa um repositório remoto para um `WorkspaceFs`. */
+  /** Importa um repositório remoto para um `WorkspaceFs` (paralelismo limitado). */
   async importInto(fs: WorkspaceFs, owner: string, repo: string, ref?: string, maxFiles = 300): Promise<{ imported: number; skipped: number }> {
     const tree = await this.listTree(owner, repo, ref);
     const files = tree.filter(item => item.type === "blob").slice(0, maxFiles);
     let imported = 0;
     let skipped = 0;
 
-    for (const file of files) {
+    await mapLimit(files, 4, async (file) => {
       try {
         const content = await this.readFile(owner, repo, file.path, ref);
         await fs.write(file.path, content);
@@ -363,7 +363,7 @@ export class GitHubConnector {
       } catch {
         skipped++;
       }
-    }
+    });
 
     return { imported, skipped };
   }
@@ -414,6 +414,19 @@ export class GitHubConnector {
 }
 
 // ------------------------------------------------------------------ helpers
+
+/** Executa `task` para cada item com no máximo `limit` chamadas concorrentes. */
+async function mapLimit<T>(items: readonly T[], limit: number, task: (item: T, index: number) => Promise<void>): Promise<void> {
+  let cursor = 0;
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (true) {
+      const index = cursor++;
+      if (index >= items.length) return;
+      await task(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+}
 
 function assertRepoName(owner: string, repo: string): void {
   if (!/^[A-Za-z0-9_.-]+$/.test(owner) || !/^[A-Za-z0-9_.-]+$/.test(repo)) {
