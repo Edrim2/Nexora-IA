@@ -430,3 +430,33 @@ select option{background:#0b0f13;color:#eef2f7}
 .mission-line.result>span:last-child{color:#93a0aa}
 .mission-line.verify>span:last-child{color:#f2d28a}
 .mission-line.review>span:last-child{color:#c4b5fd}
+
+/* ================= MODO CODE ================= */
+.code-content{width:min(1200px,calc(100% - 28px))}
+.code-screen{display:flex;flex-direction:column;gap:12px;width:100%;min-width:0}
+.code-session-bar{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 12px;border:1px solid #18332d;border-radius:12px;background:#0b1113}
+.code-session-info b{font-size:12px;color:#f0f5f7}
+.code-session-info small{display:block;font-size:9px;color:#7f8a95;margin-top:3px}
+.code-layout{display:grid;grid-template-columns:1fr;gap:12px;min-width:0}
+@media(min-width:1000px){.code-layout{grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr)}}
+.code-main{min-width:0}
+.code-tabs{display:flex;gap:6px;flex-wrap:wrap;border-bottom:1px solid #182124;padding-bottom:8px}
+.code-tab{height:28px;padding:0 10px;border:1px solid #1e252d;border-radius:7px;background:#0b0f13;color:#8a949e;font-size:10px}
+.code-tab.active{background:#10211d;border-color:#2a5a4e;color:#eafff9}
+@media(min-width:1000px){.files-tab{display:none}}
+@media(max-width:999px){.code-side{display:none}}
+.code-source{align-items:center}
+.code-agent{display:flex;flex-direction:column;gap:9px}
+.quick-actions{gap:6px}
+.chip{height:24px;padding:0 9px;border:1px solid #1e252d;border-radius:999px;background:#0b0f13;color:#9adbc9;font-size:9px}
+.chip:hover{border-color:#2a5a4e;background:#0f1716}
+.code-log{max-height:min(52vh,560px)}
+.approval-card{border:1px solid #2a5a4e;border-radius:11px;padding:10px;background:#0c1514;display:flex;flex-direction:column;gap:8px}
+.code-workspace{display:flex;flex-direction:column;gap:8px;min-width:0}
+.code-files{display:flex;flex-direction:column;gap:2px;max-height:200px;overflow-y:auto}
+.code-file{display:flex;align-items:center;gap:6px;padding:4px 6px;border:0;border-radius:6px;background:transparent;color:#9aa4af;font-size:10px;text-align:left;overflow-wrap:anywhere}
+.code-file:hover{background:#12171c;color:#eafff9}
+.code-file.active{background:#10211d;color:#dffcf4}
+.code-editor-area{min-height:240px;max-height:340px}
+.code-composer{display:flex;flex-direction:column;gap:8px;border-top:1px solid #182124;padding-top:9px;margin-top:4px}
+.code-tests,.code-delivery{display:flex;flex-direction:column;gap:9px}

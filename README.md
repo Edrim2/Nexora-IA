@@ -242,6 +242,18 @@ Nova seção **Laboratório** no menu:
 - **Passo a passo (experimental)**: executa uma declaração por vez, destaca a linha atual e mostra uma tabela com os valores das variáveis a cada passo (com botões Próximo/Continuar/Parar).
 - **Linha do erro**: quando a execução falha, o stack trace é lido e o trecho do código ao redor da linha é destacado.
 
+### Modo Code (nível máximo)
+
+Seção **Code** no menu: sessão única e persistente que reúne tudo em um só lugar.
+
+- **Sessão**: repositório/projeto, modelo, Pair (aprova cada alteração) ou Auto, passos usados e Parar.
+- **Agente**: objetivo com atalhos ("explique", "refatore", "testes", "corrija"), linha do tempo ao vivo, aprovação com diff no modo Pair e resumo final.
+- **Arquivos**: árvore do workspace, editor com salvar em `/workspace` e sincronização com a VM.
+- **Testes**: testador completo (checagens estáticas + verificações detectadas + relatório).
+- **Entrega**: tarefas/resultados, diff de cada arquivo, auditoria e **Abrir PR** (branch + commit + Pull Request).
+- A sessão roda fora do React (continua ao trocar de aba) e é salva em `localStorage` (`nexora.code.session.v1`); depois de reabrir o app, "Continuar" retoma do último passo salvo.
+- Preset único: `CODE_MAX_PRESET` (12 tarefas, 14 passos por tarefa, 4 rodadas de correção).
+
 ### Testador NEXORA (verificação mais forte)
 
 Antes de aceitar código, o testador:

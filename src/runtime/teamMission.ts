@@ -51,7 +51,18 @@ export interface TeamMissionOptions {
   context?: string;
   /** Verificação real (testes/build). Sem ela, tarefas de teste são marcadas como não executadas. */
   verify?: () => Promise<{ ok: boolean; output: string }>;
+  /**
+   * Portão de aprovação antes de escrever/editar um arquivo.
+   * Devolve `true` para aplicar. Sem ele, aplica direto (modo automático).
+   */
+  approve?: (change: {
+    action: MissionAction;
+    before: string | null;
+    after: string;
+  }) => Promise<boolean>;
   onEvent?: (event: TeamMissionEvent) => void;
+  /** Interrompe a missão entre passos. */
+  shouldStop?: () => boolean;
   maxTasks?: number;
   maxStepsPerTask?: number;
   maxFixRounds?: number;
@@ -179,6 +190,9 @@ interface WorkerContext {
   /** Antes/depois de write/edit, para o diff da revisão. */
   captureBefore?: (action: MissionAction) => Promise<void>;
   captureAfter?: (action: MissionAction) => Promise<void>;
+  /** Portão de aprovação (modo Pair). */
+  approve?: (change: { action: MissionAction; before: string | null; after: string }) => Promise<boolean>;
+  shouldStop?: () => boolean;
 }
 
 const WORKER_PROTOCOL = [
@@ -224,6 +238,9 @@ async function runWorker(context: WorkerContext): Promise<WorkerResult> {
   let actionsRun = 0;
 
   for (let step = 1; step <= context.maxSteps; step++) {
+    if (context.shouldStop?.()) {
+      return { status: "blocked", summary: "Interrompido pelo usuário.", actions: actionsRun };
+    }
     const prompt = await workerPrompt(context, transcript);
     let answer = "";
     try {
@@ -255,7 +272,20 @@ async function runWorker(context: WorkerContext): Promise<WorkerResult> {
       }
 
       const changesFile = action.tool === "write" || action.tool === "edit";
-      if (changesFile) await context.captureBefore?.(action);
+      if (changesFile) {
+        await context.captureBefore?.(action);
+        if (context.approve) {
+          const preview = await previewChange(context, action);
+          if (preview) {
+            const allowed = await context.approve({ action, before: preview.before, after: preview.after });
+            if (!allowed) {
+              transcript += `\n$ ${describeAction(action)}\n[rejeitado pelo usuário]`;
+              context.record(action, "rejeitado pelo usuário");
+              continue;
+            }
+          }
+        }
+      }
       const result = await executeAction(context, action);
       if (changesFile) await context.captureAfter?.(action);
       actionsRun++;
@@ -276,6 +306,27 @@ function describeAction(action: MissionAction): string {
     case "done": return `done ${action.summary}`;
     case "blocked": return `blocked ${action.reason}`;
   }
+}
+
+async function previewChange(
+  context: WorkerContext,
+  action: MissionAction
+): Promise<{ before: string | null; after: string } | null> {
+  if (action.tool === "write") {
+    let before: string | null = null;
+    try { before = await context.files.read(action.path); } catch { before = null; }
+    return { before, after: action.content };
+  }
+  if (action.tool === "edit") {
+    try {
+      const before = await context.files.read(action.path);
+      const edited = applyEdit(before, action.search, action.replace);
+      return edited.ok ? { before, after: edited.content } : null;
+    } catch {
+      return null;
+    }
+  }
+  return null;
 }
 
 async function executeAction(context: WorkerContext, action: MissionAction): Promise<string> {
@@ -371,6 +422,8 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
       ai: options.ai,
       model: options.coderModel,
       maxSteps: maxStepsPerTask,
+      approve: options.approve,
+      shouldStop: options.shouldStop,
       onEvent: emit,
       captureBefore: async action => {
         if (action.tool !== "write" && action.tool !== "edit") return;
@@ -394,6 +447,10 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
   };
 
   while (executions < maxTasks) {
+    if (options.shouldStop?.()) {
+      emit({ type: "task", text: "Missão interrompida pelo usuário." });
+      break;
+    }
     const ready = tasks.filter(task => !outcomes.has(task.id) && task.dependsOn.every(dep => completed.has(dep)));
     if (ready.length === 0) break;
     const task = ready[0];
