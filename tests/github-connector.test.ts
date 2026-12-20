@@ -347,3 +347,31 @@ test("leitura de repositório público funciona sem token", async () => {
   assert.equal(await anonymous.readFile("Edrim2", "Nexora-IA", "README.md"), "ola");
   assert.equal(http.calls[0].headers.Authorization, undefined);
 });
+
+test("importInto sem token usa raw.githubusercontent (sem limite da API)", async () => {
+  const { MemoryWorkspace } = await import("../src/devintelligence/MemoryWorkspace.ts");
+  const http = new FakeHttp(url => {
+    if (url.endsWith("/repos/Edrim2/Nexora-IA")) {
+      return { json: { name: "Nexora-IA", full_name: "Edrim2/Nexora-IA", default_branch: "main", owner: { login: "Edrim2" } } };
+    }
+    if (url.includes("/git/trees/main?recursive=1")) {
+      return { json: { tree: [
+        { path: "README.md", type: "blob", sha: "1" },
+        { path: "src/a.ts", type: "blob", sha: "2" },
+        { path: "src", type: "tree", sha: "3" }
+      ] } };
+    }
+    if (url.startsWith("https://raw.githubusercontent.com/Edrim2/Nexora-IA/main/")) {
+      return { text: `conteúdo de ${url}` };
+    }
+    throw new Error(`rota inesperada: ${url}`);
+  });
+
+  const workspace = new MemoryWorkspace("teste");
+  const result = await connector(http, null).importInto(workspace, "Edrim2", "Nexora-IA", undefined, 10);
+
+  assert.equal(result.imported, 2);
+  assert.equal(result.skipped, 0);
+  assert.match(workspace.toJSON()["README.md"], /raw\.githubusercontent\.com/);
+  assert.ok(http.calls.every(call => !call.url.includes("/contents/")));
+});

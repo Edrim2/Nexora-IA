@@ -153,7 +153,9 @@ const MISSION_SYSTEM_PROMPT = [
   "O projeto fica em /workspace. Prefira comandos compatíveis com BusyBox.",
   "Quando um repositório é importado, os arquivos ficam direto em /workspace (não existe subpasta com o nome do repositório).",
   "git clone de repositório GitHub é interceptado pelo app: os arquivos aparecem em /workspace automaticamente.",
+  "O git NÃO existe nesta VM: nunca rode git --version, git status, git commit. Para trazer um repositório use git clone <url> (o app intercepta) ou trabalhe com os arquivos já em /workspace.",
   "Não há rede nem gerenciador de pacotes: não tente npm install, pip, apt, curl ou wget. Use o que já existe.",
+  "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
   "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
   "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",
   "Para várias linhas: printf '%s\\n' 'a' 'b' 'c' > arquivo.txt",
@@ -270,8 +272,15 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       output = `[erro] ${error}`;
     }
 
+    // Saída do terminal pode trazer [exit N]; N != 0 conta como falha do passo.
+    const exitMatch = !error ? output.match(/\[exit (\d+)\]\s*$/) : null;
+    if (exitMatch && exitMatch[1] !== "0") {
+      error = `Comando saiu com código ${exitMatch[1]}.`;
+    }
+
     steps.push({ step, command, output, error });
     emit({ type: "output", text: output || "(sem saída)", step });
+    if (error && !output.includes("[exit")) emit({ type: "error", text: error, step });
     lastOutput = output || error || "";
   }
 

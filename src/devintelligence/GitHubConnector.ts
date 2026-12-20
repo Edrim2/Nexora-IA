@@ -462,14 +462,19 @@ export class GitHubConnector {
 
   /** Importa um repositório remoto para um `WorkspaceFs` (paralelismo limitado). */
   async importInto(fs: WorkspaceFs, owner: string, repo: string, ref?: string, maxFiles = 300): Promise<{ imported: number; skipped: number }> {
-    const tree = await this.listTree(owner, repo, ref);
+    const branch = ref ?? (await this.getRepository(owner, repo)).defaultBranch;
+    const tree = await this.listTree(owner, repo, branch);
     const files = tree.filter(item => item.type === "blob").slice(0, maxFiles);
     let imported = 0;
     let skipped = 0;
 
     await mapLimit(files, 4, async (file) => {
       try {
-        const content = await this.readFile(owner, repo, file.path, ref);
+        // Sem token (repo público), usa o raw.githubusercontent para não
+        // esbarrar no limite de 60 requisições/hora da API.
+        const content = this.hasToken()
+          ? await this.readFile(owner, repo, file.path, branch)
+          : await this.readRawFile(owner, repo, branch, file.path);
         await fs.write(file.path, content);
         imported++;
       } catch {
@@ -478,6 +483,20 @@ export class GitHubConnector {
     });
 
     return { imported, skipped };
+  }
+
+  /** Conteúdo de arquivo público pelo raw.githubusercontent (sem token/limite da API). */
+  private async readRawFile(owner: string, repo: string, ref: string, path: string): Promise<string> {
+    const clean = normalizePath(path);
+    const rawRef = ref.split("/").map(encodeURIComponent).join("/");
+    const rawPath = clean.split("/").map(encodeURIComponent).join("/");
+    const url = `https://raw.githubusercontent.com/${owner}/${repo}/${rawRef}/${rawPath}`;
+    const response = await this.http.request(url, {
+      method: "GET",
+      headers: { "User-Agent": "NEXORA-AI-DevIntelligence" }
+    });
+    if (!response.ok) throw new GitHubError(`Falha ao ler ${clean} (HTTP ${response.status}).`);
+    return response.text;
   }
 
   // ------------------------------------------------------------------ API

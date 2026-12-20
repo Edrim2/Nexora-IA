@@ -201,3 +201,18 @@ test("runMission normaliza URL e não executa heredoc", async () => {
   assert.deepEqual(terminal.ran, ["git clone https://github.com/Edrim2/Chess-xora"]);
   assert.match(result.steps[1].error ?? "", /Heredoc/);
 });
+
+test("runMission trata [exit N] como falha do passo", async () => {
+  const ai = fakeAi(["git --version", "DONE"]);
+  const result = await runMission({
+    goal: "checar git",
+    ai,
+    terminal: { async run() { return "/bin/sh: git: not found\\n[exit 127]"; } },
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 },
+    plan: false
+  });
+
+  assert.equal(result.steps.length, 1);
+  assert.match(result.steps[0].error ?? "", /127/);
+  assert.equal(result.ok, false);
+});
