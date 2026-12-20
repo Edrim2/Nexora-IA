@@ -84,33 +84,32 @@ class FakeHttp implements HttpClient {
 }
 
 test("importInto baixa o repositório público como arquivo único", async () => {
-  const originalFetch = globalThis.fetch;
   const compressed = await gzip(sampleArchive());
-  globalThis.fetch = (async () => ({
-    ok: true,
-    status: 200,
-    arrayBuffer: async () => compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength)
-  })) as unknown as typeof fetch;
+  const downloads: string[] = [];
+  const http = new FakeHttp();
+  const connector = new GitHubConnector({
+    tokenProvider: () => null,
+    http,
+    binaryFetch: async url => {
+      downloads.push(url);
+      return {
+        ok: true,
+        status: 200,
+        arrayBuffer: async () => compressed.buffer.slice(compressed.byteOffset, compressed.byteOffset + compressed.byteLength) as ArrayBuffer
+      };
+    }
+  });
+  const workspace = new MemoryWorkspace("teste");
+  const result = await connector.importInto(workspace, "Edrim2", "Nexora-IA", undefined, 10);
 
-  try {
-    const http = new FakeHttp();
-    const connector = new GitHubConnector({ tokenProvider: () => null, http });
-    const workspace = new MemoryWorkspace("teste");
-    const result = await connector.importInto(workspace, "Edrim2", "Nexora-IA", undefined, 10);
-
-    assert.equal(result.imported, 2);
-    assert.equal(workspace.toJSON()["src/a.ts"], "export const a = 1;");
-    assert.deepEqual(http.calls, []); // nenhuma chamada à API do GitHub
-  } finally {
-    globalThis.fetch = originalFetch;
-  }
+  assert.equal(result.imported, 2);
+  assert.equal(workspace.toJSON()["src/a.ts"], "export const a = 1;");
+  assert.deepEqual(http.calls, []); // nenhuma chamada à API do GitHub
+  assert.deepEqual(downloads, ["https://codeload.github.com/Edrim2/Nexora-IA/tar.gz/HEAD"]);
 });
 
 test("importInto cai no caminho da API quando o arquivo falha", async () => {
-  const originalFetch = globalThis.fetch;
-  globalThis.fetch = (async () => { throw new Error("sem rede"); }) as unknown as typeof fetch;
-
-  try {
+  {
     class ApiHttp implements HttpClient {
       calls: Array<{ url: string; method: string }> = [];
       async request(url: string, init: { method: string }): Promise<HttpResponse> {
@@ -133,13 +132,35 @@ test("importInto cai no caminho da API quando o arquivo falha", async () => {
     }
 
     const http = new ApiHttp();
-    const connector = new GitHubConnector({ tokenProvider: () => null, http });
+    const connector = new GitHubConnector({
+      tokenProvider: () => null,
+      http,
+      binaryFetch: async () => { throw new Error("sem rede"); }
+    });
     const workspace = new MemoryWorkspace("teste");
     const result = await connector.importInto(workspace, "Edrim2", "Nexora-IA", undefined, 10);
 
     assert.equal(result.imported, 1);
     assert.equal(workspace.toJSON()["README.md"], "conteúdo raw");
     assert.ok(http.calls.some(call => call.url.includes("/git/trees/")));
+  }
+});
+
+test("appFetchBinary (web) e bytesFromBase64", async () => {
+  const { appFetchBinary, bytesFromBase64 } = await import("../src/app/capacitorFetch.ts");
+
+  assert.equal(new TextDecoder().decode(bytesFromBase64("b2zDoQ==")), "olá");
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => ({
+    ok: true,
+    status: 200,
+    arrayBuffer: async () => new TextEncoder().encode("abc").buffer
+  })) as unknown as typeof fetch;
+  try {
+    const response = await appFetchBinary("https://exemplo/x");
+    assert.equal(response.ok, true);
+    assert.equal(new TextDecoder().decode(await response.arrayBuffer()), "abc");
   } finally {
     globalThis.fetch = originalFetch;
   }

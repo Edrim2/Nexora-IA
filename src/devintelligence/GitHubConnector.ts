@@ -76,11 +76,20 @@ export class GitHubError extends Error {
   }
 }
 
+/** Download binário (snapshot do repositório) sem depender do HttpClient de texto. */
+export type BinaryFetch = (url: string) => Promise<{
+  ok: boolean;
+  status: number;
+  arrayBuffer(): Promise<ArrayBuffer>;
+}>;
+
 export interface GitHubConnectorConfig {
   /** Chamado a cada requisição. Token nunca é armazenado pelo connector. */
   tokenProvider: () => string | null;
   http?: HttpClient;
   apiBase?: string;
+  /** Download binário; no app usa CapacitorHttp (sem CORS). Padrão: fetch. */
+  binaryFetch?: BinaryFetch;
 }
 
 export class GitHubConnector {
@@ -88,10 +97,13 @@ export class GitHubConnector {
   private readonly apiBase: string;
   private tokenProvider: () => string | null;
 
+  private readonly binaryFetch: BinaryFetch;
+
   constructor(config: GitHubConnectorConfig) {
     this.tokenProvider = config.tokenProvider;
     this.http = config.http ?? new FetchHttpClient();
     this.apiBase = (config.apiBase ?? GITHUB_API_BASE).replace(/\/+$/, "");
+    this.binaryFetch = config.binaryFetch ?? defaultBinaryFetch;
   }
 
   /** Define/atualiza o token em memória. Nunca é persistido. */
@@ -500,11 +512,7 @@ export class GitHubConnector {
     repo: string,
     maxFiles: number
   ): Promise<{ imported: number; skipped: number } | null> {
-    if (typeof fetch !== "function") return null;
-
-    const response = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`, {
-      headers: { "User-Agent": "NEXORA-AI-DevIntelligence" }
-    });
+    const response = await this.binaryFetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`);
     if (!response.ok) throw new GitHubError(`Falha ao baixar o repositório (HTTP ${response.status}).`);
 
     const data = new Uint8Array(await response.arrayBuffer());
@@ -640,6 +648,11 @@ interface GitHubRepoRaw {
   owner?: { login?: string };
   permissions?: { admin?: boolean; push?: boolean; pull?: boolean };
 }
+
+const defaultBinaryFetch: BinaryFetch = async (url) => {
+  if (typeof fetch !== "function") throw new Error("Download indisponível neste ambiente.");
+  return fetch(url);
+};
 
 function assertNumber(value: number): void {
   if (!Number.isInteger(value) || value <= 0) throw new GitHubError("Número inválido.");
