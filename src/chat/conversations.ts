@@ -155,3 +155,86 @@ export function upsertConversation(list: readonly Conversation[], conv: Conversa
 export function deleteConversation(list: readonly Conversation[], id: string): Conversation[] {
   return list.filter(item => item.id !== id);
 }
+
+// ------------------------------------------------------------------- backup
+
+export const CONVERSATIONS_EXPORT_VERSION = 1;
+
+export interface ConversationsBackup {
+  app: "nexora";
+  version: number;
+  exportedAt: number;
+  conversations: Conversation[];
+}
+
+/** Serializa as conversas para backup (JSON legível). */
+export function exportConversations(list: readonly Conversation[], now = Date.now()): string {
+  const backup: ConversationsBackup = {
+    app: "nexora",
+    version: CONVERSATIONS_EXPORT_VERSION,
+    exportedAt: now,
+    conversations: [...list]
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, MAX_CONVERSATIONS)
+  };
+  return JSON.stringify(backup, null, 2);
+}
+
+function isConversation(value: unknown): value is Conversation {
+  if (!value || typeof value !== "object") return false;
+  const conv = value as Partial<Conversation>;
+  return typeof conv.id === "string" &&
+    typeof conv.title === "string" &&
+    typeof conv.updatedAt === "number" &&
+    Array.isArray(conv.messages);
+}
+
+/**
+ * Lê um backup e junta com as conversas atuais (sem duplicar id; fica a mais nova).
+ * Aceita o formato do app ou uma lista simples de conversas.
+ */
+export function importConversations(json: string, existing: readonly Conversation[] = []): Conversation[] {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    throw new Error("Backup inválido: não é JSON.");
+  }
+
+  const rawList = Array.isArray(parsed)
+    ? parsed
+    : parsed && typeof parsed === "object"
+      ? (parsed as { conversations?: unknown }).conversations
+      : null;
+
+  if (!Array.isArray(rawList)) throw new Error("Backup inválido: lista de conversas não encontrada.");
+
+  const imported = rawList
+    .filter(isConversation)
+    .map(conv => ({
+      id: conv.id,
+      title: String(conv.title).slice(0, 120),
+      updatedAt: Number.isFinite(conv.updatedAt) ? conv.updatedAt : 0,
+      messages: conv.messages
+        .filter(isStoredMessage)
+        .slice(-MAX_MESSAGES_PER_CONVERSATION)
+        .map(m => ({
+          role: m.role,
+          content: typeof m.content === "string" ? m.content.slice(0, MAX_CONTENT_CHARS) : "",
+          sources: Array.isArray(m.sources) ? m.sources.slice(0, MAX_SOURCES) : undefined,
+          failures: Array.isArray(m.failures) ? m.failures.slice(0, MAX_SOURCES) : undefined
+        }))
+    }));
+
+  if (imported.length === 0) throw new Error("Backup não tem conversas válidas.");
+
+  const byId = new Map<string, Conversation>();
+  for (const conv of [...existing, ...imported]) {
+    const current = byId.get(conv.id);
+    if (!current || conv.updatedAt > current.updatedAt) byId.set(conv.id, conv);
+  }
+
+  return [...byId.values()]
+    .sort((a, b) => b.updatedAt - a.updatedAt)
+    .slice(0, MAX_CONVERSATIONS);
+}

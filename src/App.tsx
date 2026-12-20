@@ -1,15 +1,16 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Cpu, FlaskConical, Menu,
-  MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Wrench, X, Square
+  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Cpu, Download, FlaskConical, Menu,
+  MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
 } from "lucide-react";
 
 import { getAiCore, getModelForProvider, type AiProviderId } from "./ai/aiSettings.ts";
 import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
 import {
-  type Conversation, type StoredMessage, deleteConversation, loadConversations,
-  newConversationId, saveConversations, titleFrom, upsertConversation
+  type Conversation, type StoredMessage, deleteConversation, exportConversations,
+  importConversations, loadConversations, newConversationId, saveConversations,
+  titleFrom, upsertConversation
 } from "./chat/conversations.ts";
 import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
 import { estimateMaxTokens, trimHistory } from "./ai/localAiContract.ts";
@@ -59,6 +60,8 @@ export default function App() {
   const [aiProviderId, setAiProviderId] = useState("nexora");
   const [aiModel, setAiModel] = useState("nexora-1");
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
+  const [backupNote, setBackupNote] = useState("");
+  const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
   const [permissionRequest, setPermissionRequest] = useState<PermissionRequestView | null>(null);
@@ -352,6 +355,34 @@ export default function App() {
     }
   }
 
+  function downloadConversations() {
+    try {
+      const blob = new Blob([exportConversations(conversations)], { type: "application/json" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nexora-conversas-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      setBackupNote(`${conversations.length} conversa(s) exportada(s).`);
+    } catch (err) {
+      setBackupNote(err instanceof Error ? err.message : "Falha ao exportar.");
+    }
+  }
+
+  async function restoreConversations(files: FileList | null) {
+    const file = files?.[0];
+    if (!file) return;
+    try {
+      const merged = importConversations(await file.text(), conversations);
+      saveConversations(merged);
+      setConversations(merged);
+      setBackupNote(`Backup restaurado · ${merged.length} conversa(s).`);
+    } catch (err) {
+      setBackupNote(err instanceof Error ? err.message : "Falha ao importar.");
+    }
+  }
+
   function newChat() {
     if (loading) return;
 
@@ -420,7 +451,26 @@ export default function App() {
           })}
         </nav>
 
-        <div className="section-label">RECENTES</div>
+        <div className="section-label section-label-row">
+          RECENTES
+          <span className="row">
+            <button className="tiny" title="Exportar conversas (backup)" aria-label="Exportar conversas" onClick={downloadConversations}>
+              <Download size={11} />
+            </button>
+            <button className="tiny" title="Importar conversas (backup)" aria-label="Importar conversas" onClick={() => backupInputRef.current?.click()}>
+              <Upload size={11} />
+            </button>
+            <input
+              ref={backupInputRef}
+              type="file"
+              hidden
+              accept="application/json,.json"
+              onChange={event => { void restoreConversations(event.target.files); event.target.value = ""; }}
+            />
+          </span>
+        </div>
+
+        {backupNote && <small className="muted-note" style={{ margin: "0 9px 8px", display: "block" }}>{backupNote}</small>}
 
         <nav>
           {conversations.length === 0 && (

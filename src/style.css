@@ -496,3 +496,6 @@ button.pill:hover{border-color:#2a5a4e;color:#dffcf4}
 .repo-row a small{font-size:9px;color:#8d8499}
 .repo-row a:hover b{color:#7cf7d4}
 .review-card{border:1px solid #274a63;border-radius:10px;padding:10px;background:#08131a;display:flex;flex-direction:column;gap:8px}
+.section-label-row{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.tiny{width:20px;height:20px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #1e252d;border-radius:5px;background:#0b0f13;color:#8a949e;padding:0}
+.tiny:hover{border-color:#2a5a4e;color:#7cf7d4}
