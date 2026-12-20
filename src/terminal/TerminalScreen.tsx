@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Bot, Check, FolderSync, GitBranch, GitPullRequest, HardDrive, ListChecks, Play,
-  RefreshCw, Shield, Square, TerminalSquare, UploadCloud, XCircle
+  Bot, Check, Download, FolderSync, GitBranch, GitPullRequest, HardDrive, ListChecks, Play,
+  RefreshCw, Shield, Square, TerminalSquare, UploadCloud
 } from "lucide-react";
 
 import { LinuxTerminal } from "../studio/LinuxTerminal.tsx";
@@ -10,7 +10,11 @@ import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings, generateWithAi } from "../ai/aiSettings.ts";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { loadAutonomy, saveAutonomy, type AutonomyConfig } from "../runtime/autonomy.ts";
-import { runMission, type MissionEvent, type MissionResult } from "../runtime/MissionRunner.ts";
+import {
+  runMission,
+  type MissionEvent, type MissionResult, type MissionResume
+} from "../runtime/MissionRunner.ts";
+import { buildMissionReport } from "../runtime/missionReport.ts";
 import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
 import { buildRepoContext, formatRepoMemory } from "../runtime/repoContext.ts";
 import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts";
@@ -29,12 +33,22 @@ import { runTeamMission, type TeamFileWorkspace } from "../runtime/teamMission.t
 const DEVCORE_KEY = "nexora.devcore.url";
 const VERIFY_KEY = "nexora.verify.command";
 const LAST_MISSION_KEY = "nexora.mission.last.v1";
+const CHECKPOINT_KEY = "nexora.mission.checkpoint.v1";
 
 interface ImportedRepo {
   owner: string;
   repo: string;
   branch: string;
   files: Record<string, string>;
+}
+
+interface MissionCheckpointState {
+  goal: string;
+  repo: string;
+  at: number;
+  plan: string;
+  steps: Array<{ step: number; command: string; output: string; error?: string }>;
+  lastOutput: string;
 }
 
 interface LastMission {
@@ -63,6 +77,7 @@ export default function TerminalScreen() {
 
   // GitHub
   const [repoUrl, setRepoUrl] = useState("");
+  const [branchInput, setBranchInput] = useState("");
   const [repoBusy, setRepoBusy] = useState(false);
   const [repoMsg, setRepoMsg] = useState("");
   const [imported, setImported] = useState<ImportedRepo | null>(null);
@@ -83,6 +98,13 @@ export default function TerminalScreen() {
   const [mission, setMission] = useState<MissionResult | null>(null);
   const [missionError, setMissionError] = useState("");
   const [lastMission, setLastMission] = useState<LastMission | null>(() => readLastMission());
+  const [checkpoint, setCheckpoint] = useState<(MissionCheckpointState) | null>(() => {
+    try {
+      const raw = localStorage.getItem(CHECKPOINT_KEY);
+      return raw ? JSON.parse(raw) as MissionCheckpointState : null;
+    } catch { return null; }
+  });
+  const [missionPlan, setMissionPlan] = useState("");
   const [diffs, setDiffs] = useState<Array<{ path: string; diff: string }>>([]);
   const [autonomy, setAutonomy] = useState<AutonomyConfig>(() => loadAutonomy());
   const stopRef = useRef(false);
@@ -165,7 +187,9 @@ export default function TerminalScreen() {
     setPrs([]);
     setIssues([]);
     try {
-      const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken);
+      const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken, {
+        ref: branchInput.trim() || undefined
+      });
       setImported({ owner, repo, branch, files });
       setWorkspaceFiles(files);
       setVerification(null);
@@ -315,6 +339,29 @@ export default function TerminalScreen() {
 
   // ------------------------------------------------------------------ missão
 
+  function downloadMissionReport() {
+    if (!mission) return;
+    try {
+      const markdown = buildMissionReport({
+        goal: mission.goal,
+        plan: missionPlan,
+        steps: mission.steps,
+        summary: mission.summary,
+        verification: verification
+          ? { ok: verification.ok, text: verification.text }
+          : null,
+        repo: imported ? `${imported.owner}/${imported.repo}` : undefined
+      });
+      const blob = new Blob([markdown], { type: "text/markdown" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nexora-missao-${new Date().toISOString().slice(0, 10)}.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { /* noop */ }
+  }
+
   function computeDiffs(baseFiles: Record<string, string>, current: Record<string, string>) {
     const next: Array<{ path: string; diff: string }> = [];
     for (const [path, content] of Object.entries(current)) {
@@ -449,7 +496,7 @@ export default function TerminalScreen() {
     }
   }
 
-  async function runMissionNow(objective = goal) {
+  async function runMissionNow(objective = goal, resume?: MissionResume) {
     const goalText = objective.trim();
     if (!goalText || missionRunning) return;
     stopRef.current = false;
@@ -459,6 +506,7 @@ export default function TerminalScreen() {
     setEvents([]);
     setDiffs([]);
     setPushMsg("");
+    setMissionPlan(resume?.plan ?? "");
 
     const baseFiles = imported?.files ?? project?.files ?? {};
     const repo = imported ? repoKey(imported.owner, imported.repo) : "";
@@ -479,8 +527,22 @@ export default function TerminalScreen() {
         goal: goalText,
         autonomy,
         repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
-        files: Object.keys(baseFiles).length > 0 ? baseFiles : undefined,
+        // Ao retomar, NÃO reenvia os arquivos base (apagaria as edições da missão).
+        files: resume ? undefined : (Object.keys(baseFiles).length > 0 ? baseFiles : undefined),
         context,
+        resume,
+        checkpoint: state => {
+          const saved: MissionCheckpointState = {
+            goal: goalText,
+            repo,
+            at: Date.now(),
+            plan: state.plan,
+            steps: state.steps,
+            lastOutput: state.lastOutput
+          };
+          setCheckpoint(saved);
+          try { localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(saved)); } catch { /* noop */ }
+        },
         shouldStop: () => stopRef.current,
         ai: {
           generate: async (prompt, options) => {
@@ -494,7 +556,9 @@ export default function TerminalScreen() {
         },
         terminal: createVmMissionTerminal({
           importRepo: async (owner, repo) => {
-            const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken);
+            const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken, {
+        ref: branchInput.trim() || undefined
+      });
             setImported(previous => previous ?? { owner, repo, branch, files });
             recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos, pela IA)`);
             return `Repositório ${owner}/${repo} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
@@ -503,11 +567,13 @@ export default function TerminalScreen() {
         }),
         onEvent: event => {
           setEvents(prev => [...prev, event]);
-          if (event.type === "plan") plan = event.text;
+          if (event.type === "plan") { plan = event.text; setMissionPlan(event.text); }
         }
       });
 
       setMission(result);
+      setCheckpoint(null);
+      try { localStorage.removeItem(CHECKPOINT_KEY); } catch { /* noop */ }
       recordAudit("mission", `${goalText.slice(0, 120)} → ${result.summary.slice(0, 150)}`);
 
       if (repo) {
@@ -544,7 +610,18 @@ export default function TerminalScreen() {
   }
 
   function resumeLastMission() {
-    if (!lastMission || missionRunning) return;
+    if (missionRunning) return;
+    // Retomada exata: continua do último passo salvo, sem recomeçar.
+    if (checkpoint) {
+      setGoal(checkpoint.goal);
+      void runMissionNow(checkpoint.goal, {
+        steps: checkpoint.steps,
+        lastOutput: checkpoint.lastOutput,
+        plan: checkpoint.plan
+      });
+      return;
+    }
+    if (!lastMission) return;
     const steps = lastMission.steps.slice(-5)
       .map(step => `$ ${step.command}\n${(step.output || step.error || "").slice(0, 400)}`)
       .join("\n\n");
@@ -684,8 +761,8 @@ export default function TerminalScreen() {
               <button className="small" onClick={() => { stopRef.current = true; }} disabled={!missionRunning}>
                 <Square size={12} /> Parar
               </button>
-              {lastMission && (
-                <button className="small" onClick={resumeLastMission} disabled={missionRunning} title={lastMission.goal}>
+              {(checkpoint || lastMission) && (
+                <button className="small" onClick={resumeLastMission} disabled={missionRunning} title={checkpoint?.goal ?? lastMission?.goal}>
                   <ListChecks size={12} /> Continuar última
                 </button>
               )}
@@ -705,9 +782,16 @@ export default function TerminalScreen() {
             )}
 
             {mission && (
-              <p className={mission.ok ? "ok-note" : "warn-note"}>
-                {mission.ok ? "Missão concluída" : "Missão encerrada com pendências"} · {mission.steps.length} passo(s) · {mission.summary}
-              </p>
+              <>
+                <p className={mission.ok ? "ok-note" : "warn-note"}>
+                  {mission.ok ? "Missão concluída" : "Missão encerrada com pendências"} · {mission.steps.length} passo(s) · {mission.summary}
+                </p>
+                <div className="row">
+                  <button className="small" onClick={downloadMissionReport}>
+                    <Download size={12} /> Relatório da missão
+                  </button>
+                </div>
+              </>
             )}
 
             {diffs.length > 0 && (
@@ -822,6 +906,9 @@ export default function TerminalScreen() {
             </div>
             <label className="field">Repositório (owner/repo ou URL)
               <input value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="Edrim2/Nexora-IA" />
+            </label>
+            <label className="field">Branch (opcional; vazio = branch padrão)
+              <input value={branchInput} onChange={e => setBranchInput(e.target.value)} placeholder="main" spellCheck={false} />
             </label>
             <div className="row">
               <button className="small" onClick={() => void importRepo()} disabled={repoBusy || !repoUrl.trim()}>

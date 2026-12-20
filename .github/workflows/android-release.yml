@@ -1,0 +1,156 @@
+
+name: Build NEXORA AI Release (AAB assinado)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Versão exibida nas notas (ex.: V1.0.3)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build NEXORA AI signed AAB
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      # 1. Baixar o repositório
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      # 2. Configurar Node.js
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      # 3. Configurar Java 17
+      # Cache Gradle desativado porque o Android será gerado depois.
+      - name: Set up Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      # 4. Instalar dependências
+      - name: Install dependencies
+        run: |
+          npm ci || npm install
+
+      # 5. Instalar executor de testes TypeScript
+      - name: Install TypeScript test runner
+        run: npm install --no-save --package-lock=false tsx
+
+      # 6. Verificar TypeScript
+      - name: Typecheck
+        run: npm run typecheck
+
+      # 7. Executar testes do aplicativo
+      - name: Run application tests
+        run: npx tsx --test tests/*.test.ts
+
+      # 8. Executar testes do agente
+      - name: Run agent tests
+        run: npx tsx --test agent/test/*.test.ts
+
+      # 9. Compilar aplicativo web
+      - name: Build web application
+        run: npm run build
+
+      # 10. Criar projeto Android
+      - name: Generate Android project
+        run: npx cap add android
+
+      # 11. Preparar integração nativa
+      - name: Prepare native integration
+        run: node scripts/prepare-android.mjs android .
+
+      # 12. Sincronizar Capacitor
+      - name: Sync Capacitor
+        run: npx cap sync android
+
+      # 13. Verificar novamente os arquivos nativos
+      - name: Verify native integration
+        run: node scripts/prepare-android.mjs android .
+
+      # 14. Aplicar ícone personalizado
+      - name: Apply NEXORA app icon
+        run: |
+          if [ -f nexora-android-icon.zip ]; then
+            mkdir -p /tmp/nexora-icon
+            unzip -q nexora-android-icon.zip -d /tmp/nexora-icon
+
+            if [ -d /tmp/nexora-icon/res ]; then
+              cp -R /tmp/nexora-icon/res/. android/app/src/main/res/
+              test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+              test -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml
+              test -f android/app/src/main/res/drawable/ic_launcher_foreground.xml
+              echo "NEXORA icon installed and verified ($(stat -c%s android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png) bytes)."
+            else
+              echo "Icon archive has no res directory."
+              find /tmp/nexora-icon -maxdepth 3 -type d
+            fi
+          else
+            echo "Icon archive not found. Using default icon."
+          fi
+
+      # 15. Verificar arquivos essenciais
+      - name: Check Android integration files
+        run: |
+          test -f android/gradlew
+          test -f android/app/src/main/AndroidManifest.xml
+
+      # 16. Configurar assinatura (secrets do repositório)
+      - name: Configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Faltam os secrets de assinatura: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD (veja docs/android-build.md)."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$GITHUB_WORKSPACE/android/nexora-release.jks"
+          test -s "$GITHUB_WORKSPACE/android/nexora-release.jks"
+          echo "Keystore preparado."
+
+      # 17. Gerar AAB assinado
+      - name: Build signed AAB
+        working-directory: android
+        env:
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon --stacktrace bundleRelease \
+            -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/nexora-release.jks" \
+            -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
+            -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
+            -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
+
+      # 18. Verificar AAB
+      - name: Verify AAB
+        run: |
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          if [ ! -f "$AAB" ]; then
+            echo "ERROR: AAB não encontrado."
+            find android/app/build/outputs -type f 2>/dev/null || true
+            exit 1
+          fi
+          ls -lh "$AAB"
+
+      # 19. Disponibilizar AAB
+      - name: Upload NEXORA AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-AI-AAB
+          path: android/app/build/outputs/bundle/release/app-release.aab
+          if-no-files-found: error
+          retention-days: 30

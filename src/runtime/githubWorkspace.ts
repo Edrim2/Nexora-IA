@@ -11,7 +11,7 @@ export async function importRepoToVm(
   owner: string,
   repo: string,
   token: string | null,
-  options: { maxFiles?: number } = {}
+  options: { maxFiles?: number; ref?: string } = {}
 ): Promise<{ files: Record<string, string>; branch: string }> {
   owner = cleanRepoName(owner);
   repo = cleanRepoName(repo);
@@ -23,16 +23,23 @@ export async function importRepoToVm(
 
   // A branch padrão é só informativa aqui; se a API estiver limitada (sem token),
   // seguimos: o snapshot é baixado sem a API e a branch é descoberta ao enviar.
-  let branch = "main";
-  try {
-    branch = (await connector.getRepository(owner, repo)).defaultBranch;
-  } catch {
-    // sem token/limite: importInto ainda funciona pelo arquivo do repositório
+  const requestedRef = (options.ref ?? "").trim();
+  let branch = requestedRef || "main";
+  if (!requestedRef) {
+    try {
+      branch = (await connector.getRepository(owner, repo)).defaultBranch;
+    } catch {
+      // sem token/limite: importInto ainda funciona pelo arquivo do repositório
+    }
   }
 
   const workspace = new MemoryWorkspace(`${owner}/${repo}`);
   try {
-    await connector.importInto(workspace, owner, repo, undefined, options.maxFiles ?? 250);
+    await connector.importInto(
+      workspace, owner, repo,
+      requestedRef || undefined,
+      options.maxFiles ?? 250
+    );
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     if (/rate limit|HTTP 403/i.test(message)) {

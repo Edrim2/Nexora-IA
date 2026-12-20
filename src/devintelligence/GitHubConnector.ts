@@ -477,8 +477,8 @@ export class GitHubConnector {
   async importInto(fs: WorkspaceFs, owner: string, repo: string, ref?: string, maxFiles = 300): Promise<{ imported: number; skipped: number }> {
     // Repositório público sem token: baixa o snapshot inteiro de uma vez
     // (codeload) para não esbarrar no limite de 60 requisições/hora da API.
-    if (!this.hasToken() && !ref) {
-      const viaArchive = await this.importFromArchive(fs, owner, repo, maxFiles).catch(() => null);
+    if (!this.hasToken()) {
+      const viaArchive = await this.importFromArchive(fs, owner, repo, maxFiles, ref).catch(() => null);
       if (viaArchive) return viaArchive;
     }
 
@@ -510,9 +510,11 @@ export class GitHubConnector {
     fs: WorkspaceFs,
     owner: string,
     repo: string,
-    maxFiles: number
+    maxFiles: number,
+    ref?: string
   ): Promise<{ imported: number; skipped: number } | null> {
-    const response = await this.binaryFetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`);
+    const archiveRef = (ref ?? "HEAD").split("/").map(encodeURIComponent).join("/");
+    const response = await this.binaryFetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/${archiveRef}`);
     if (!response.ok) throw new GitHubError(`Falha ao baixar o repositório (HTTP ${response.status}).`);
 
     const data = new Uint8Array(await response.arrayBuffer());

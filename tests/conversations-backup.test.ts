@@ -2,9 +2,11 @@ import test from "node:test";
 import assert from "node:assert/strict";
 
 import {
+  conversationToMarkdown,
   exportConversations,
   importConversations,
   MAX_CONVERSATIONS,
+  searchConversations,
   type Conversation
 } from "../src/chat/conversations.ts";
 
@@ -57,4 +59,21 @@ test("importação inválida falha com mensagem clara", () => {
   assert.throws(() => importConversations("não é json"), /não é JSON/);
   assert.throws(() => importConversations(JSON.stringify({ foo: 1 })), /lista de conversas não encontrada/);
   assert.throws(() => importConversations(JSON.stringify([{ id: 1 }])), /conversas válidas/);
+});
+
+test("searchConversations filtra por título e conteúdo", () => {
+  const list = [conversation("a", 2, "xadrez em javascript"), conversation("b", 1, "receita de bolo")];
+  assert.deepEqual(searchConversations(list, "xadrez").map(c => c.id), ["a"]);
+  assert.deepEqual(searchConversations(list, "Receita").map(c => c.id), ["b"]);
+  assert.equal(searchConversations(list, "   ").length, 2);
+  assert.equal(searchConversations(list, "nada disso").length, 0);
+});
+
+test("conversationToMarkdown exporta título, papéis e fontes", () => {
+  const md = conversationToMarkdown(conversation("a", 1, "pergunta"));
+  assert.match(md, /^# Conversa a/);
+  assert.match(md, /## Você/);
+  assert.match(md, /## NEXORA/);
+  assert.match(md, /pergunta/);
+  assert.match(md, /Fontes: https:\/\/exemplo\.com/);
 });

@@ -216,3 +216,29 @@ test("runMission trata [exit N] como falha do passo", async () => {
   assert.match(result.steps[0].error ?? "", /127/);
   assert.equal(result.ok, false);
 });
+
+test("runMission retoma de um checkpoint sem recomeçar", async () => {
+  const ai = fakeAi(["echo proximo", "DONE"]);
+  const terminal = fakeTerminal();
+  const checkpoints: number[] = [];
+
+  const result = await runMission({
+    goal: "continuar",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 },
+    plan: false,
+    resume: {
+      steps: [{ step: 1, command: "echo anterior", output: "saida anterior" }],
+      lastOutput: "saida anterior"
+    },
+    checkpoint: state => checkpoints.push(state.steps.length)
+  });
+
+  assert.equal(result.steps.length, 2);
+  assert.equal(result.steps[0].command, "echo anterior");
+  assert.equal(result.steps[1].command, "echo proximo");
+  assert.deepEqual(terminal.ran, ["echo proximo"]);
+  assert.match(ai.prompts[0], /saida anterior/);
+  assert.ok(checkpoints.length >= 1);
+});

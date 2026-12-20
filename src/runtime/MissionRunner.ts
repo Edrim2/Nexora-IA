@@ -33,6 +33,18 @@ export interface MissionEvent {
   step?: number;
 }
 
+export interface MissionResume {
+  steps: MissionStep[];
+  lastOutput: string;
+  plan?: string;
+}
+
+export interface MissionCheckpoint {
+  steps: MissionStep[];
+  lastOutput: string;
+  plan: string;
+}
+
 export interface MissionOptions {
   goal: string;
   ai: MissionAi;
@@ -45,6 +57,10 @@ export interface MissionOptions {
   context?: string;
   /** Gera um plano antes de executar (padrão: ligado). */
   plan?: boolean;
+  /** Continua uma missão anterior a partir do checkpoint. */
+  resume?: MissionResume;
+  /** Recebe o estado depois de cada passo (para retomada exata). */
+  checkpoint?: (state: MissionCheckpoint) => void;
   onEvent?: (event: MissionEvent) => void;
   /** Retorna `true` para interromper a missão entre passos. */
   shouldStop?: () => boolean;
@@ -166,7 +182,7 @@ const MISSION_SYSTEM_PROMPT = [
 
 export async function runMission(options: MissionOptions): Promise<MissionResult> {
   const goal = options.goal.trim();
-  const steps: MissionStep[] = [];
+  const steps: MissionStep[] = [...(options.resume?.steps ?? [])];
   const emit = (event: MissionEvent) => { try { options.onEvent?.(event); } catch { /* noop */ } };
 
   if (!goal) {
@@ -183,8 +199,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   }
 
   // Plano curto antes da execução: dá direção e ajuda na retomada.
-  let plan = "";
-  if (options.plan !== false) {
+  let plan = options.resume?.plan ?? "";
+  if (!plan && options.plan !== false) {
     try {
       const context = (options.context ?? "").slice(0, 12000);
       const answer = await options.ai.generate(
@@ -207,11 +223,12 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     40
   ));
 
-  let lastOutput = "";
+  let lastOutput = options.resume?.lastOutput ?? "";
   let finalText = "";
   let stopped = false;
 
-  for (let step = 1; step <= maxSteps; step++) {
+  for (let index = 0; index < maxSteps; index++) {
+    const step = steps.length + 1;
     if (options.shouldStop?.()) {
       stopped = true;
       emit({ type: "done", text: "Missão interrompida pelo usuário.", step });
@@ -259,6 +276,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       emit({ type: "error", text: blocked, step });
       steps.push({ step, command, output: "", error: blocked });
       lastOutput = blocked;
+      options.checkpoint?.({ steps: [...steps], lastOutput, plan });
       continue;
     }
 
@@ -282,6 +300,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     emit({ type: "output", text: output || "(sem saída)", step });
     if (error && !output.includes("[exit")) emit({ type: "error", text: error, step });
     lastOutput = output || error || "";
+    options.checkpoint?.({ steps: [...steps], lastOutput, plan });
   }
 
   const last = steps[steps.length - 1];

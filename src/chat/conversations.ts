@@ -238,3 +238,27 @@ export function importConversations(json: string, existing: readonly Conversatio
     .sort((a, b) => b.updatedAt - a.updatedAt)
     .slice(0, MAX_CONVERSATIONS);
 }
+
+
+/** Filtra conversas por título ou conteúdo das mensagens. */
+export function searchConversations(list: readonly Conversation[], query: string): Conversation[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...list];
+  return list.filter(conv =>
+    conv.title.toLowerCase().includes(q) ||
+    conv.messages.some(message => message.content.toLowerCase().includes(q))
+  );
+}
+
+/** Converte uma conversa em Markdown para exportar. */
+export function conversationToMarkdown(conv: Conversation): string {
+  const lines: string[] = [`# ${conv.title}`, ""];
+  lines.push(`Exportado em ${new Date().toLocaleString()}`, "");
+  for (const message of conv.messages) {
+    lines.push(message.role === "assistant" ? "## NEXORA" : "## Você", "");
+    lines.push(message.content, "");
+    if (message.sources?.length) lines.push(`Fontes: ${message.sources.join(", ")}`, "");
+    if (message.failures?.length) lines.push(`Não abriu: ${message.failures.join("; ")}`, "");
+  }
+  return lines.join("\n").trimEnd() + "\n";
+}

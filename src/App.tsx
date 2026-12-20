@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Cpu, Download, FlaskConical, Menu,
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
@@ -8,9 +8,9 @@ import { getAiCore, getModelForProvider, type AiProviderId } from "./ai/aiSettin
 import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
 import {
-  type Conversation, type StoredMessage, deleteConversation, exportConversations,
-  importConversations, loadConversations, newConversationId, saveConversations,
-  titleFrom, upsertConversation
+  type Conversation, type StoredMessage, conversationToMarkdown, deleteConversation,
+  exportConversations, importConversations, loadConversations, newConversationId,
+  saveConversations, searchConversations, titleFrom, upsertConversation
 } from "./chat/conversations.ts";
 import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
 import { estimateMaxTokens, trimHistory } from "./ai/localAiContract.ts";
@@ -61,6 +61,7 @@ export default function App() {
   const [aiModel, setAiModel] = useState("nexora-1");
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [backupNote, setBackupNote] = useState("");
+  const [convQuery, setConvQuery] = useState("");
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -81,6 +82,11 @@ export default function App() {
 
   const title =
     sections.find(item => item.id === section)?.label ?? "Conversar";
+
+  const filteredConversations = useMemo(
+    () => searchConversations(conversations, convQuery),
+    [conversations, convQuery]
+  );
 
   useEffect(() => {
     let active = true;
@@ -383,6 +389,25 @@ export default function App() {
     }
   }
 
+  function downloadCurrentConversation() {
+    if (messages.length === 0) return;
+    try {
+      const markdown = conversationToMarkdown({
+        id: currentId,
+        title: titleFrom(messages),
+        updatedAt: Date.now(),
+        messages
+      });
+      const blob = new Blob([markdown], { type: "text/markdown" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `nexora-conversa-${new Date().toISOString().slice(0, 10)}.md`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { /* noop */ }
+  }
+
   function newChat() {
     if (loading) return;
 
@@ -472,12 +497,26 @@ export default function App() {
 
         {backupNote && <small className="muted-note" style={{ margin: "0 9px 8px", display: "block" }}>{backupNote}</small>}
 
+        <div className="sidebar-search">
+          <Search size={12} />
+          <input
+            value={convQuery}
+            onChange={event => setConvQuery(event.target.value)}
+            placeholder="Buscar conversas..."
+            aria-label="Buscar conversas"
+          />
+        </div>
+
         <nav>
           {conversations.length === 0 && (
             <small className="muted-note">Nenhuma conversa salva ainda.</small>
           )}
 
-          {conversations.slice(0, 12).map(conv => (
+          {conversations.length > 0 && filteredConversations.length === 0 && (
+            <small className="muted-note">Nada encontrado para "{convQuery}".</small>
+          )}
+
+          {filteredConversations.slice(0, 12).map(conv => (
             <div
               key={conv.id}
               className="nav-item"
@@ -562,6 +601,17 @@ export default function App() {
           </button>
 
           <div className="page-title">{title}</div>
+
+          {messages.length > 0 && (
+            <button
+              className="tiny"
+              onClick={downloadCurrentConversation}
+              title="Exportar conversa em Markdown"
+              aria-label="Exportar conversa"
+            >
+              <Download size={12} />
+            </button>
+          )}
 
           <div className="top-status">
             <i />
