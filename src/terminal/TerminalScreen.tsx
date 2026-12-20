@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Bot, Check, Download, FolderSync, GitBranch, GitPullRequest, HardDrive, ListChecks, Play,
-  RefreshCw, Shield, Square, TerminalSquare, UploadCloud
+  RefreshCw, Shield, Square, TerminalSquare, UploadCloud, X
 } from "lucide-react";
 
 import { LinuxTerminal } from "../studio/LinuxTerminal.tsx";
@@ -89,6 +89,7 @@ export default function TerminalScreen() {
   const [reviewText, setReviewText] = useState("");
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewMsg, setReviewMsg] = useState("");
+  const [mergeConfirm, setMergeConfirm] = useState<number | null>(null);
 
   // Missão
   const [goal, setGoal] = useState("");
@@ -105,6 +106,8 @@ export default function TerminalScreen() {
     } catch { return null; }
   });
   const [missionPlan, setMissionPlan] = useState("");
+  const [pendingCommand, setPendingCommand] = useState<string | null>(null);
+  const commandResolver = useRef<((approved: boolean) => void) | null>(null);
   const [diffs, setDiffs] = useState<Array<{ path: string; diff: string }>>([]);
   const [autonomy, setAutonomy] = useState<AutonomyConfig>(() => loadAutonomy());
   const stopRef = useRef(false);
@@ -290,6 +293,24 @@ export default function TerminalScreen() {
       setIssues(await github.listIssues(imported.owner, imported.repo));
     } catch (error) {
       setPushMsg(error instanceof Error ? error.message : "Falha ao listar issues.");
+    } finally {
+      setGithubBusy(false);
+    }
+  }
+
+  async function mergePr(pr: GitHubPullRequest) {
+    if (!imported || githubBusy) return;
+    setGithubBusy(true);
+    try {
+      const result = await github.mergePullRequest(imported.owner, imported.repo, pr.number);
+      setPushMsg(result.merged
+        ? `PR #${pr.number} mesclado (${result.sha.slice(0, 7)}).`
+        : `Merge não concluído: ${result.message || "verifique o PR"}`);
+      recordAudit("pull-request", `merge #${pr.number}`);
+      setMergeConfirm(null);
+      setPrs(await github.listPullRequests(imported.owner, imported.repo).catch(() => []));
+    } catch (error) {
+      setPushMsg(error instanceof Error ? error.message : "Falha ao mesclar o PR.");
     } finally {
       setGithubBusy(false);
     }
@@ -496,6 +517,13 @@ export default function TerminalScreen() {
     }
   }
 
+  function resolveCommand(approved: boolean) {
+    const resolver = commandResolver.current;
+    commandResolver.current = null;
+    setPendingCommand(null);
+    resolver?.(approved);
+  }
+
   async function runMissionNow(objective = goal, resume?: MissionResume) {
     const goalText = objective.trim();
     if (!goalText || missionRunning) return;
@@ -521,75 +549,108 @@ export default function TerminalScreen() {
       memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : ""
     ].filter(Boolean).join("\n\n");
 
-    let plan = "";
+    let plan = resume?.plan ?? "";
+    let currentObjective = goalText;
+    let finalResult: MissionResult | null = null;
+
     try {
-      const result = await runMission({
-        goal: goalText,
-        autonomy,
-        repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
-        // Ao retomar, NÃO reenvia os arquivos base (apagaria as edições da missão).
-        files: resume ? undefined : (Object.keys(baseFiles).length > 0 ? baseFiles : undefined),
-        context,
-        resume,
-        checkpoint: state => {
-          const saved: MissionCheckpointState = {
-            goal: goalText,
-            repo,
-            at: Date.now(),
-            plan: state.plan,
-            steps: state.steps,
-            lastOutput: state.lastOutput
-          };
-          setCheckpoint(saved);
-          try { localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(saved)); } catch { /* noop */ }
-        },
-        shouldStop: () => stopRef.current,
-        ai: {
-          generate: async (prompt, options) => {
-            const res = await generateWithAi(prompt, {
-              maxTokens: options?.maxTokens ?? 300,
-              temperature: 0.2,
-              systemPrompt: options?.systemPrompt
-            });
-            return res.text;
-          }
-        },
-        terminal: createVmMissionTerminal({
-          importRepo: async (owner, repo) => {
-            const { files, branch } = await importRepoToVm(owner, repo, loadAiSettings().githubToken, {
-        ref: branchInput.trim() || undefined
-      });
-            setImported(previous => previous ?? { owner, repo, branch, files });
-            recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos, pela IA)`);
-            return `Repositório ${owner}/${repo} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
+      for (let round = 0; ; round++) {
+        const result = await runMission({
+          goal: currentObjective,
+          autonomy,
+          repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
+          // Retomada/correção NÃO reenviam os arquivos base (apagaria as edições).
+          files: resume || round > 0 ? undefined : (Object.keys(baseFiles).length > 0 ? baseFiles : undefined),
+          context,
+          resume: round === 0 ? resume : undefined,
+          checkpoint: state => {
+            const saved: MissionCheckpointState = {
+              goal: currentObjective,
+              repo,
+              at: Date.now(),
+              plan: state.plan,
+              steps: state.steps,
+              lastOutput: state.lastOutput
+            };
+            setCheckpoint(saved);
+            try { localStorage.setItem(CHECKPOINT_KEY, JSON.stringify(saved)); } catch { /* noop */ }
           },
-          initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
-        }),
-        onEvent: event => {
-          setEvents(prev => [...prev, event]);
-          if (event.type === "plan") { plan = event.text; setMissionPlan(event.text); }
-        }
-      });
+          // Autonomia manual: cada comando precisa de aprovação no painel.
+          approveCommand: autonomy.terminal
+            ? undefined
+            : command => new Promise<boolean>(resolve => {
+                commandResolver.current = resolve;
+                setPendingCommand(command);
+              }),
+          shouldStop: () => stopRef.current,
+          ai: {
+            generate: async (prompt, options) => {
+              const res = await generateWithAi(prompt, {
+                maxTokens: options?.maxTokens ?? 300,
+                temperature: 0.2,
+                systemPrompt: options?.systemPrompt
+              });
+              return res.text;
+            }
+          },
+          terminal: createVmMissionTerminal({
+            importRepo: async (owner, repoName) => {
+              const { files, branch } = await importRepoToVm(owner, repoName, loadAiSettings().githubToken, {
+                ref: branchInput.trim() || undefined
+              });
+              setImported(previous => previous ?? { owner, repo: repoName, branch, files });
+              recordAudit("github-import", `${owner}/${repoName} (${Object.keys(files).length} arquivos, pela IA)`);
+              return `Repositório ${owner}/${repoName} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
+            },
+            initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
+          }),
+          onEvent: event => {
+            setEvents(prev => [...prev, event]);
+            if (event.type === "plan") { plan = event.text; setMissionPlan(event.text); }
+          }
+        });
 
-      setMission(result);
-      setCheckpoint(null);
-      try { localStorage.removeItem(CHECKPOINT_KEY); } catch { /* noop */ }
-      recordAudit("mission", `${goalText.slice(0, 120)} → ${result.summary.slice(0, 150)}`);
+        finalResult = result;
+        setMission(result);
 
-      if (repo) {
-        addRepoMemory(repo, { goal: goalText, summary: result.summary });
+        // Auto-correção: só com executor remoto (toolchain real) e autonomia.
+        const canAutoFix = autonomy.terminal && devCoreUrl.trim().length > 0 && round < 1;
+        if (!canAutoFix || stopRef.current) break;
+
+        const verificationResult = await runVerification();
+        if (!verificationResult || verificationResult.ok) break;
+
+        currentObjective = [
+          "A verificação do projeto falhou. Corrija os arquivos em /workspace.",
+          "",
+          "Evidências (saída real):",
+          verificationResult.text.slice(-5000)
+        ].join("\n");
+        setGoal(currentObjective);
+        setEvents(previous => [...previous, {
+          type: "task",
+          text: "Auto-correção: nova missão usando as falhas da verificação."
+        }]);
       }
 
-      const stored: LastMission = {
-        at: Date.now(),
-        goal: goalText,
-        plan,
-        summary: result.summary,
-        repo,
-        steps: result.steps.map(step => ({ command: step.command, output: step.output.slice(0, 2000), error: step.error }))
-      };
-      try { localStorage.setItem(LAST_MISSION_KEY, JSON.stringify(stored)); } catch { /* noop */ }
-      setLastMission(stored);
+      setCheckpoint(null);
+      try { localStorage.removeItem(CHECKPOINT_KEY); } catch { /* noop */ }
+
+      if (finalResult) {
+        recordAudit("mission", `${goalText.slice(0, 120)} → ${finalResult.summary.slice(0, 150)}`);
+        if (repo) addRepoMemory(repo, { goal: goalText, summary: finalResult.summary });
+
+        const stored: LastMission = {
+          at: Date.now(),
+          goal: goalText,
+          plan,
+          summary: finalResult.summary,
+          repo,
+          steps: finalResult.steps.map(step => ({ command: step.command, output: step.output.slice(0, 2000), error: step.error }))
+        };
+        try { localStorage.setItem(LAST_MISSION_KEY, JSON.stringify(stored)); } catch { /* noop */ }
+        setLastMission(stored);
+      }
 
       // Diff real do workspace depois da missão.
       if (Object.keys(baseFiles).length > 0) {
@@ -638,12 +699,27 @@ export default function TerminalScreen() {
 
   // ------------------------------------------------------------- verificação
 
-  async function verifyNow() {
-    if (verifyBusy || plannedChecks.length === 0) return;
+  async function runVerification(): Promise<VerificationSummary | null> {
+    if (verifyBusy) return null;
     setVerifyBusy(true);
-    setVerification(null);
     setVerifyError("");
     try {
+      const current = await linuxVm.pullFromVm();
+      setWorkspaceFiles(current);
+
+      const checks = planVerification(current);
+      const extra = verifyCommand.trim();
+      if (extra && !checks.some(check => check.command === extra)) {
+        checks.push({
+          id: "manual", label: "Comando manual", command: extra,
+          kind: "test", required: false, reason: "comando informado por você"
+        });
+      }
+      if (checks.length === 0) {
+        setVerifyError("Nenhuma verificação detectada nos arquivos atuais.");
+        return null;
+      }
+
       const remote = devCoreUrl.trim();
       const runner = remote
         ? new LocalAgentBridgeRunner(remote, undefined, appFetch)
@@ -653,17 +729,23 @@ export default function TerminalScreen() {
         authorized: true,
         timeoutMs: 300000
       });
-      const summary = await verifier.verify(filesForChecks, plannedChecks);
+      const summary = await verifier.verify(current, checks);
       setVerification(summary);
       recordAudit(
         summary.ok ? "mission" : "error",
         `verificação: ${summary.checks.filter(c => c.status === "ok").length}/${summary.checks.length} ok`
       );
+      return summary;
     } catch (error) {
       setVerifyError(error instanceof Error ? error.message : String(error));
+      return null;
     } finally {
       setVerifyBusy(false);
     }
+  }
+
+  async function verifyNow() {
+    await runVerification();
   }
 
   function fixFromVerification() {
@@ -740,6 +822,9 @@ export default function TerminalScreen() {
           <div className="panel">
             <div className="panel-head">
               <b>Missão da NEXORA</b>
+              <span className="muted small">
+                passos {events.filter(event => event.type === "command" || event.type === "action").length}/{autonomy.maxSteps}
+              </span>
               <Bot size={14} color="#7cf7d4" />
             </div>
             <label className="field">Objetivo
@@ -767,6 +852,20 @@ export default function TerminalScreen() {
                 </button>
               )}
             </div>
+
+            {pendingCommand && (
+              <div className="approval-card">
+                <div className="panel-head">
+                  <b>Aprovar comando</b>
+                  <span className="muted small">autonomia manual</span>
+                </div>
+                <pre className="diff-view">{pendingCommand}</pre>
+                <div className="row">
+                  <button className="primary small" onClick={() => resolveCommand(true)}><Check size={12} /> Executar</button>
+                  <button className="danger small" onClick={() => resolveCommand(false)}><X size={12} /> Rejeitar</button>
+                </div>
+              </div>
+            )}
 
             {missionError && <div className="chat-error" role="alert"><b>Erro</b><span>{missionError}</span></div>}
 
@@ -938,6 +1037,20 @@ export default function TerminalScreen() {
                     <button className="small" onClick={() => void generatePrReview(pr)} disabled={reviewBusy}>
                       Revisar
                     </button>
+                    {mergeConfirm === pr.number ? (
+                      <>
+                        <button className="danger small" onClick={() => void mergePr(pr)} disabled={githubBusy}>
+                          Confirmar
+                        </button>
+                        <button className="small" onClick={() => setMergeConfirm(null)}>
+                          Cancelar
+                        </button>
+                      </>
+                    ) : (
+                      <button className="small" onClick={() => setMergeConfirm(pr.number)} disabled={githubBusy}>
+                        Mesclar
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>

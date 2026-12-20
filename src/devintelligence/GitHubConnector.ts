@@ -471,6 +471,83 @@ export class GitHubConnector {
       .filter((item): item is GitHubIssue => item !== null && !item.isPullRequest);
   }
 
+  /** Faz o merge de um Pull Request. Ação de escrita: exige token. */
+  async mergePullRequest(
+    owner: string,
+    repo: string,
+    number: number,
+    options: { method?: "merge" | "squash" | "rebase" } = {}
+  ): Promise<{ merged: boolean; sha: string; message: string }> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    const raw = await this.api<{ merged?: boolean; sha?: string; message?: string }>(
+      "PUT",
+      `/repos/${owner}/${repo}/pulls/${number}/merge`,
+      { merge_method: options.method ?? "merge" }
+    );
+    return {
+      merged: raw?.merged === true,
+      sha: typeof raw?.sha === "string" ? raw.sha : "",
+      message: typeof raw?.message === "string" ? raw.message : ""
+    };
+  }
+
+  /** Fecha um Pull Request sem merge. */
+  async closePullRequest(owner: string, repo: string, number: number): Promise<void> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    await this.api("PATCH", `/repos/${owner}/${repo}/pulls/${number}`, { state: "closed" });
+  }
+
+  /** Comentários de um PR/issue (ordem do GitHub). */
+  async listIssueComments(
+    owner: string,
+    repo: string,
+    number: number,
+    perPage = 20
+  ): Promise<Array<{ id: number; user: string; body: string; htmlUrl: string }>> {
+    assertRepoName(owner, repo);
+    assertNumber(number);
+    const data = await this.api<unknown[]>(
+      "GET",
+      `/repos/${owner}/${repo}/issues/${number}/comments?per_page=${Math.min(100, Math.max(1, perPage))}`
+    );
+    if (!Array.isArray(data)) return [];
+    return data.map(raw => {
+      const r = (raw ?? {}) as Record<string, unknown>;
+      const user = r.user as { login?: unknown } | undefined;
+      return {
+        id: typeof r.id === "number" ? r.id : 0,
+        user: typeof user?.login === "string" ? user.login : "",
+        body: typeof r.body === "string" ? r.body : "",
+        htmlUrl: typeof r.html_url === "string" ? r.html_url : ""
+      };
+    }).filter(item => item.id > 0);
+  }
+
+  /** Cria uma issue (ex.: a partir de uma falha de missão). */
+  async createIssue(
+    owner: string,
+    repo: string,
+    options: { title: string; body?: string; labels?: string[] }
+  ): Promise<GitHubIssue> {
+    this.requireToken();
+    assertRepoName(owner, repo);
+    if (typeof options.title !== "string" || options.title.trim().length === 0) {
+      throw new GitHubError("Título da issue obrigatório.");
+    }
+    const raw = await this.api<unknown>("POST", `/repos/${owner}/${repo}/issues`, {
+      title: options.title.trim().slice(0, 256),
+      ...(options.body ? { body: options.body.slice(0, 60000) } : {}),
+      ...(options.labels && options.labels.length > 0 ? { labels: options.labels } : {})
+    });
+    const mapped = mapIssue(raw);
+    if (!mapped) throw new GitHubError("Resposta de issue inválida.");
+    return mapped;
+  }
+
   // ------------------------------------------------------- workspace local
 
   /** Importa um repositório remoto para um `WorkspaceFs` (paralelismo limitado). */

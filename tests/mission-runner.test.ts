@@ -242,3 +242,25 @@ test("runMission retoma de um checkpoint sem recomeçar", async () => {
   assert.match(ai.prompts[0], /saida anterior/);
   assert.ok(checkpoints.length >= 1);
 });
+
+test("runMission pede aprovação e respeita rejeição", async () => {
+  const ai = fakeAi(["echo a", "echo b", "DONE"]);
+  const terminal = fakeTerminal();
+  const approvals: string[] = [];
+
+  const result = await runMission({
+    goal: "testar portão",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 },
+    plan: false,
+    approveCommand: async command => {
+      approvals.push(command);
+      return command.includes("a");
+    }
+  });
+
+  assert.deepEqual(approvals, ["echo a", "echo b"]);
+  assert.deepEqual(terminal.ran, ["echo a"]);
+  assert.match(result.steps[1].error ?? "", /rejeitado/);
+});

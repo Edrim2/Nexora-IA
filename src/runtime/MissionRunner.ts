@@ -61,6 +61,8 @@ export interface MissionOptions {
   resume?: MissionResume;
   /** Recebe o estado depois de cada passo (para retomada exata). */
   checkpoint?: (state: MissionCheckpoint) => void;
+  /** Portão de aprovação por comando (modo Pair). Sem ele, executa direto. */
+  approveCommand?: (command: string) => Promise<boolean>;
   onEvent?: (event: MissionEvent) => void;
   /** Retorna `true` para interromper a missão entre passos. */
   shouldStop?: () => boolean;
@@ -278,6 +280,18 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       lastOutput = blocked;
       options.checkpoint?.({ steps: [...steps], lastOutput, plan });
       continue;
+    }
+
+    if (options.approveCommand) {
+      const allowed = await options.approveCommand(command);
+      if (!allowed) {
+        const rejected = "Comando rejeitado pelo usuário.";
+        steps.push({ step, command, output: "", error: rejected });
+        emit({ type: "error", text: rejected, step });
+        lastOutput = rejected;
+        options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+        continue;
+      }
     }
 
     emit({ type: "command", text: command, step });

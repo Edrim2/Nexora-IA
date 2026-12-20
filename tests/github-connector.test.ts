@@ -379,3 +379,38 @@ test("importInto sem token usa raw.githubusercontent (sem limite da API)", async
   assert.ok(http.calls.every(call => !call.url.includes("/contents/")));
   globalThis.fetch = originalFetch;
 });
+
+test("mergePullRequest, closePullRequest, comentários e createIssue", async () => {
+  const http = new FakeHttp((url, method, body) => {
+    if (url.endsWith("/pulls/5/merge") && method === "PUT") {
+      assert.deepEqual(JSON.parse(String(body)), { merge_method: "squash" });
+      return { json: { merged: true, sha: "abc123", message: "Pull Request merged" } };
+    }
+    if (url.endsWith("/pulls/6") && method === "PATCH") {
+      assert.deepEqual(JSON.parse(String(body)), { state: "closed" });
+      return { text: "" };
+    }
+    if (url.includes("/issues/5/comments") && method === "GET") {
+      return { json: [{ id: 1, user: { login: "Edrim2" }, body: "revisado", html_url: "https://x/1" }] };
+    }
+    if (url.endsWith("/issues") && method === "POST") {
+      assert.match(String(body), /falha na missão/);
+      return { json: { number: 9, title: "Falha", state: "open", body: "falha na missão", labels: [], user: { login: "Edrim2" } } };
+    }
+    throw new Error(`rota inesperada: ${method} ${url}`);
+  });
+
+  const c = connector(http);
+  const merged = await c.mergePullRequest("Edrim2", "Nexora-IA", 5, { method: "squash" });
+  assert.equal(merged.merged, true);
+  assert.equal(merged.sha, "abc123");
+
+  await c.closePullRequest("Edrim2", "Nexora-IA", 6);
+
+  const comments = await c.listIssueComments("Edrim2", "Nexora-IA", 5);
+  assert.equal(comments[0].body, "revisado");
+
+  const issue = await c.createIssue("Edrim2", "Nexora-IA", { title: "Falha", body: "falha na missão" });
+  assert.equal(issue.number, 9);
+  assert.equal(issue.isPullRequest, false);
+});
