@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { markerPattern, stripCommandEcho } from "../src/studio/serialOutput.ts";
+import { markerPattern, stripAnsi, stripCommandEcho } from "../src/studio/serialOutput.ts";
 
 test("markerPattern encontra o marcador mesmo quebrado pelo terminal", () => {
   const pattern = markerPattern("__NXabc");
@@ -26,4 +26,10 @@ test("stripCommandEcho lida com o eco quebrado em várias linhas", () => {
 test("stripCommandEcho não mexe em texto que não é o eco", () => {
   const sent = "ls /workspace; echo __NXabc_$?";
   assert.equal(stripCommandEcho("README.md\r\nsrc\r\n", sent), "README.md\r\nsrc\r\n");
+});
+
+test("stripAnsi remove cores e mantém o texto", () => {
+  assert.equal(stripAnsi("\u001B[0;0mLICENSE\u001B[m  \u001B[1;34msrc\u001B[m"), "LICENSE  src");
+  assert.equal(stripAnsi("sem cor"), "sem cor");
+  assert.equal(stripAnsi("\u001B]0;título\u0007texto"), "texto");
 });

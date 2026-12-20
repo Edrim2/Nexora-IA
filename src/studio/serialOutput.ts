@@ -35,3 +35,15 @@ export function stripCommandEcho(text: string, sent: string): string {
   while (i < text.length && text[i] !== "\n") i++;
   return text.slice(i + 1);
 }
+
+
+/**
+ * Remove códigos de cor/controle ANSI (o `ls` colorido do Linux manda isso).
+ * O terminal interativo mantém as cores; só a saída para a IA é limpa.
+ */
+export function stripAnsi(text: string): string {
+  return (text ?? "")
+    .replace(/\u001B\][^\u0007]*(?:\u0007|\u001B\\)/g, "")   // OSC
+    .replace(/\u001B\[[0-?]*[ -/]*[@-~]/g, "")                  // CSI (cores, cursor)
+    .replace(/\u001B[@-_]/g, "");                                // demais escapes
+}

@@ -11,7 +11,7 @@ import {
   encodeWorkspace,
   normalizeWorkspacePath
 } from "./linuxWorkspace.ts";
-import { markerPattern, stripCommandEcho } from "./serialOutput.ts";
+import { markerPattern, stripAnsi, stripCommandEcho } from "./serialOutput.ts";
 
 export type LinuxVmStatus = "idle" | "loading" | "booting" | "ready" | "stopping" | "error";
 
@@ -224,7 +224,7 @@ export class LinuxVm {
       const clean = command.trim();
       if (!clean) return "";
       const raw = await this.sendCommand(clean, options.timeoutMs ?? 30000);
-      return raw.trimEnd();
+      return stripAnsi(raw).trimEnd();
     };
     const next = this.commandQueue.then(run, run);
     this.commandQueue = next.then(() => undefined, () => undefined);
