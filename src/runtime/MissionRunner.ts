@@ -109,7 +109,11 @@ export function parseGitCloneCommand(command: string): GitCloneCommand | null {
     /^git\s+clone\s+(?:[^\s]+\s+)*(?:https?:\/\/github\.com\/|git@github\.com:)([^/\s]+)\/([^/\s]+?)(?:\.git)?(?:\s|$)/i
   );
   if (!match) return null;
-  return { owner: match[1], repo: match[2], url: `https://github.com/${match[1]}/${match[2]}` };
+  const clean = (value: string) => value.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
+  const owner = clean(match[1]);
+  const repo = clean(match[2]);
+  if (!owner || !repo) return null;
+  return { owner, repo, url: `https://github.com/${owner}/${repo}` };
 }
 
 export function isBlockedCommand(command: string): string | null {

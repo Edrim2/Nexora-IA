@@ -23,6 +23,7 @@ import {
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
+import { cleanRepoName } from "../runtime/repoName.ts";
 import { runTeamMission, type TeamFileWorkspace } from "../runtime/teamMission.ts";
 
 const DEVCORE_KEY = "nexora.devcore.url";
@@ -157,8 +158,8 @@ export default function TerminalScreen() {
     if (!raw || repoBusy) return;
     const m = raw.match(/github\.com\/([^/]+)\/([^/#?]+)/i) || raw.match(/^([^/\s]+)\/([^/\s]+)$/);
     if (!m) { setRepoMsg("Use owner/repo ou URL do GitHub."); return; }
-    const owner = m[1];
-    const repo = m[2].replace(/\.git$/i, "");
+    const owner = cleanRepoName(m[1]);
+    const repo = cleanRepoName(m[2].replace(/\.git$/i, ""));
     setRepoBusy(true);
     setRepoMsg("Importando repositório...");
     setPrs([]);

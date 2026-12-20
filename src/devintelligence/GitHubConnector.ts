@@ -133,7 +133,6 @@ export class GitHubConnector {
   }
 
   async getRepository(owner: string, repo: string): Promise<GitHubRepository> {
-    this.requireToken();
     assertRepoName(owner, repo);
     const raw = await this.api<unknown>("GET", `/repos/${owner}/${repo}`);
     const mapped = mapRepository(raw);
@@ -143,7 +142,6 @@ export class GitHubConnector {
 
   /** Estrutura de arquivos. `ref` = branch/sha. */
   async listTree(owner: string, repo: string, ref?: string): Promise<Array<{ path: string; type: string; sha: string; size: number }>> {
-    this.requireToken();
     assertRepoName(owner, repo);
     const branch = ref ?? (await this.getRepository(owner, repo)).defaultBranch;
     const data = await this.api<{ tree?: Array<{ path: string; type: string; sha: string; size?: number }> }>(
@@ -178,7 +176,6 @@ export class GitHubConnector {
 
   /** Leitura de arquivo. Decodifica base64 do GitHub. */
   async readFile(owner: string, repo: string, path: string, ref?: string): Promise<string> {
-    this.requireToken();
     assertRepoName(owner, repo);
     const clean = normalizePath(path);
     const query = ref ? `?ref=${encodeURIComponent(ref)}` : "";
@@ -385,7 +382,6 @@ export class GitHubConnector {
     repo: string,
     options: { state?: "open" | "closed" | "all"; perPage?: number } = {}
   ): Promise<GitHubPullRequest[]> {
-    this.requireToken();
     assertRepoName(owner, repo);
     const state = options.state ?? "open";
     const perPage = Math.min(100, Math.max(1, options.perPage ?? 20));
@@ -395,7 +391,6 @@ export class GitHubConnector {
   }
 
   async getPullRequest(owner: string, repo: string, number: number): Promise<GitHubPullRequest> {
-    this.requireToken();
     assertRepoName(owner, repo);
     assertNumber(number);
     const raw = await this.api<unknown>("GET", `/repos/${owner}/${repo}/pulls/${number}`);
@@ -411,7 +406,6 @@ export class GitHubConnector {
     number: number,
     maxFiles = 100
   ): Promise<Array<{ path: string; status: string; additions: number; deletions: number; patch: string }>> {
-    this.requireToken();
     assertRepoName(owner, repo);
     assertNumber(number);
     const data = await this.api<unknown[]>(
@@ -454,7 +448,6 @@ export class GitHubConnector {
     repo: string,
     options: { state?: "open" | "closed" | "all"; perPage?: number } = {}
   ): Promise<GitHubIssue[]> {
-    this.requireToken();
     assertRepoName(owner, repo);
     const state = options.state ?? "open";
     const perPage = Math.min(100, Math.max(1, options.perPage ?? 20));
@@ -492,7 +485,8 @@ export class GitHubConnector {
   private requireToken(): void {
     if (!this.hasToken()) {
       throw new GitHubError(
-        "Token GitHub ausente. Informe um token com permissões mínimas " +
+        "Token GitHub ausente para esta ação. Configure em Configurações → IA " +
+        "(ou na aba GitHub do Studio) um token com permissões mínimas " +
         `(${JSON.stringify(MINIMUM_TOKEN_PERMISSIONS.readOnly)} para leitura).`
       );
     }

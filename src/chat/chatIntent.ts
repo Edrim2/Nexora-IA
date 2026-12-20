@@ -35,5 +35,7 @@ export function detectAutonomousIntent(message: string, autonomyEnabled: boolean
 export function extractRepo(message: string): { owner: string; repo: string } | null {
   const url = message.match(REPO_URL) ?? message.match(/github\.com\/([^/\s]+)\/([^/\s#?]+)/i);
   if (!url) return null;
-  return { owner: url[1], repo: url[2].replace(/\.git$/i, "") };
+  const owner = url[1].replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
+  const repo = url[2].replace(/\.git$/i, "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
+  return owner && repo ? { owner, repo } : null;
 }

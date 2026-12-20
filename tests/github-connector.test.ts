@@ -327,3 +327,23 @@ test("listIssues ignora Pull Requests e preserva labels", async () => {
   assert.equal(issues[0].number, 10);
   assert.deepEqual(issues[0].labels, ["bug"]);
 });
+
+test("leitura de repositório público funciona sem token", async () => {
+  const http = new FakeHttp(url => {
+    if (url.endsWith("/repos/Edrim2/Nexora-IA")) {
+      return { json: {
+        id: 1, name: "Nexora-IA", full_name: "Edrim2/Nexora-IA", private: false,
+        default_branch: "main", owner: { login: "Edrim2" }
+      } };
+    }
+    if (url.includes("/git/trees/")) return { json: { tree: [] } };
+    if (url.includes("/contents/")) return { json: { content: "b2xh", encoding: "base64", type: "file" } };
+    throw new Error(`rota inesperada: ${url}`);
+  });
+
+  const anonymous = connector(http, null);
+  const info = await anonymous.getRepository("Edrim2", "Nexora-IA");
+  assert.equal(info.defaultBranch, "main");
+  assert.equal(await anonymous.readFile("Edrim2", "Nexora-IA", "README.md"), "ola");
+  assert.equal(http.calls[0].headers.Authorization, undefined);
+});

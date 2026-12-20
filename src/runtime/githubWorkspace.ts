@@ -1,5 +1,6 @@
 import { linuxVm } from "../studio/linuxVm.ts";
 import { GitHubConnector, MemoryWorkspace } from "../devintelligence/index.ts";
+import { cleanRepoName } from "./repoName.ts";
 
 /**
  * Importa um repositório do GitHub para o /workspace do Linux embutido.
@@ -11,6 +12,9 @@ export async function importRepoToVm(
   token: string | null,
   options: { maxFiles?: number } = {}
 ): Promise<{ files: Record<string, string>; branch: string }> {
+  owner = cleanRepoName(owner);
+  repo = cleanRepoName(repo);
+  if (!owner || !repo) throw new Error("Repositório inválido.");
   const connector = new GitHubConnector({ tokenProvider: () => token || null });
   const info = await connector.getRepository(owner, repo);
   const workspace = new MemoryWorkspace(`${owner}/${repo}`);
