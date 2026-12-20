@@ -191,6 +191,43 @@ No app: Configurações → IA → provedor **NEXORA**, endpoint
 > OpenRouter, Azure AI Foundry etc.). Ele não hospeda os pesos do modelo por si
 > só; o backend configurado precisa estar no ar.
 
+### Cloudflare Workers AI (modelo na própria Cloudflare)
+
+O gateway já suporta rodar o modelo no Workers AI: `server/wrangler.toml` tem
+
+```toml
+[ai]
+binding = "AI"
+```
+
+Com isso, se `CLOUD_API_URL`/`CLOUD_API_KEY` não estiverem configurados, o Worker
+chama `env.AI.run(...)` - sem GPU e sem servidor de inferência próprio.
+
+- **Modelo padrão**: `@cf/meta/llama-3.1-8b-instruct`.
+- Para usar outro modelo do catálogo da Cloudflare, defina
+  `NEXORA_UPSTREAM_MODEL` (ex.: `@cf/meta/llama-3.3-70b-instruct-fp8-fast`).
+- O alias público continua sendo `nexora-1`; o modelo real aparece na resposta
+  (`nexora.upstream_model`).
+- `GET /api/health` mostra `engines.workersAi`.
+
+**Secrets necessários para o deploy** (`Deploy NEXORA CORE`):
+
+| Secret | Para quê |
+| --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Token com permissão de editar Workers (e Workers AI) |
+| `CLOUDFLARE_ACCOUNT_ID` | Conta Cloudflare (já configurado neste repo) |
+| `NEXORA_API_KEY` | Chave que o app envia no `Authorization: Bearer` |
+
+Com Workers AI não é preciso `CLOUD_API_URL`, `CLOUD_API_KEY` nem `CLOUD_MODEL`.
+
+No app: Configurações → IA → **NEXORA (próprio)** com
+`https://nexora-core.<seu-subdominio>.workers.dev/v1`, a mesma `NEXORA_API_KEY`
+e o modelo `nexora-1`.
+
+> O Workers AI roda modelos da Cloudflare - o `nexora-1` é um alias de
+> roteamento, não um modelo treinado pela NEXORA. Disponibilidade, limites e
+> preço seguem o plano da sua conta Cloudflare.
+
 ### Deploy pelo GitHub Actions (Cloudflare)
 
 Configure em **Settings → Secrets and variables → Actions** do repositório:

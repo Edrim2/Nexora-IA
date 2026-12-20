@@ -11,6 +11,7 @@ export default {
       NEXORA_API_KEY: process.env.NEXORA_API_KEY,
       NEXORA_MODEL: process.env.NEXORA_MODEL,
       NEXORA_UPSTREAM_MODEL: process.env.NEXORA_UPSTREAM_MODEL
+      // Sem binding de Workers AI no servidor Node.
     };
 
     try {

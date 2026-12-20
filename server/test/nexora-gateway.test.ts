@@ -192,3 +192,59 @@ test("gateway mantém /api/chat legado e /api/health", async () => {
     globalThis.fetch = originalFetch;
   }
 });
+
+test("gateway usa Workers AI quando não há upstream OpenAI-compatible", async () => {
+  const calls: Array<{ model: string; input: Record<string, unknown> }> = [];
+  const AI = {
+    async run(model: string, input: Record<string, unknown>) {
+      calls.push({ model, input });
+      return { response: "resposta do workers ai" };
+    }
+  };
+  const env: CoreEnv = {
+    ...baseEnv,
+    CLOUD_API_URL: "",
+    CLOUD_MODEL: "",
+    NEXORA_UPSTREAM_MODEL: "",
+    AI
+  };
+
+  const response = await routeRequest(request("/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer nxr_secret" },
+    body: JSON.stringify({ model: "nexora-1", messages: [{ role: "user", content: "oi" }], max_tokens: 64 })
+  }), env);
+
+  assert.equal(response.status, 200);
+  const body = await response.json() as {
+    choices: Array<{ message: { content: string } }>;
+    nexora: { upstream_model: string };
+  };
+  assert.equal(body.choices[0].message.content, "resposta do workers ai");
+  assert.equal(body.nexora.upstream_model, "@cf/meta/llama-3.1-8b-instruct");
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].model, "@cf/meta/llama-3.1-8b-instruct");
+  assert.deepEqual(calls[0].input.messages, [{ role: "user", content: "oi" }]);
+  assert.equal(calls[0].input.max_tokens, 64);
+
+  const health = await routeRequest(request("/api/health"), env);
+  const healthBody = await health.json() as { engines: { workersAi: boolean; cloud: boolean } };
+  assert.equal(healthBody.engines.workersAi, true);
+  assert.equal(healthBody.engines.cloud, true);
+});
+
+test("gateway lê resposta no formato OpenAI do Workers AI", async () => {
+  const AI = {
+    async run() { return { choices: [{ message: { content: "formato openai" } }] }; }
+  };
+  const env: CoreEnv = { ...baseEnv, CLOUD_API_URL: "", CLOUD_MODEL: "", NEXORA_UPSTREAM_MODEL: "", AI };
+
+  const response = await routeRequest(request("/v1/chat/completions", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer nxr_secret" },
+    body: JSON.stringify({ model: "nexora-1", messages: [{ role: "user", content: "oi" }] })
+  }), env);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { choices: Array<{ message: { content: string } }> };
+  assert.equal(body.choices[0].message.content, "formato openai");
+});

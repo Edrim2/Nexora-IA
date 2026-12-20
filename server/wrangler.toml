@@ -6,3 +6,6 @@ compatibility_date = "2026-11-21"
 [vars]
 CORE_VERSION = "0.1.0"
 NEXORA_MODEL = "nexora-1"
+
+[ai]
+binding = "AI"

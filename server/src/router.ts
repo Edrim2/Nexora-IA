@@ -1,6 +1,9 @@
 
 import {
   generateCloudResponse,
+  generateWorkersAiResponse,
+  hasUpstream,
+  WORKERS_AI_DEFAULT_MODEL,
   type CoreMessage,
   type ProviderEnv
 } from "./providers.ts";
@@ -119,19 +122,12 @@ export async function routeRequest(
       version: env.CORE_VERSION ?? "0.1.0",
       engines: {
         local: false,
-        cloud: Boolean(
-          env.CLOUD_API_URL &&
-          env.CLOUD_API_KEY &&
-          (env.CLOUD_MODEL || env.NEXORA_UPSTREAM_MODEL)
-        )
+        cloud: hasUpstream(env),
+        workersAi: Boolean(env.AI)
       },
       nexora: {
         model: publicModel(env),
-        upstreamConfigured: Boolean(
-          env.CLOUD_API_URL &&
-          env.CLOUD_API_KEY &&
-          upstreamModel(env)
-        ),
+        upstreamConfigured: hasUpstream(env),
         apiKeyConfigured: Boolean((env.NEXORA_API_KEY ?? "").trim())
       }
     });
@@ -214,12 +210,22 @@ export async function routeRequest(
       : requestedModel;
 
     try {
-      const result = await generateCloudResponse(messages, env, {
-        model: modelForUpstream,
-        maxTokens,
-        temperature,
-        signal: request.signal
-      });
+      // No Workers AI, o alias sem upstream definido usa o modelo padrão da Cloudflare.
+      const workersAiModel = requestedModel === alias && !configuredUpstream
+        ? WORKERS_AI_DEFAULT_MODEL
+        : modelForUpstream;
+      const result = env.AI && !(env.CLOUD_API_URL && env.CLOUD_API_KEY && configuredUpstream)
+        ? await generateWorkersAiResponse(messages, env.AI, {
+            model: workersAiModel,
+            maxTokens,
+            temperature
+          })
+        : await generateCloudResponse(messages, env, {
+            model: modelForUpstream,
+            maxTokens,
+            temperature,
+            signal: request.signal
+          });
 
       return json({
         id: `chatcmpl-${crypto.randomUUID()}`,
@@ -291,10 +297,14 @@ export async function routeRequest(
     }
 
     try {
-      const result = await generateCloudResponse(
-        body.messages,
-        env
-      );
+      const result = env.AI && !(env.CLOUD_API_URL && env.CLOUD_API_KEY)
+        ? await generateWorkersAiResponse(body.messages, env.AI, {
+            model: upstreamModel(env) ?? WORKERS_AI_DEFAULT_MODEL
+          })
+        : await generateCloudResponse(
+            body.messages,
+            env
+          );
 
       return json({
         text: result.text,
