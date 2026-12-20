@@ -18,6 +18,7 @@ import { buildMissionReport } from "../runtime/missionReport.ts";
 import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
 import { buildRepoContext, formatRepoMemory } from "../runtime/repoContext.ts";
 import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts";
+import { loadRepoConventions, saveRepoConventions } from "../runtime/repoConventions.ts";
 import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
 import {
   GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier,
@@ -106,6 +107,7 @@ export default function TerminalScreen() {
     } catch { return null; }
   });
   const [missionPlan, setMissionPlan] = useState("");
+  const [conventionsDraft, setConventionsDraft] = useState("");
   const [pendingCommand, setPendingCommand] = useState<string | null>(null);
   const commandResolver = useRef<((approved: boolean) => void) | null>(null);
   const [diffs, setDiffs] = useState<Array<{ path: string; diff: string }>>([]);
@@ -132,6 +134,11 @@ export default function TerminalScreen() {
   useEffect(() => {
     try { localStorage.setItem(VERIFY_KEY, verifyCommand); } catch { /* noop */ }
   }, [verifyCommand]);
+
+  const activeRepoId = imported ? repoKey(imported.owner, imported.repo) : "";
+  useEffect(() => {
+    setConventionsDraft(activeRepoId ? loadRepoConventions(activeRepoId) : "");
+  }, [activeRepoId]);
 
   const project = useMemo(
     () => projects.find(item => item.id === projectId) ?? projects[0] ?? null,
@@ -463,7 +470,8 @@ export default function TerminalScreen() {
       const memory = repo ? loadRepoMemory(repo) : [];
       const context = [
         repoContext?.text ?? "",
-        memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : ""
+        memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : "",
+        repo && loadRepoConventions(repo) ? `Convenções obrigatórias deste repositório:\n${loadRepoConventions(repo)}` : "",
       ].filter(Boolean).join("\n\n");
 
       const result = await runTeamMission({
@@ -546,7 +554,8 @@ export default function TerminalScreen() {
     const memory = repo ? loadRepoMemory(repo) : [];
     const context = [
       repoContext?.text ?? "",
-      memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : ""
+      memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : "",
+      repo && loadRepoConventions(repo) ? `Convenções obrigatórias deste repositório:\n${loadRepoConventions(repo)}` : ""
     ].filter(Boolean).join("\n\n");
 
     let plan = resume?.plan ?? "";
@@ -1129,6 +1138,29 @@ export default function TerminalScreen() {
                 onChange={e => setAutonomyPatch({ maxSteps: Number(e.target.value) })}
               />
             </label>
+            <label className="field">Convenções do repositório (entram no contexto)
+              <textarea
+                className="input"
+                rows={2}
+                value={conventionsDraft}
+                onChange={e => setConventionsDraft(e.target.value)}
+                placeholder="Ex.: testes com node --test; não editar generated/"
+                disabled={!imported}
+              />
+            </label>
+            <div className="row">
+              <button
+                className="small"
+                disabled={!imported}
+                onClick={() => {
+                  if (!activeRepoId) return;
+                  saveRepoConventions(activeRepoId, conventionsDraft);
+                  setPushMsg("Convenções salvas para este repositório.");
+                }}
+              >
+                Salvar convenções
+              </button>
+            </div>
 
             <div className="activity-feed">
               {activity.map((item, index) => (

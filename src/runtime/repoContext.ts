@@ -5,6 +5,9 @@
  * e os arquivos mais relevantes para o objetivo, dentro de um orçamento de
  * caracteres. Puro e testável (sem navegador).
  */
+import { buildRepoIndex, formatRepoIndex } from "./repoIndex.ts";
+import { smartClip } from "./textClip.ts";
+
 export interface RepoContextOptions {
   maxTreeEntries?: number;
   maxFiles?: number;
@@ -82,6 +85,9 @@ export function buildRepoContext(
   parts.push(tree.join("\n"));
   if (paths.length > tree.length) parts.push(`… e mais ${paths.length - tree.length} arquivo(s).`);
 
+  const index = formatRepoIndex(buildRepoIndex(files));
+  if (index.includes(":")) parts.push("", index);
+
   if (ranked.length > 0) {
     parts.push("\nArquivos mais relevantes para o objetivo:");
     let budget = config.maxChars;
@@ -94,9 +100,7 @@ export function buildRepoContext(
       if (budget - header.length <= 0) { truncated = true; break; }
 
       const room = budget - header.length;
-      const body = content.length > room
-        ? content.slice(0, room) + "\n…(truncado)"
-        : content;
+      const body = smartClip(content, room);
       if (content.length > room) truncated = true;
 
       parts.push(header + body);

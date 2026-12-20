@@ -13,7 +13,10 @@ import {
   saveConversations, searchConversations, titleFrom, upsertConversation
 } from "./chat/conversations.ts";
 import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
-import { estimateMaxTokens, trimHistory } from "./ai/localAiContract.ts";
+import { estimateMaxTokens } from "./ai/localAiContract.ts";
+import { trimHistoryWithSummary } from "./chat/history.ts";
+import { appFetch } from "./app/capacitorFetch.ts";
+import { APP_VERSION, checkLatestRelease, isNewerVersion } from "./runtime/updateCheck.ts";
 
 import Studio from "./studio/Studio";
 import Research from "./research/Research";
@@ -62,6 +65,7 @@ export default function App() {
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [backupNote, setBackupNote] = useState("");
   const [convQuery, setConvQuery] = useState("");
+  const [update, setUpdate] = useState<{ tag: string; url: string } | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -87,6 +91,16 @@ export default function App() {
     () => searchConversations(conversations, convQuery),
     [conversations, convQuery]
   );
+
+  useEffect(() => {
+    let active = true;
+    checkLatestRelease(url => appFetch(url))
+      .then(info => {
+        if (active && info && isNewerVersion(info.tag, APP_VERSION)) setUpdate(info);
+      })
+      .catch(() => { /* sem rede: ignora */ });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -224,7 +238,7 @@ export default function App() {
     const controller = new AbortController();
     abortRef.current = controller;
 
-    const history = trimHistory([...(historyOverride ?? messages)]);
+    const history = trimHistoryWithSummary([...(historyOverride ?? messages)]);
     // O limite de tokens é decidido pelo app a partir do tamanho real da conversa.
     const autoMaxTokens = estimateMaxTokens(history, content);
 
@@ -585,7 +599,12 @@ export default function App() {
 
           <div className="version">
             NEXORA AI
-            <span>ANDROID · v0.1.0</span>
+            <span>ANDROID · v{APP_VERSION}</span>
+            {update && (
+              <a className="update-link" href={update.url} target="_blank" rel="noreferrer">
+                Nova versão {update.tag} disponível
+              </a>
+            )}
           </div>
         </div>
       </aside>
