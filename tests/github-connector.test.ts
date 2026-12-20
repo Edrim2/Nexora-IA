@@ -350,6 +350,9 @@ test("leitura de repositório público funciona sem token", async () => {
 
 test("importInto sem token usa raw.githubusercontent (sem limite da API)", async () => {
   const { MemoryWorkspace } = await import("../src/devintelligence/MemoryWorkspace.ts");
+  // Sem o snapshot (fetch falha), o caminho por API/raw é exercitado offline.
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = (async () => { throw new Error("sem rede"); }) as unknown as typeof fetch;
   const http = new FakeHttp(url => {
     if (url.endsWith("/repos/Edrim2/Nexora-IA")) {
       return { json: { name: "Nexora-IA", full_name: "Edrim2/Nexora-IA", default_branch: "main", owner: { login: "Edrim2" } } };
@@ -374,4 +377,5 @@ test("importInto sem token usa raw.githubusercontent (sem limite da API)", async
   assert.equal(result.skipped, 0);
   assert.match(workspace.toJSON()["README.md"], /raw\.githubusercontent\.com/);
   assert.ok(http.calls.every(call => !call.url.includes("/contents/")));
+  globalThis.fetch = originalFetch;
 });

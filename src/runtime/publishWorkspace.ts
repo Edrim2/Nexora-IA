@@ -30,12 +30,24 @@ export async function publishWorkspaceChanges(options: PublishOptions): Promise<
   if (changes.length === 0) throw new Error("Nenhuma alteração para enviar.");
 
   const branch = `nexora/code-${Date.now().toString(36)}`;
-  const created = await options.connector.createBranch(
-    options.owner,
-    options.repo,
-    options.baseBranch,
-    branch
-  );
+  let created: { branch: string; sha: string };
+  try {
+    created = await options.connector.createBranch(
+      options.owner,
+      options.repo,
+      options.baseBranch,
+      branch
+    );
+  } catch {
+    // Branch base desconhecida/errada: usa a padrão do repositório.
+    const info = await options.connector.getRepository(options.owner, options.repo);
+    created = await options.connector.createBranch(
+      options.owner,
+      options.repo,
+      info.defaultBranch,
+      branch
+    );
+  }
 
   const prepared = await options.connector.prepareCommit({
     owner: options.owner,

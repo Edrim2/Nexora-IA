@@ -16,13 +16,22 @@ export async function importRepoToVm(
   repo = cleanRepoName(repo);
   if (!owner || !repo) throw new Error("Repositório inválido.");
   const connector = new GitHubConnector({ tokenProvider: () => token || null });
-  const info = await connector.getRepository(owner, repo);
+
+  // A branch padrão é só informativa aqui; se a API estiver limitada (sem token),
+  // seguimos: o snapshot é baixado sem a API e a branch é descoberta ao enviar.
+  let branch = "main";
+  try {
+    branch = (await connector.getRepository(owner, repo)).defaultBranch;
+  } catch {
+    // sem token/limite: importInto ainda funciona pelo arquivo do repositório
+  }
+
   const workspace = new MemoryWorkspace(`${owner}/${repo}`);
-  await connector.importInto(workspace, owner, repo, info.defaultBranch, options.maxFiles ?? 250);
+  await connector.importInto(workspace, owner, repo, undefined, options.maxFiles ?? 250);
   const files = workspace.toJSON();
 
   await linuxVm.boot();
   await linuxVm.pushProjectToVm(files);
 
-  return { files, branch: info.defaultBranch };
+  return { files, branch };
 }

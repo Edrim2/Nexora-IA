@@ -1,6 +1,7 @@
 import { redactSecrets } from "./secrets.ts";
 import { unifiedDiff } from "./diff.ts";
 import { normalizePath, assertWritablePath } from "./paths.ts";
+import { readGithubArchive } from "./archive.ts";
 import {
   AuthorizationRequiredError,
   type GitHubIssue,
@@ -462,6 +463,13 @@ export class GitHubConnector {
 
   /** Importa um repositório remoto para um `WorkspaceFs` (paralelismo limitado). */
   async importInto(fs: WorkspaceFs, owner: string, repo: string, ref?: string, maxFiles = 300): Promise<{ imported: number; skipped: number }> {
+    // Repositório público sem token: baixa o snapshot inteiro de uma vez
+    // (codeload) para não esbarrar no limite de 60 requisições/hora da API.
+    if (!this.hasToken() && !ref) {
+      const viaArchive = await this.importFromArchive(fs, owner, repo, maxFiles).catch(() => null);
+      if (viaArchive) return viaArchive;
+    }
+
     const branch = ref ?? (await this.getRepository(owner, repo)).defaultBranch;
     const tree = await this.listTree(owner, repo, branch);
     const files = tree.filter(item => item.type === "blob").slice(0, maxFiles);
@@ -482,6 +490,39 @@ export class GitHubConnector {
       }
     });
 
+    return { imported, skipped };
+  }
+
+  /** Baixa o repositório público como .tar.gz e escreve no workspace. */
+  private async importFromArchive(
+    fs: WorkspaceFs,
+    owner: string,
+    repo: string,
+    maxFiles: number
+  ): Promise<{ imported: number; skipped: number } | null> {
+    if (typeof fetch !== "function") return null;
+
+    const response = await fetch(`https://codeload.github.com/${owner}/${repo}/tar.gz/HEAD`, {
+      headers: { "User-Agent": "NEXORA-AI-DevIntelligence" }
+    });
+    if (!response.ok) throw new GitHubError(`Falha ao baixar o repositório (HTTP ${response.status}).`);
+
+    const data = new Uint8Array(await response.arrayBuffer());
+    const files = await readGithubArchive(data);
+    const paths = Object.keys(files);
+    if (paths.length === 0) return null;
+
+    let imported = 0;
+    let skipped = 0;
+    for (const path of paths) {
+      if (imported >= maxFiles) { skipped++; continue; }
+      try {
+        await fs.write(path, files[path]);
+        imported++;
+      } catch {
+        skipped++;
+      }
+    }
     return { imported, skipped };
   }
 
