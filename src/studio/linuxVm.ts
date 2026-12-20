@@ -63,6 +63,7 @@ export class LinuxVm {
   private serialWriter: ((data: string) => void) | null = null;
   private vmFiles: Record<string, string> = {};
   private commandQueue: Promise<unknown> = Promise.resolve();
+  private workspaceReady = false;
 
   getState(): LinuxVmState {
     return { status: this.status, booted: this.booted, bootError: this.bootError, output: this.output };
@@ -141,8 +142,38 @@ export class LinuxVm {
     }
     if (!ready) throw new Error("Boot do Linux expirou antes de exibir o prompt.");
 
+    await this.setupWorkspace();
+  }
+
+  private async workspaceMounted(): Promise<boolean> {
+    const out = await this.sendCommand("grep -q ' /workspace ' /proc/mounts && echo WS_YES || echo WS_NO");
+    return out.includes("WS_YES");
+  }
+
+  /**
+   * Deixa o 9p acessível em /workspace.
+   *
+   * Na imagem v86 o compartilhamento já vem montado em /mnt; montar de novo em
+   * /workspace falha com "Device or resource busy". O caminho certo é um bind
+   * mount. Se não houver 9p montado, tenta o mount virtio direto.
+   */
+  private async setupWorkspace(): Promise<void> {
     await this.sendCommand("mkdir -p /workspace");
+    if (await this.workspaceMounted()) {
+      this.workspaceReady = true;
+      await this.sendCommand("cd /workspace");
+      return;
+    }
+
+    await this.sendCommand("mount --bind /mnt /workspace");
+    if (await this.workspaceMounted()) {
+      this.workspaceReady = true;
+      await this.sendCommand("cd /workspace");
+      return;
+    }
+
     await this.sendCommand("mount -t 9p -o trans=virtio,version=9p2000.L host9p /workspace");
+    this.workspaceReady = await this.workspaceMounted();
     await this.sendCommand("cd /workspace");
   }
 
@@ -222,6 +253,7 @@ export class LinuxVm {
     try { await this.emulator.destroy?.(); } catch { /* ignorar */ }
     this.emulator = null;
     this.booted = false;
+    this.workspaceReady = false;
     this.status = "stopping";
     this.emit();
     await sleep(50);
@@ -260,8 +292,12 @@ export class LinuxVm {
   }
 
   async pushProjectToVm(files: Record<string, string>): Promise<void> {
+    await this.boot();
     const emulator = this.emulator as (SerialLike & { create_file?: (file: string, data: Uint8Array) => Promise<unknown> }) | null;
     if (!emulator?.create_file) throw new Error("Filesystem 9p indisponível.");
+    if (!this.workspaceReady) {
+      throw new Error("O workspace do Linux não está montado; não é possível enviar arquivos.");
+    }
     const paths = Object.keys(files);
     const mkdirs = new Set<string>();
     for (const path of paths) {
@@ -283,9 +319,13 @@ export class LinuxVm {
   }
 
   async readVmWorkspace(): Promise<Record<string, string>> {
+    await this.boot();
     const emulator = this.emulator as (SerialLike & { read_file?: (file: string) => Promise<Uint8Array> }) | null;
     if (!emulator?.read_file) {
       throw new Error("Leitura do filesystem 9p indisponível.");
+    }
+    if (!this.workspaceReady) {
+      throw new Error("O workspace do Linux não está montado; não é possível ler arquivos.");
     }
     const listing = await this.runCommand("find /workspace -type f");
     const files: Record<string, string> = {};

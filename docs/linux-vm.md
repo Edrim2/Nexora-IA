@@ -33,7 +33,12 @@ O workflow `.github/workflows/android-apk.yml` dispara o prepare automaticamente
 ## Robustez do shell
 
 - O boot não depende do formato do prompt: o app pergunta ao shell
-  (`echo N$((20+1))X`) até receber `N21X`, com limite de 180 s.
+  (`echo N$((20+1))X`) até receber `N21X`, com limite de 180 s. (O prompt real
+  desta imagem é `~%` - confirmado rodando a VM.)
+- Na imagem v86 o 9p vem montado em `/mnt`; o app faz `mount --bind /mnt /workspace`
+  para o workspace ficar em `/workspace` (montar o virtio de novo falha com
+  "Device or resource busy"). Sem essa montagem, enviar/ler arquivos falha com
+  mensagem clara em vez de "File not found".
 - Cada comando recebe um marcador único no fim (`; echo __NX..._$?`), então a
   saída é capturada com o exit code mesmo se o prompt mudar.
 - `git clone` de repositório GitHub é interceptado: a VM não tem git nem rede,
