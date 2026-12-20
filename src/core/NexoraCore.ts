@@ -170,6 +170,7 @@ export function createNexoraCore(options: {
   cloudApiKey?: string;
   opencodeBaseUrl?: string;
   opencodeToken?: string;
+  opencodeUsername?: string;
   opencodeDirectory?: string;
   opencodeModel?: string;
 } = {}): NexoraCore {

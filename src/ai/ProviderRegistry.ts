@@ -102,6 +102,7 @@ export interface DefaultRegistryOptions {
   /** Servidor do OpenCode (agente). */
   opencodeBaseUrl?: string;
   opencodeToken?: string;
+  opencodeUsername?: string;
   opencodeDirectory?: string;
   opencodeModel?: string;
   /** Alias legado. */
@@ -156,6 +157,7 @@ export function createDefaultRegistry(options: DefaultRegistryOptions = {}): Pro
       engine: new OpenCodeEngine({
         baseUrl: options.opencodeBaseUrl,
         token: options.opencodeToken,
+        username: options.opencodeUsername,
         directory: options.opencodeDirectory,
         model: options.opencodeModel
       })

@@ -53,6 +53,7 @@ export interface AiSettings {
   customModel: string;
   opencodeBaseUrl: string;
   opencodeToken: string;
+  opencodeUsername: string;
   opencodeDirectory: string;
   opencodeModel: string;
   /** Token do GitHub usado pela autonomia (importar/enviar repositórios). */
@@ -73,6 +74,7 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   customModel: NEXORA_DEFAULT_MODEL,
   opencodeBaseUrl: OPENCODE_DEFAULT_BASE_URL,
   opencodeToken: "",
+  opencodeUsername: "",
   opencodeDirectory: "",
   opencodeModel: "",
   githubToken: "",
@@ -126,6 +128,7 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL,
     opencodeBaseUrl: clean(input.opencodeBaseUrl, DEFAULT_AI_SETTINGS.opencodeBaseUrl) || DEFAULT_AI_SETTINGS.opencodeBaseUrl,
     opencodeToken: clean(input.opencodeToken, ""),
+    opencodeUsername: clean(input.opencodeUsername, ""),
     opencodeDirectory: clean(input.opencodeDirectory, ""),
     opencodeModel: clean(input.opencodeModel, ""),
     githubToken: clean(input.githubToken, ""),
@@ -234,6 +237,7 @@ export function createConfiguredCore(settings: AiSettings = loadAiSettings()): N
     cloudApiKey: settings.customApiKey,
     opencodeBaseUrl: settings.opencodeBaseUrl,
     opencodeToken: settings.opencodeToken,
+    opencodeUsername: settings.opencodeUsername,
     opencodeDirectory: settings.opencodeDirectory,
     opencodeModel: settings.opencodeModel
   }));

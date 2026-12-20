@@ -243,12 +243,21 @@ export default function AiSettingsTool() {
               spellCheck={false}
             />
           </label>
-          <label className="field">Token do servidor (opcional se for local)
+          <label className="field">Usuário (só se o servidor exigir)
+            <input
+              value={draft.opencodeUsername}
+              onChange={event => patch({ opencodeUsername: event.target.value })}
+              placeholder="ex.: opencode"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">Token/senha do servidor (opcional se for local)
             <input
               type="password"
               value={draft.opencodeToken}
               onChange={event => patch({ opencodeToken: event.target.value })}
-              placeholder="token de pareamento"
+              placeholder="token ou senha"
               autoComplete="off"
             />
           </label>

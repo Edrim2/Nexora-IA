@@ -30,6 +30,8 @@ const DEFAULT_POLL_MS = 1200;
 export interface OpenCodeEngineConfig {
   baseUrl?: string;
   token?: string;
+  /** Usuário para Basic auth (servidores do OpenCode usam usuário + senha). */
+  username?: string;
   /** Diretório do projeto no servidor (opcional; padrão é o cwd do servidor). */
   directory?: string;
   /** Modelo no formato `providerID/modelID` (opcional). */
@@ -69,6 +71,16 @@ interface PermissionRequest {
   action?: unknown;
   resources?: unknown;
   message?: unknown;
+}
+
+function base64(value: string): string {
+  const bytes = new TextEncoder().encode(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  if (typeof btoa === "function") return btoa(binary);
+  const BufferCtor = (globalThis as { Buffer?: { from(data: string, encoding: string): { toString(encoding: string): string } } }).Buffer;
+  if (BufferCtor) return BufferCtor.from(binary, "binary").toString("base64");
+  throw new Error("Base64 indisponível neste ambiente.");
 }
 
 function trimSlash(value: string): string {
@@ -121,6 +133,7 @@ export class OpenCodeEngine implements AIEngine {
 
   private readonly baseUrl: string;
   private readonly token: string;
+  private readonly username: string;
   private readonly directory: string;
   private readonly model: string;
   private readonly timeoutMs: number;
@@ -132,6 +145,7 @@ export class OpenCodeEngine implements AIEngine {
   constructor(config: OpenCodeEngineConfig = {}) {
     this.baseUrl = trimSlash(config.baseUrl ?? OPENCODE_DEFAULT_BASE_URL) || OPENCODE_DEFAULT_BASE_URL;
     this.token = (config.token ?? "").trim();
+    this.username = (config.username ?? "").trim();
     this.directory = (config.directory ?? "").trim();
     this.model = (config.model ?? "").trim();
     this.timeoutMs = config.timeoutMs ?? OPENCODE_DEFAULT_TIMEOUT_MS;
@@ -156,7 +170,12 @@ export class OpenCodeEngine implements AIEngine {
       Accept: "application/json",
       "Content-Type": "application/json"
     };
-    if (this.token) headers.Authorization = `Bearer ${this.token}`;
+    if (this.token) {
+      // Servidores que exigem usuário/senha usam HTTP Basic; senão, Bearer.
+      headers.Authorization = this.username
+        ? `Basic ${base64(`${this.username}:${this.token}`)}`
+        : `Bearer ${this.token}`;
+    }
     return headers;
   }
 

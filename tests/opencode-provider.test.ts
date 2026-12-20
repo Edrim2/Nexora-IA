@@ -244,6 +244,22 @@ test("OpenCodeEngine interrompe no tempo esgotado", async () => {
   }
 });
 
+test("OpenCodeEngine usa Basic auth quando há usuário", async () => {
+  const { calls, restore } = mockFetch(call => {
+    if (call.url.endsWith("/api/session")) return { json: { data: { id: "ses1" } } };
+    if (call.url.endsWith("/prompt")) return { json: {} };
+    if (call.url.endsWith("/permission")) return { json: { data: [] } };
+    if (call.url.endsWith("/message")) return { json: MESSAGES_OK };
+    throw new Error(`rota inesperada: ${call.url}`);
+  });
+  try {
+    await engine({ token: "senha", username: "opencode" }).generate("oi", { history: [] });
+    assert.equal(calls[0].headers?.Authorization, `Basic ${Buffer.from("opencode:senha").toString("base64")}`);
+  } finally {
+    restore();
+  }
+});
+
 test("OpenCodeEngine lista modelos do servidor", async () => {
   const { restore } = mockFetch(call => {
     if (call.url.endsWith("/api/model")) {
