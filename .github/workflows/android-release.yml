@@ -10,7 +10,7 @@ on:
         default: ""
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -129,28 +129,57 @@ jobs:
           KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace bundleRelease \
+          ./gradlew --no-daemon --stacktrace bundleRelease assembleRelease \
             -Pandroid.injected.signing.store.file="$GITHUB_WORKSPACE/android/nexora-release.jks" \
             -Pandroid.injected.signing.store.password="$STORE_PASSWORD" \
             -Pandroid.injected.signing.key.alias="$KEY_ALIAS" \
             -Pandroid.injected.signing.key.password="$KEY_PASSWORD"
 
-      # 18. Verificar AAB
-      - name: Verify AAB
+      # 18. Verificar AAB e APK assinados
+      - name: Verify AAB and APK
         run: |
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
-          if [ ! -f "$AAB" ]; then
-            echo "ERROR: AAB não encontrado."
-            find android/app/build/outputs -type f 2>/dev/null || true
-            exit 1
-          fi
-          ls -lh "$AAB"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+          for FILE in "$AAB" "$APK"; do
+            if [ ! -f "$FILE" ]; then
+              echo "ERROR: $FILE não encontrado."
+              find android/app/build/outputs -type f 2>/dev/null || true
+              exit 1
+            fi
+            ls -lh "$FILE"
+          done
 
-      # 19. Disponibilizar AAB
-      - name: Upload NEXORA AAB
+      # 19. Disponibilizar AAB e APK
+      - name: Upload NEXORA AAB and APK
         uses: actions/upload-artifact@v4
         with:
-          name: NEXORA-AI-AAB
-          path: android/app/build/outputs/bundle/release/app-release.aab
+          name: NEXORA-AI-RELEASE
+          path: |
+            android/app/build/outputs/bundle/release/app-release.aab
+            android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
           retention-days: 30
+
+      # 20. Publicar a release no GitHub (quando a versão é informada)
+      - name: Publish GitHub release
+        if: ${{ inputs.version != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_INPUT: ${{ inputs.version }}
+        run: |
+          VERSION="${VERSION_INPUT#v}"; VERSION="${VERSION#V}"
+          TAG="V${VERSION}"
+          AAB="android/app/build/outputs/bundle/release/app-release.aab"
+          APK="android/app/build/outputs/apk/release/app-release.apk"
+
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$AAB" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+            echo "Assets atualizados na release $TAG."
+          else
+            gh release create "$TAG" "$AAB" "$APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_REF_NAME" \
+              --title "NEXORA AI $TAG" \
+              --notes "Release assinada gerada pelo workflow (AAB para a Play Store e APK para teste)."
+            echo "Release $TAG criada."
+          fi

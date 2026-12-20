@@ -264,3 +264,58 @@ test("runMission pede aprovação e respeita rejeição", async () => {
   assert.deepEqual(terminal.ran, ["echo a"]);
   assert.match(result.steps[1].error ?? "", /rejeitado/);
 });
+
+test("runMission executa ações estruturadas de arquivo", async () => {
+  const files = new Map<string, string>([["a.ts", "const a = 1;\n"]]);
+  const workspace = {
+    async read(path: string) { if (!files.has(path)) throw new Error("não existe"); return files.get(path)!; },
+    async write(path: string, content: string) { files.set(path, content); },
+    list: () => [...files.keys()]
+  };
+  const terminal = fakeTerminal();
+  const ai = fakeAi([
+    JSON.stringify([
+      { tool: "write", path: "src/novo.ts", content: "export const novo = 1;" },
+      { tool: "edit", path: "a.ts", search: "a = 1", replace: "a = 2" },
+      { tool: "read", path: "src/novo.ts" },
+      { tool: "done", summary: "arquivos prontos" }
+    ]),
+    "DONE"
+  ]);
+
+  const result = await runMission({
+    goal: "criar arquivo",
+    ai,
+    terminal,
+    workspace,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 4 },
+    plan: false
+  });
+
+  assert.equal(files.get("src/novo.ts"), "export const novo = 1;");
+  assert.equal(files.get("a.ts"), "const a = 2;\n");
+  assert.deepEqual(terminal.ran, []);
+  assert.equal(result.steps.length, 3);
+  assert.match(result.steps[2].output, /export const novo/);
+  assert.match(result.summary, /arquivos prontos/);
+});
+
+test("runMission recusa ação de arquivo com caminho inseguro", async () => {
+  const workspace = {
+    async read() { return ""; },
+    async write() { throw new Error("não deveria escrever"); }
+  };
+  const ai = fakeAi([
+    JSON.stringify([{ tool: "write", path: "../fora.ts", content: "x" }]),
+    "DONE"
+  ]);
+  const result = await runMission({
+    goal: "tentar sair",
+    ai,
+    terminal: fakeTerminal(),
+    workspace,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 2 },
+    plan: false
+  });
+  assert.match(result.steps[0].error ?? "", /Caminho inválido/);
+});

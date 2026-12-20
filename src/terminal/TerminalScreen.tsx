@@ -91,6 +91,7 @@ export default function TerminalScreen() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewMsg, setReviewMsg] = useState("");
   const [mergeConfirm, setMergeConfirm] = useState<number | null>(null);
+  const [pushReview, setPushReview] = useState<{ text: string; ok: boolean } | null>(null);
 
   // Missão
   const [goal, setGoal] = useState("");
@@ -202,6 +203,7 @@ export default function TerminalScreen() {
       });
       setImported({ owner, repo, branch, files });
       setWorkspaceFiles(files);
+      setPushReview(null);
       setVerification(null);
       setRepoMsg(`Importado: ${Object.keys(files).length} arquivo(s) de ${owner}/${repo} (${branch}) no /workspace.`);
       recordAudit("github-import", `${owner}/${repo} (${Object.keys(files).length} arquivos)`);
@@ -214,7 +216,7 @@ export default function TerminalScreen() {
     }
   }
 
-  async function pushToGitHub() {
+  async function pushToGitHub(options: { skipReview?: boolean } = {}) {
     if (!imported) { setPushMsg("Importe um repositório primeiro."); return; }
     if (githubBusy) return;
     const token = loadAiSettings().githubToken;
@@ -232,6 +234,51 @@ export default function TerminalScreen() {
         if (!(path in current)) changes.push({ path, before: before[path], after: null });
       }
       if (changes.length === 0) { setPushMsg("Nenhuma alteração para enviar."); return; }
+
+      // Portal de revisão final: a IA revisa o diff antes de abrir o PR.
+      if (!options.skipReview) {
+        setPushMsg("Revisando as alterações antes de enviar...");
+        let budget = 12000;
+        const diffText = changes.map(change => {
+          const diff = unifiedDiff(change.before ?? "", change.after ?? "", {
+            fromFile: `a/${change.path}`,
+            toFile: change.after === null ? "/dev/null" : `b/${change.path}`
+          });
+          const piece = diff.slice(0, Math.max(0, budget));
+          budget -= piece.length;
+          return piece;
+        }).join("\n");
+        try {
+          const response = await generateWithAi(
+            [
+              "Revise este diff antes de abrir um Pull Request.",
+              `Objetivo da missão: ${goal || "(não informado)"}`,
+              "",
+              diffText,
+              "",
+              "Responda na primeira linha exatamente OK se estiver tudo certo.",
+              "Caso contrário, liste só problemas reais (bugs, código incompleto, risco) de forma curta."
+            ].join("\n"),
+            {
+              maxTokens: 900,
+              temperature: 0.1,
+              systemPrompt: "Você é a NEXORA revisando código antes de um Pull Request. Seja objetiva e não invente problemas."
+            }
+          );
+          const text = response.text.trim();
+          const ok = /^OK\.?$/i.test(text.split("\n")[0]?.trim() ?? "");
+          setPushReview({ text, ok });
+          recordAudit("pull-request", `revisão final: ${ok ? "aprovada" : "com problemas"}`);
+          if (!ok) {
+            setPushMsg("A revisão final apontou problemas. Corrija ou use \"Enviar mesmo assim\".");
+            return;
+          }
+        } catch (error) {
+          setPushMsg(`Não foi possível revisar (${error instanceof Error ? error.message : "erro"}). Envie mesmo assim se quiser.`);
+          setPushReview({ text: "Revisão indisponível.", ok: false });
+          return;
+        }
+      }
 
       const branch = `nexora/missao-${Date.now().toString(36)}`;
       const created = await github.createBranch(imported.owner, imported.repo, imported.branch, branch);
@@ -543,6 +590,7 @@ export default function TerminalScreen() {
     setDiffs([]);
     setPushMsg("");
     setMissionPlan(resume?.plan ?? "");
+    setPushReview(null);
 
     const baseFiles = imported?.files ?? project?.files ?? {};
     const repo = imported ? repoKey(imported.owner, imported.repo) : "";
@@ -592,6 +640,11 @@ export default function TerminalScreen() {
                 setPendingCommand(command);
               }),
           shouldStop: () => stopRef.current,
+          workspace: {
+            read: path => linuxVm.readWorkspaceFile(path),
+            write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); },
+            list: () => Object.keys(baseFiles)
+          },
           ai: {
             generate: async (prompt, options) => {
               const res = await generateWithAi(prompt, {
@@ -1025,6 +1078,11 @@ export default function TerminalScreen() {
               <button className="small" onClick={() => void pushToGitHub()} disabled={!imported || githubBusy}>
                 <UploadCloud size={12} /> Enviar e abrir PR
               </button>
+              {pushReview && !pushReview.ok && (
+                <button className="danger small" onClick={() => void pushToGitHub({ skipReview: true })} disabled={!imported || githubBusy}>
+                  Enviar mesmo assim
+                </button>
+              )}
               <button className="small" onClick={() => void loadPullRequests()} disabled={!imported || githubBusy}>
                 <GitPullRequest size={12} /> PRs
               </button>
@@ -1034,6 +1092,14 @@ export default function TerminalScreen() {
             </div>
             {repoMsg && <p className="muted small">{repoMsg}</p>}
             {pushMsg && <p className="muted small">{pushMsg}</p>}
+            {pushReview && (
+              <details className="diff-details" open={!pushReview.ok}>
+                <summary className={pushReview.ok ? "ok-note" : "warn-note"}>
+                  Revisão final: {pushReview.ok ? "aprovada" : "problemas encontrados"}
+                </summary>
+                <pre className="lab-console" style={{ maxHeight: 200 }}>{pushReview.text}</pre>
+              </details>
+            )}
 
             {prs.length > 0 && (
               <div className="repo-list">

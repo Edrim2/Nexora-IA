@@ -140,6 +140,10 @@ export async function runChatTurn(
         autonomy: loadAutonomy(),
         files,
         shouldStop: () => options.signal?.aborted === true,
+        workspace: {
+          read: path => linuxVm.readWorkspaceFile(path),
+          write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
+        },
         onEvent: event => {
           options.onProgress?.(event);
           if (event.type === "command") lines.push(`$ ${event.text}`);

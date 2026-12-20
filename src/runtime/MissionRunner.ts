@@ -1,4 +1,5 @@
 import type { AutonomyConfig } from "./autonomy.ts";
+import { applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
 
 /**
  * NEXORA MISSIONS — a NEXORA agindo como o programador.
@@ -45,6 +46,12 @@ export interface MissionCheckpoint {
   plan: string;
 }
 
+export interface MissionFileWorkspace {
+  read(path: string): Promise<string>;
+  write(path: string, content: string): Promise<void>;
+  list?(): string[];
+}
+
 export interface MissionOptions {
   goal: string;
   ai: MissionAi;
@@ -63,6 +70,8 @@ export interface MissionOptions {
   checkpoint?: (state: MissionCheckpoint) => void;
   /** Portão de aprovação por comando (modo Pair). Sem ele, executa direto. */
   approveCommand?: (command: string) => Promise<boolean>;
+  /** Ferramentas de arquivo (write/edit/read) além do shell. */
+  workspace?: MissionFileWorkspace;
   onEvent?: (event: MissionEvent) => void;
   /** Retorna `true` para interromper a missão entre passos. */
   shouldStop?: () => boolean;
@@ -134,6 +143,17 @@ export function parseGitCloneCommand(command: string): GitCloneCommand | null {
   return { owner, repo, url: `https://github.com/${owner}/${repo}` };
 }
 
+function describeAction(action: MissionAction): string {
+  switch (action.tool) {
+    case "run": return `run ${action.command}`;
+    case "write": return `write ${action.path} (${action.content.length} chars)`;
+    case "edit": return `edit ${action.path}`;
+    case "read": return `read ${action.path}`;
+    case "done": return "done";
+    case "blocked": return "blocked";
+  }
+}
+
 export function isBlockedCommand(command: string): string | null {
   const clean = command.trim();
   if (!clean) return "Comando vazio.";
@@ -160,6 +180,16 @@ export function parseMissionCommand(text: string): { kind: "command" | "done" | 
   if (/^DONE\.?$/i.test(withoutPrompt)) return { kind: "done", value: "" };
   return { kind: "command", value: withoutPrompt };
 }
+
+const FILE_TOOLS_PROMPT = [
+  "Você também tem ferramentas de arquivo e pode responder com JSON em vez de shell:",
+  '{"tool":"write","path":"src/a.ts","content":"arquivo completo"},',
+  '{"tool":"edit","path":"src/a.ts","search":"trecho único","replace":"novo"},',
+  '{"tool":"read","path":"src/a.ts"},',
+  '{"tool":"run","command":"ls"},',
+  '{"tool":"done","summary":"..."}.',
+  "Prefira write/edit para criar ou alterar arquivos (sem problema de escape); use run para comandos."
+].join(" ");
 
 const MISSION_SYSTEM_PROMPT = [
   "Você é a NEXORA operando um terminal Linux real (BusyBox) como uma programadora autônoma.",
@@ -248,13 +278,88 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     let answer = "";
     try {
       answer = await options.ai.generate(prompt, {
-        systemPrompt: MISSION_SYSTEM_PROMPT,
-        maxTokens: 300
+        systemPrompt: options.workspace ? `${MISSION_SYSTEM_PROMPT} ${FILE_TOOLS_PROMPT}` : MISSION_SYSTEM_PROMPT,
+        maxTokens: options.workspace ? 2000 : 300
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       emit({ type: "error", text: message });
       return { ok: false, goal, steps, summary: `A IA falhou no passo ${step}: ${message}` };
+    }
+
+    // Ferramentas estruturadas: se a resposta trouxer ações JSON, executa.
+    const actionResult = parseMissionActions(answer);
+    const invalidJson = actionResult.errors.some(error => !error.startsWith("Nenhuma ação JSON"));
+    if (actionResult.actions.length === 0 && invalidJson) {
+      const message = actionResult.errors.slice(0, 3).join(" ");
+      const step = steps.length + 1;
+      steps.push({ step, command: "(formato inválido)", output: "", error: message });
+      emit({ type: "error", text: message, step });
+      lastOutput = message;
+      options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+      continue;
+    }
+    if (actionResult.actions.length > 0) {
+      let completed: string | null = null;
+      for (const action of actionResult.actions) {
+        if (action.tool === "done") { completed = action.summary || "Concluído."; break; }
+        if (action.tool === "blocked") {
+          emit({ type: "error", text: action.reason, step: steps.length + 1 });
+          steps.push({ step: steps.length + 1, command: "blocked", output: "", error: action.reason });
+          lastOutput = action.reason;
+          break;
+        }
+
+        const step = steps.length + 1;
+        const command = describeAction(action);
+        let output = "";
+        let error: string | undefined;
+
+        if (options.approveCommand && !(await options.approveCommand(command))) {
+          error = "Ação rejeitada pelo usuário.";
+        } else if (action.tool === "run") {
+          try {
+            output = await options.terminal.run(action.command, { timeoutMs: 120000 });
+            const exitMatch = output.match(/\[exit (\d+)\]\s*$/);
+            if (exitMatch && exitMatch[1] !== "0") error = `Comando saiu com código ${exitMatch[1]}.`;
+          } catch (err) {
+            error = err instanceof Error ? err.message : String(err);
+          }
+        } else if (!options.workspace) {
+          error = "Ferramentas de arquivo indisponíveis nesta missão.";
+        } else if (!isSafeRepoPath(action.path)) {
+          error = `Caminho inválido: ${action.path}`;
+        } else {
+          try {
+            if (action.tool === "read") {
+              output = (await options.workspace.read(action.path)).slice(0, 6000) || "(arquivo vazio)";
+            } else if (action.tool === "write") {
+              await options.workspace.write(action.path, action.content);
+              output = `arquivo escrito (${action.content.length} chars).`;
+            } else if (action.tool === "edit") {
+              const before = await options.workspace.read(action.path);
+              const edited = applyEdit(before, action.search, action.replace);
+              if (!edited.ok) error = edited.error;
+              else { await options.workspace.write(action.path, edited.content); output = "edição aplicada."; }
+            }
+          } catch (err) {
+            error = err instanceof Error ? err.message : String(err);
+          }
+        }
+
+        steps.push({ step, command, output, error });
+        emit({ type: "output", text: output || error || "(sem saída)", step });
+        if (error) emit({ type: "error", text: error, step });
+        lastOutput = output || error || "";
+        options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+      }
+
+      if (completed !== null) {
+        finalText = completed;
+        emit({ type: "done", text: completed, step: steps.length + 1 });
+        break;
+      }
+      continue;
     }
 
     const parsed = parseMissionCommand(answer);
