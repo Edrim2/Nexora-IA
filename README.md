@@ -211,6 +211,7 @@ Configurações → aba **IA · Configurações**:
 - **GitHub Copilot** — token do GitHub com acesso ao Copilot e modelo (padrão `gpt-4o`). Usa `https://api.githubcopilot.com`; o antigo GitHub Models foi descontinuado em 30/07/2026.
 - **Token do GitHub** (opcional) — usado pela autonomia para importar e enviar repositórios.
 - **Servidor próprio** — URL de um servidor compatível com `/api/chat`.
+- **OpenCode (agente)** — conecta ao servidor HTTP do OpenCode (o seu fork): URL, token opcional e diretório do projeto. Cada conversa vira uma sessão lá e o agente executa com as ferramentas dele; o chat mostra o selo **OpenCode mode**.
 - O antigo motor local (`llama.cpp` em `127.0.0.1:9931`) foi **removido** do app.
 
 Implementação:
@@ -219,6 +220,7 @@ Implementação:
 - `server/` (NEXORA CORE) — gateway que expõe `/v1/models` e `/v1/chat/completions`, valida a chave NEXORA e encaminha `nexora-1` para o backend OpenAI-compatible configurado. Pode rodar como Worker (Cloudflare) ou Node standalone em VPS/Docker (`server/Dockerfile` + `server/docker-compose.yml`). Guia: [`docs/nexora-provider.md`](docs/nexora-provider.md).
 - `CopilotEngine` — GitHub Copilot (`api.githubcopilot.com`) com token do GitHub e troca de token quando necessária; requisições nativas no Android via `aiFetch` (`CapacitorHttp`), sem erro de CORS.
 - `CloudEngine` — servidor próprio `/api/chat`.
+- `OpenCodeEngine` — agente do OpenCode via API V2 (`/api/session`, `/prompt`, `/wait`, `/message`).
 - `ProviderRegistry` / `NexoraCore`: provedor selecionado fica primeiro; `AutoProviderEngine` faz fallback real entre provedores disponíveis; sem provedor, lança erro — nada é simulado.
 - `aiSettings.ts` + `useAiSettings.ts` — persistência das escolhas em `localStorage` (`nexora.ai.settings.v1`), migração do token antigo.
 - O chat (`runChatTurn`), o Studio, a Pesquisa e o agente usam o provedor selecionado nas Configurações.

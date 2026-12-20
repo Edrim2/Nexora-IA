@@ -232,6 +232,52 @@ export default function AiSettingsTool() {
         </>
       )}
 
+      {draft.provider === "opencode" && (
+        <>
+          <label className="field">URL do servidor OpenCode
+            <input
+              value={draft.opencodeBaseUrl}
+              onChange={event => patch({ opencodeBaseUrl: event.target.value })}
+              placeholder="http://127.0.0.1:4096"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">Token do servidor (opcional se for local)
+            <input
+              type="password"
+              value={draft.opencodeToken}
+              onChange={event => patch({ opencodeToken: event.target.value })}
+              placeholder="token de pareamento"
+              autoComplete="off"
+            />
+          </label>
+          <label className="field">Diretório do projeto no servidor (opcional)
+            <input
+              value={draft.opencodeDirectory}
+              onChange={event => patch({ opencodeDirectory: event.target.value })}
+              placeholder="/caminho/do/repositorio"
+              autoComplete="off"
+              spellCheck={false}
+            />
+          </label>
+          <label className="field">Modelo do agente (providerID/modelID, opcional)
+            <input
+              list="nexora-ai-models"
+              value={draft.opencodeModel}
+              onChange={event => setModel(event.target.value)}
+              placeholder="ex.: github-copilot/gpt-4o"
+              spellCheck={false}
+            />
+          </label>
+          <p className="muted small">
+            Conecta ao servidor do OpenCode (o seu fork). Ele precisa estar rodando e acessível
+            (127.0.0.1 no celular ou HTTPS na VPS). Cada conversa vira uma sessão lá e o agente
+            executa com as ferramentas dele.
+          </p>
+        </>
+      )}
+
       {draft.provider === "custom" && (
         <>
           <label className="field">URL do servidor próprio

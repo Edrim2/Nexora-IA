@@ -5,10 +5,11 @@ import {
   NEXORA_PROVIDER_ID
 } from "./NexoraEngine.ts";
 import { COPILOT_DEFAULT_MODEL } from "./CopilotEngine.ts";
+import { OPENCODE_DEFAULT_BASE_URL } from "./OpenCodeEngine.ts";
 import { NexoraCore } from "../core/NexoraCore.ts";
 import type { GenerateOptions, GenerateResult } from "./types.ts";
 
-export type AiProviderId = "nexora" | "copilot" | "custom";
+export type AiProviderId = "nexora" | "copilot" | "custom" | "opencode";
 
 export const AI_SETTINGS_KEY = "nexora.ai.settings.v1";
 export const AI_SETTINGS_EVENT = "nexora:ai-settings";
@@ -32,6 +33,11 @@ export const AI_PROVIDER_OPTIONS: ReadonlyArray<{
     id: "custom",
     label: "Servidor próprio",
     description: "Qualquer servidor compatível com o contrato /api/chat."
+  },
+  {
+    id: "opencode",
+    label: "OpenCode (agente)",
+    description: "Agente completo do OpenCode via servidor HTTP (ferramentas próprias)."
   }
 ];
 
@@ -45,6 +51,10 @@ export interface AiSettings {
   customBaseUrl: string;
   customApiKey: string;
   customModel: string;
+  opencodeBaseUrl: string;
+  opencodeToken: string;
+  opencodeDirectory: string;
+  opencodeModel: string;
   /** Token do GitHub usado pela autonomia (importar/enviar repositórios). */
   githubToken: string;
   /** Permite a IA executar comandos no terminal Linux sem confirmação manual. */
@@ -61,6 +71,10 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   customBaseUrl: "",
   customApiKey: "",
   customModel: NEXORA_DEFAULT_MODEL,
+  opencodeBaseUrl: OPENCODE_DEFAULT_BASE_URL,
+  opencodeToken: "",
+  opencodeDirectory: "",
+  opencodeModel: "",
   githubToken: "",
   terminalAutonomy: true
 };
@@ -95,7 +109,8 @@ function normalizeCopilotModel(value: unknown): string {
 }
 
 export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unknown>> = {}): AiSettings {
-  const provider = input.provider === "copilot" || input.provider === "custom" || input.provider === "nexora"
+  const provider = input.provider === "copilot" || input.provider === "custom" ||
+    input.provider === "opencode" || input.provider === "nexora"
     ? input.provider
     : DEFAULT_AI_SETTINGS.provider;
 
@@ -109,6 +124,10 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     customBaseUrl: clean(input.customBaseUrl, ""),
     customApiKey: clean(input.customApiKey, ""),
     customModel: clean(input.customModel, "") || NEXORA_DEFAULT_MODEL,
+    opencodeBaseUrl: clean(input.opencodeBaseUrl, DEFAULT_AI_SETTINGS.opencodeBaseUrl) || DEFAULT_AI_SETTINGS.opencodeBaseUrl,
+    opencodeToken: clean(input.opencodeToken, ""),
+    opencodeDirectory: clean(input.opencodeDirectory, ""),
+    opencodeModel: clean(input.opencodeModel, ""),
     githubToken: clean(input.githubToken, ""),
     terminalAutonomy: typeof input.terminalAutonomy === "boolean"
       ? input.terminalAutonomy
@@ -119,6 +138,7 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
 export function getModelForProvider(settings: AiSettings, provider: AiProviderId = settings.provider): string {
   if (provider === "copilot") return settings.copilotModel;
   if (provider === "custom") return settings.customModel;
+  if (provider === "opencode") return settings.opencodeModel || "agente OpenCode";
   return settings.nexoraModel;
 }
 
@@ -130,6 +150,7 @@ export function withModelForProvider(
   const value = model.trim();
   if (provider === "copilot") return { ...settings, copilotModel: normalizeCopilotModel(value) };
   if (provider === "custom") return { ...settings, customModel: value || DEFAULT_AI_SETTINGS.customModel };
+  if (provider === "opencode") return { ...settings, opencodeModel: value };
   return { ...settings, nexoraModel: value || NEXORA_DEFAULT_MODEL };
 }
 
@@ -210,7 +231,11 @@ export function createConfiguredCore(settings: AiSettings = loadAiSettings()): N
     copilotModel: settings.copilotModel,
     cloudBaseUrl: settings.customBaseUrl,
     cloudModel: settings.customModel,
-    cloudApiKey: settings.customApiKey
+    cloudApiKey: settings.customApiKey,
+    opencodeBaseUrl: settings.opencodeBaseUrl,
+    opencodeToken: settings.opencodeToken,
+    opencodeDirectory: settings.opencodeDirectory,
+    opencodeModel: settings.opencodeModel
   }));
 }
 

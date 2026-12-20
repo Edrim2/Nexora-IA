@@ -1,4 +1,5 @@
 import { CloudEngine } from "./CloudEngine.ts";
+import { OpenCodeEngine } from "./OpenCodeEngine.ts";
 import { CopilotEngine } from "./CopilotEngine.ts";
 import {
   NEXORA_DEFAULT_BASE_URL,
@@ -98,6 +99,11 @@ export interface DefaultRegistryOptions {
   cloudBaseUrl?: string;
   cloudModel?: string;
   cloudApiKey?: string;
+  /** Servidor do OpenCode (agente). */
+  opencodeBaseUrl?: string;
+  opencodeToken?: string;
+  opencodeDirectory?: string;
+  opencodeModel?: string;
   /** Alias legado. */
   defaultId?: string;
 }
@@ -139,6 +145,19 @@ export function createDefaultRegistry(options: DefaultRegistryOptions = {}): Pro
         baseUrl: options.cloudBaseUrl,
         model: options.cloudModel,
         apiKey: options.cloudApiKey
+      })
+    },
+    {
+      id: "opencode",
+      label: "OpenCode (agente)",
+      kind: "custom",
+      cost: "free",
+      offline: false,
+      engine: new OpenCodeEngine({
+        baseUrl: options.opencodeBaseUrl,
+        token: options.opencodeToken,
+        directory: options.opencodeDirectory,
+        model: options.opencodeModel
       })
     }
   ];

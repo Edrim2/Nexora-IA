@@ -161,6 +161,10 @@ export function createNexoraCore(options: {
   cloudBaseUrl?: string;
   cloudModel?: string;
   cloudApiKey?: string;
+  opencodeBaseUrl?: string;
+  opencodeToken?: string;
+  opencodeDirectory?: string;
+  opencodeModel?: string;
 } = {}): NexoraCore {
   return new NexoraCore(createDefaultRegistry(options));
 }

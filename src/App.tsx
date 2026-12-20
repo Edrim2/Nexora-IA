@@ -56,6 +56,7 @@ export default function App() {
     "Verificando provedor de IA..."
   );
   const [aiProviderLabel, setAiProviderLabel] = useState("NEXORA");
+  const [aiProviderId, setAiProviderId] = useState("nexora");
   const [aiModel, setAiModel] = useState("nexora-1");
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
@@ -143,6 +144,7 @@ export default function App() {
         if (!active) return;
         const model = getModelForProvider(aiSettings, (effective?.id as AiProviderId) ?? aiSettings.provider);
         setAiProviderLabel(effective?.label ?? aiSettings.provider);
+        setAiProviderId(effective?.id ?? aiSettings.provider);
         setAiModel(model);
         setAiConfigured(Boolean(effective?.available));
         setAiStatusMessage(
@@ -495,7 +497,9 @@ export default function App() {
 
           <div className="top-status">
             <i />
-            <span>{aiConfigured ? `IA · ${aiProviderLabel}` : "IA não configurada"}</span>
+            <span>{aiProviderId === "opencode"
+              ? "OpenCode mode"
+              : aiConfigured ? `IA · ${aiProviderLabel}` : "IA não configurada"}</span>
           </div>
         </header>
 
@@ -665,9 +669,11 @@ export default function App() {
                 <span>ASSISTENTE</span>
                 <span className="offline">
                   <i />
-                  {aiConfigured
-                    ? `IA VIA ${aiProviderLabel.toUpperCase()}`
-                    : "PROVEDOR DE IA NÃO CONFIGURADO"}
+                  {aiProviderId === "opencode"
+                    ? <span className="opencode-badge"><TerminalSquare size={11} /> OpenCode mode</span>
+                    : aiConfigured
+                      ? `IA VIA ${aiProviderLabel.toUpperCase()}`
+                      : "PROVEDOR DE IA NÃO CONFIGURADO"}
                 </span>
               </div>
 

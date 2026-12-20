@@ -229,3 +229,30 @@ Arquivos: `src/runtime/autonomy.ts` (configuração persistida em
   (`agent/src/serve.ts`) com toolchain real; a VM embutida é BusyBox.
 - Cada repositório guarda uma memória curta (`src/runtime/repoMemory.ts`) e as
   ações ficam em um log de auditoria local (`src/runtime/auditLog.ts`).
+
+## OpenCode (agente)
+
+Além dos provedores de modelo, o app pode conversar com um **agente** rodando no
+servidor do OpenCode (seu fork). Contrato V2 usado por `src/ai/OpenCodeEngine.ts`:
+
+| Passo | Rota |
+| --- | --- |
+| Abrir/reusar sessão por conversa | `POST /api/session` |
+| (Opcional) trocar modelo | `POST /api/session/{id}/model` `{ model: { providerID, id } }` |
+| Enviar mensagem | `POST /api/session/{id}/prompt` `{ text }` |
+| Esperar terminar | `POST /api/experimental/session/{id}/wait` |
+| Ler resposta | `GET /api/session/{id}/message` |
+
+- Configuração em **Configurações → IA → OpenCode (agente)**: URL do servidor
+  (padrão `http://127.0.0.1:4096`), token opcional (enviado como `Bearer`; em
+  localhost não é obrigatório), diretório do projeto e modelo `providerID/modelID`.
+- A resposta é o texto das mensagens `assistant` geradas depois do prompt. Se a
+  sessão terminar com `idle` de `outcome: failed`, o erro real é mostrado - nunca
+  uma resposta inventada.
+- Cada conversa usa uma sessão própria (chave pelo id da conversa); o histórico
+  recente só é enviado na primeira mensagem, porque a sessão já guarda o resto.
+- O servidor precisa estar rodando e acessível: `127.0.0.1` no celular ou HTTPS
+  na VPS/PC. Não exponha sem autenticação.
+- Limite atual: o app envia prompt e lê o resultado ao final (sem streaming de
+  eventos nem aprovação de ferramentas pela interface); o agente usa as
+  permissões configuradas no próprio OpenCode.

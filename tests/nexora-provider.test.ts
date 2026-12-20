@@ -140,11 +140,11 @@ test("registro padrão: NEXORA é o provedor padrão e local foi removido", () =
   assert.equal(registry.has("copilot"), true);
   assert.equal(registry.has("custom"), true);
   assert.equal(registry.has("local"), false);
-  assert.deepEqual(registry.list().map(item => item.id), ["nexora", "copilot", "custom"]);
+  assert.deepEqual(registry.list().map(item => item.id), ["nexora", "copilot", "custom", "opencode"]);
 
   const selected = createDefaultRegistry({ provider: "copilot", copilotToken: "ghp_x" });
   assert.equal(selected.getDefault()?.id, "copilot");
-  assert.deepEqual(selected.list().map(item => item.id), ["copilot", "nexora", "custom"]);
+  assert.deepEqual(selected.list().map(item => item.id), ["copilot", "nexora", "custom", "opencode"]);
 
   const core = createNexoraCore();
   assert.equal(core.getDefaultProviderId(), "nexora");
