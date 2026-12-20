@@ -491,3 +491,8 @@ button.pill:hover{border-color:#2a5a4e;color:#dffcf4}
 .send.stop{background:#3a1d24;border-color:#5a2a32;color:#f0b8c0}
 .code-input{min-height:46px;max-height:140px;resize:vertical;background:#0b0f13}
 .opencode-badge{display:inline-flex;align-items:center;gap:5px;padding:2px 7px;border:1px solid #274a63;border-radius:999px;background:#081520;color:#8fd6ff;font-size:8px;letter-spacing:.6px;text-transform:uppercase}
+.repo-row a{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;color:inherit;text-decoration:none}
+.repo-row a b{font-size:10px;color:#eee4fa;overflow-wrap:anywhere}
+.repo-row a small{font-size:9px;color:#8d8499}
+.repo-row a:hover b{color:#7cf7d4}
+.review-card{border:1px solid #274a63;border-radius:10px;padding:10px;background:#08131a;display:flex;flex-direction:column;gap:8px}

@@ -17,7 +17,7 @@ import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts
 import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
 import {
   GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier,
-  planVerification, runStaticChecks,
+  planVerification, runStaticChecks, buildPrReviewPrompt, formatPrReviewComment, PR_REVIEW_SYSTEM_PROMPT,
   type GitHubIssue, type GitHubPullRequest, type VerificationSummary
 } from "../devintelligence/index.ts";
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
@@ -69,6 +69,10 @@ export default function TerminalScreen() {
   const [issues, setIssues] = useState<GitHubIssue[]>([]);
   const [githubBusy, setGithubBusy] = useState(false);
   const [pushMsg, setPushMsg] = useState("");
+  const [reviewPr, setReviewPr] = useState<GitHubPullRequest | null>(null);
+  const [reviewText, setReviewText] = useState("");
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewMsg, setReviewMsg] = useState("");
 
   // Missão
   const [goal, setGoal] = useState("");
@@ -263,6 +267,48 @@ export default function TerminalScreen() {
       setPushMsg(error instanceof Error ? error.message : "Falha ao listar issues.");
     } finally {
       setGithubBusy(false);
+    }
+  }
+
+  async function generatePrReview(pr: GitHubPullRequest) {
+    if (!imported || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewPr(pr);
+    setReviewText("");
+    setReviewMsg("");
+    try {
+      const files = await github.listPullRequestFiles(imported.owner, imported.repo, pr.number, 30);
+      if (files.length === 0) throw new Error("Nenhum arquivo alterado nesse PR.");
+      const response = await generateWithAi(buildPrReviewPrompt(pr, files), {
+        maxTokens: 1200,
+        temperature: 0.2,
+        systemPrompt: PR_REVIEW_SYSTEM_PROMPT
+      });
+      setReviewText(response.text.trim());
+    } catch (error) {
+      setReviewMsg(error instanceof Error ? error.message : "Falha ao revisar o PR.");
+    } finally {
+      setReviewBusy(false);
+    }
+  }
+
+  async function publishPrReview() {
+    if (!imported || !reviewPr || !reviewText.trim() || reviewBusy) return;
+    setReviewBusy(true);
+    setReviewMsg("");
+    try {
+      await github.commentOnPullRequest(
+        imported.owner,
+        imported.repo,
+        reviewPr.number,
+        formatPrReviewComment(reviewText)
+      );
+      setReviewMsg(`Comentário publicado no PR #${reviewPr.number}.`);
+      recordAudit("pull-request", `revisão publicada no #${reviewPr.number}`);
+    } catch (error) {
+      setReviewMsg(error instanceof Error ? error.message : "Falha ao publicar o comentário.");
+    } finally {
+      setReviewBusy(false);
     }
   }
 
@@ -796,10 +842,41 @@ export default function TerminalScreen() {
             {prs.length > 0 && (
               <div className="repo-list">
                 {prs.map(pr => (
-                  <a key={pr.number} className="repo-row" href={pr.htmlUrl} target="_blank" rel="noreferrer">
-                    <span><b>#{pr.number} {pr.title}</b><small>{pr.head} → {pr.base}</small></span>
-                  </a>
+                  <div key={pr.number} className="repo-row">
+                    <a href={pr.htmlUrl} target="_blank" rel="noreferrer">
+                      <b>#{pr.number} {pr.title}</b>
+                      <small>{pr.head} → {pr.base}</small>
+                    </a>
+                    <button className="small" onClick={() => void generatePrReview(pr)} disabled={reviewBusy}>
+                      Revisar
+                    </button>
+                  </div>
                 ))}
+              </div>
+            )}
+
+            {reviewPr && (
+              <div className="review-card">
+                <div className="panel-head">
+                  <b>Revisão do PR #{reviewPr.number}</b>
+                  <button className="small" onClick={() => { setReviewPr(null); setReviewText(""); setReviewMsg(""); }}>
+                    Fechar
+                  </button>
+                </div>
+                {reviewText ? (
+                  <pre className="lab-console" style={{ maxHeight: 220 }}>{reviewText}</pre>
+                ) : (
+                  <p className="muted small">{reviewBusy ? "Analisando o PR..." : "(sem revisão)"}</p>
+                )}
+                <div className="row">
+                  <button className="primary small" onClick={() => void publishPrReview()} disabled={reviewBusy || !reviewText.trim()}>
+                    Publicar comentário
+                  </button>
+                  <button className="small" onClick={() => void generatePrReview(reviewPr)} disabled={reviewBusy}>
+                    Gerar de novo
+                  </button>
+                </div>
+                {reviewMsg && <p className="muted small">{reviewMsg}</p>}
               </div>
             )}
 

@@ -4,7 +4,12 @@
  */
 import { getAiCore } from "../ai/aiSettings.ts";
 import type { NexoraCore } from "../core/NexoraCore.ts";
-import type { ChatMessage } from "../ai/types.ts";
+import type {
+  ChatMessage,
+  GenerateEvent,
+  PermissionDecision,
+  PermissionRequestView
+} from "../ai/types.ts";
 import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
@@ -35,6 +40,11 @@ export interface ChatTurnOptions {
   fetcher?: PageFetcher;
   /** Arquivos de texto anexados à mensagem (enviados no prompt, não no histórico). */
   attachments?: ChatAttachment[];
+  /** Atualizações ao vivo do provedor (agente).
+   */
+  onEngineEvent?: (event: GenerateEvent) => void;
+  /** Decide permissões pedidas pelo agente. */
+  requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
   /** Recebe os passos da missão autônoma em tempo real. */
   onProgress?: (event: MissionEvent) => void;
 }
@@ -203,7 +213,9 @@ export async function runChatTurn(
       history: options.history.map(({ role, content }) => ({ role, content })),
       signal: options.signal,
       maxTokens: options.maxTokens,
-      systemPrompt: buildSystemPrompt(loadFacts(options.store))
+      systemPrompt: buildSystemPrompt(loadFacts(options.store)),
+      onEvent: options.onEngineEvent,
+      requestPermission: options.requestPermission
     },
     // Provedor escolhido nas Configurações (padrão: NEXORA próprio) com fallback real.
     "auto"

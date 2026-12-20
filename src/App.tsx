@@ -11,8 +11,8 @@ import {
   type Conversation, type StoredMessage, deleteConversation, loadConversations,
   newConversationId, saveConversations, titleFrom, upsertConversation
 } from "./chat/conversations.ts";
-import type { ChatMessage } from "./ai/types";
-import { CHAT_DEFAULT_MAX_TOKENS, trimHistory } from "./ai/localAiContract.ts";
+import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
+import { estimateMaxTokens, trimHistory } from "./ai/localAiContract.ts";
 
 import Studio from "./studio/Studio";
 import Research from "./research/Research";
@@ -60,6 +60,9 @@ export default function App() {
   const [aiModel, setAiModel] = useState("nexora-1");
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
+  const [liveEvents, setLiveEvents] = useState<string[]>([]);
+  const [permissionRequest, setPermissionRequest] = useState<PermissionRequestView | null>(null);
+  const permissionResolver = useRef<((decision: PermissionDecision) => void) | null>(null);
   const [attachError, setAttachError] = useState("");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -72,7 +75,6 @@ export default function App() {
 
   const endRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
-  const [maxTokens, setMaxTokens] = useState<number>(CHAT_DEFAULT_MAX_TOKENS);
 
   const title =
     sections.find(item => item.id === section)?.label ?? "Conversar";
@@ -214,6 +216,8 @@ export default function App() {
     abortRef.current = controller;
 
     const history = trimHistory([...(historyOverride ?? messages)]);
+    // O limite de tokens é decidido pelo app a partir do tamanho real da conversa.
+    const autoMaxTokens = estimateMaxTokens(history, content);
 
     const shown = files.length > 0
       ? `${content}\n\n${files.map(file => `📎 ${file.name}`).join("\n")}`
@@ -228,6 +232,8 @@ export default function App() {
     setAttachments([]);
     setError("");
     setMissionLog([]);
+    setLiveEvents([]);
+    setPermissionRequest(null);
     setLoading(true);
 
     try {
@@ -236,9 +242,14 @@ export default function App() {
         {
           history,
           signal: controller.signal,
-          maxTokens,
+          maxTokens: autoMaxTokens,
           attachments: files,
-          onProgress: event => setMissionLog(previous => [...previous, event])
+          onProgress: event => setMissionLog(previous => [...previous, event]),
+          onEngineEvent: (event: GenerateEvent) => setLiveEvents(previous => [...previous.slice(-11), event.text]),
+          requestPermission: (request: PermissionRequestView) => new Promise<PermissionDecision>(resolve => {
+            permissionResolver.current = resolve;
+            setPermissionRequest(request);
+          })
         }
       );
 
@@ -296,6 +307,13 @@ export default function App() {
       }
     }
     setAttachments(previous => [...previous, ...next].slice(0, 5));
+  }
+
+  function resolvePermission(decision: PermissionDecision) {
+    const resolver = permissionResolver.current;
+    permissionResolver.current = null;
+    setPermissionRequest(null);
+    resolver?.(decision);
   }
 
   function retryLast() {
@@ -607,6 +625,29 @@ export default function App() {
                             ))}
                           </div>
                         )}
+
+                        {liveEvents.length > 0 && (
+                          <div className="live-events">
+                            {liveEvents.map((text, index) => (
+                              <div key={index} className="live-event">{text}</div>
+                            ))}
+                          </div>
+                        )}
+
+                        {permissionRequest && (
+                          <div className="permission-card">
+                            <div className="permission-head">
+                              <b>OpenCode pede permissão</b>
+                              <span>{permissionRequest.action} {permissionRequest.resources.join(" ")}</span>
+                            </div>
+                            {permissionRequest.message && <p className="muted small">{permissionRequest.message}</p>}
+                            <div className="row">
+                              <button className="primary small" onClick={() => resolvePermission("once")}>Aprovar uma vez</button>
+                              <button className="small" onClick={() => resolvePermission("always")}>Sempre</button>
+                              <button className="danger small" onClick={() => resolvePermission("reject")}>Rejeitar</button>
+                            </div>
+                          </div>
+                        )}
                       </div>
                     </div>
                   )}
@@ -739,28 +780,6 @@ export default function App() {
                       ? "NEXORA está processando..."
                       : `Provedor: ${aiProviderLabel} · modelo: ${aiModel}`}
 
-                    <label
-                      className="tokens"
-                      title="Menos tokens = resposta mais rápida"
-                    >
-                      tokens
-                      <input
-                        type="number"
-                        min={1}
-                        max={4096}
-                        step={16}
-                        value={maxTokens}
-                        onChange={e => setMaxTokens(
-                          Math.max(
-                            1,
-                            Math.min(
-                              4096,
-                              Number(e.target.value) || CHAT_DEFAULT_MAX_TOKENS
-                            )
-                          )
-                        )}
-                      />
-                    </label>
                   </span>
 
                   {loading ? (

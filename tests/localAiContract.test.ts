@@ -12,6 +12,7 @@ import {
   buildLocalAIRequest,
   extractModel,
   extractText,
+  estimateMaxTokens,
   extractUsage,
   sanitizeHistory,
   toLlamaCppChatBody,
@@ -127,4 +128,24 @@ test("Kotlin e TS aplicam as mesmas constantes", async () => {
   // contrato único: não lê mais `payload`
   assert.ok(!/call\.getString\("prompt"\)[\s\S]*payload/.test(kotlin));
   assert.ok(kotlin.includes("O campo legado 'payload' não é mais suportado."));
+});
+
+test("estimateMaxTokens cresce com a conversa e respeita os limites", () => {
+  const curto = estimateMaxTokens([], "oi");
+  assert.ok(curto >= 256, String(curto));
+
+  // Conversa longa: reserva mais espaço para a resposta.
+  const longo = estimateMaxTokens(
+    Array.from({ length: 10 }, () => ({ content: "x".repeat(4000) })),
+    "y".repeat(2000)
+  );
+  assert.ok(longo > curto);
+  assert.equal(longo, MAX_TOKENS);
+
+  // Nunca abaixo do mínimo nem acima do máximo do contrato.
+  assert.equal(estimateMaxTokens([], "", { min: 10, reserve: 128 }), 128);
+  assert.equal(estimateMaxTokens([{ content: "x".repeat(1_000_000) }], ""), MAX_TOKENS);
+
+  // Múltiplo de 64 para os provedores.
+  assert.equal(curto % 64, 0);
 });

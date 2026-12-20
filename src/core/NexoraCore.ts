@@ -14,7 +14,10 @@ import {
   EngineUnavailableError,
   type ChatMessage,
   type EngineMode,
-  type GenerateResult
+  type GenerateEvent,
+  type GenerateResult,
+  type PermissionDecision,
+  type PermissionRequestView
 } from "../ai/types.ts";
 
 /**
@@ -65,6 +68,8 @@ export interface GenerateOptionsInput {
   systemPrompt?: string;
   requestId?: string;
   model?: string;
+  onEvent?: (event: GenerateEvent) => void;
+  requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
 }
 
 
@@ -118,7 +123,9 @@ export class NexoraCore {
       temperature: options.temperature,
       systemPrompt: options.systemPrompt,
       requestId: options.requestId,
-      model: options.model
+      model: options.model,
+      onEvent: options.onEvent,
+      requestPermission: options.requestPermission
     };
 
     if (mode === "auto") {

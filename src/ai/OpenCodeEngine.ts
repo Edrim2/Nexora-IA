@@ -2,7 +2,9 @@ import type {
   AIEngine,
   ChatMessage,
   GenerateOptions,
-  GenerateResult
+  GenerateResult,
+  PermissionDecision,
+  PermissionRequestView
 } from "./types.ts";
 import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
 
@@ -11,15 +13,19 @@ import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
  *
  * Diferente de um modelo puro: do outro lado existe um agente completo rodando
  * no servidor do OpenCode, com ferramentas próprias. Cada conversa vira uma
- * sessão (`POST /api/session`), a mensagem é enviada por `/prompt`, espera-se a
- * execução terminar (`/wait`) e a resposta é lida em `/message`.
+ * sessão (`POST /api/session`), a mensagem é enviada por `/prompt` e a resposta
+ * é acompanhada por polling de `/message` (o CapacitorHttp não faz streaming),
+ * emitindo ferramentas e texto em tempo real via `onEvent`.
  *
- * Contrato V2: /api/session, /api/session/{id}/prompt, /wait, /message, /model.
- * O servidor pode rodar no próprio aparelho (127.0.0.1) ou em outro computador.
+ * Permissões pedidas pelo agente aparecem em `/permission` e podem ser
+ * respondidas pela interface (`requestPermission`) ou ficam pendentes.
+ *
+ * Contrato V2: /api/session, /prompt, /message, /permission, /model.
  */
 export const OPENCODE_PROVIDER_ID = "opencode";
 export const OPENCODE_DEFAULT_BASE_URL = "http://127.0.0.1:4096";
 export const OPENCODE_DEFAULT_TIMEOUT_MS = 300000;
+const DEFAULT_POLL_MS = 1200;
 
 export interface OpenCodeEngineConfig {
   baseUrl?: string;
@@ -29,6 +35,7 @@ export interface OpenCodeEngineConfig {
   /** Modelo no formato `providerID/modelID` (opcional). */
   model?: string;
   timeoutMs?: number;
+  pollIntervalMs?: number;
 }
 
 interface SessionCreateResponse {
@@ -49,12 +56,27 @@ interface MessagesResponse {
   data?: unknown;
 }
 
+interface PermissionListResponse {
+  data?: unknown;
+}
+
 interface ModelListResponse {
   data?: unknown;
 }
 
+interface PermissionRequest {
+  id?: unknown;
+  action?: unknown;
+  resources?: unknown;
+  message?: unknown;
+}
+
 function trimSlash(value: string): string {
   return value.trim().replace(/\/+$/, "");
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise(resolve => setTimeout(resolve, ms));
 }
 
 function errorMessageFrom(payload: unknown, status: number): string {
@@ -67,24 +89,31 @@ function errorMessageFrom(payload: unknown, status: number): string {
       if (typeof nested === "string" && nested.trim()) return nested.trim();
     }
   }
-  return `OpenCode respondeu HTTP ${status}.`;
+  return status > 0 ? `OpenCode respondeu HTTP ${status}.` : "OpenCode retornou um erro.";
 }
 
-function extractAssistantText(messages: readonly SessionMessageInfo[]): string {
-  const parts: string[] = [];
-  for (const message of messages) {
-    if (message.type !== "assistant") continue;
-    const content = Array.isArray(message.content) ? message.content : [];
-    const texts = content
-      .map(item => {
-        if (!item || typeof item !== "object") return "";
-        const record = item as Record<string, unknown>;
-        return record.type === "text" && typeof record.text === "string" ? record.text : "";
-      })
-      .filter(Boolean);
-    if (texts.length > 0) parts.push(texts.join("\n"));
-  }
-  return parts.join("\n\n").trim();
+function assistantText(message: SessionMessageInfo): string {
+  const content = Array.isArray(message.content) ? message.content : [];
+  return content
+    .map(item => {
+      if (!item || typeof item !== "object") return "";
+      const record = item as Record<string, unknown>;
+      return record.type === "text" && typeof record.text === "string" ? record.text : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+}
+
+function toolNames(message: SessionMessageInfo): Array<{ id: string; name: string }> {
+  const content = Array.isArray(message.content) ? message.content : [];
+  return content.flatMap((item, index) => {
+    if (!item || typeof item !== "object") return [];
+    const record = item as Record<string, unknown>;
+    if (record.type !== "tool") return [];
+    const id = typeof record.id === "string" ? record.id : `${index}`;
+    const name = typeof record.name === "string" ? record.name : "ferramenta";
+    return [{ id, name }];
+  });
 }
 
 export class OpenCodeEngine implements AIEngine {
@@ -95,6 +124,7 @@ export class OpenCodeEngine implements AIEngine {
   private readonly directory: string;
   private readonly model: string;
   private readonly timeoutMs: number;
+  private readonly pollMs: number;
   /** chave da conversa -> id da sessão no OpenCode */
   private readonly sessions = new Map<string, string>();
   private readonly seeded = new Set<string>();
@@ -105,6 +135,7 @@ export class OpenCodeEngine implements AIEngine {
     this.directory = (config.directory ?? "").trim();
     this.model = (config.model ?? "").trim();
     this.timeoutMs = config.timeoutMs ?? OPENCODE_DEFAULT_TIMEOUT_MS;
+    this.pollMs = Math.max(1, config.pollIntervalMs ?? DEFAULT_POLL_MS);
   }
 
   private isLocal(): boolean {
@@ -201,21 +232,17 @@ export class OpenCodeEngine implements AIEngine {
     const text = pieces.join("\n\n");
     this.seeded.add(key);
 
-    const sentAt = Date.now();
     await this.requestJson("POST", `/api/session/${encoded}/prompt`, { text }, options.signal);
 
+    let turn: SessionMessageInfo[] = [];
+    let idle: SessionMessageInfo | undefined;
     try {
-      await this.waitForIdle(encoded, options.signal);
+      ({ turn, idle } = await this.watch(sessionId, options));
     } catch (error) {
-      // Cancelou: pede ao servidor para interromper a execução.
       await this.request("POST", `/api/session/${encoded}/interrupt`, undefined).catch(() => undefined);
       throw error;
     }
 
-    const messages = await this.readMessages(encoded, options.signal);
-    const turn = messagesAfterPrompt(messages, text, sentAt);
-
-    const idle = [...turn].reverse().find(message => message.type === "idle");
     if (idle?.outcome === "failed") {
       throw new Error(`OpenCode falhou: ${errorMessageFrom(idle.error, 0)}`);
     }
@@ -223,31 +250,121 @@ export class OpenCodeEngine implements AIEngine {
       throw new DOMException("Execução interrompida.", "AbortError");
     }
 
-    const answer = extractAssistantText(turn);
+    const answer = turn.filter(message => message.type === "assistant").map(assistantText).filter(Boolean).join("\n\n").trim();
     if (!answer) {
       const assistantError = turn.find(message => message.type === "assistant" && message.error);
       if (assistantError) throw new Error(`OpenCode falhou: ${errorMessageFrom(assistantError.error, 0)}`);
       throw new Error("OpenCode não retornou uma resposta de texto.");
     }
 
-    return {
-      text: answer,
-      provider: "cloud",
-      model: this.model || "opencode"
-    };
+    return { text: answer, provider: "cloud", model: this.model || "opencode" };
   }
 
-  private async waitForIdle(sessionId: string, signal?: AbortSignal): Promise<void> {
-    const response = await this.request("POST", `/api/experimental/session/${sessionId}/wait`, undefined, signal);
-    if (response.ok) return;
-    const payload = await response.json().catch(() => null);
-    throw new Error(errorMessageFrom(payload, response.status));
+  /** Acompanha a execução por polling, emitindo eventos e tratando permissões. */
+  private async watch(
+    sessionId: string,
+    options: GenerateOptions
+  ): Promise<{ turn: SessionMessageInfo[]; idle?: SessionMessageInfo }> {
+    const encoded = encodeURIComponent(sessionId);
+    const deadline = Date.now() + this.timeoutMs;
+    const seenTools = new Set<string>();
+    const textLengths = new Map<string, number>();
+    const handledPermissions = new Set<string>();
+    let pendingPermissions = 0;
+    let poll = 0;
+
+    while (Date.now() < deadline) {
+      if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+      await sleep(this.pollMs);
+      if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+
+      const messages = await this.readMessages(encoded, options.signal);
+      const turn = messagesAfterPrompt(messages);
+
+      for (const message of turn) {
+        if (message.type !== "assistant") continue;
+        const id = typeof message.id === "string" ? message.id : "assistant";
+
+        for (const tool of toolNames(message)) {
+          const toolKey = `${id}:${tool.id}`;
+          if (seenTools.has(toolKey)) continue;
+          seenTools.add(toolKey);
+          options.onEvent?.({ kind: "tool", text: `Ferramenta: ${tool.name}` });
+        }
+
+        const full = assistantText(message);
+        const previous = textLengths.get(id) ?? 0;
+        if (full.length > previous) {
+          textLengths.set(id, full.length);
+          options.onEvent?.({ kind: "text", text: full.slice(previous) });
+        }
+      }
+
+      // Permissões pendentes (consulta a cada 2 polls).
+      if (poll++ % 2 === 0) {
+        const permissions = await this.readPermissions(encoded, options.signal);
+        pendingPermissions = permissions.length;
+        for (const permission of permissions) {
+          const id = typeof permission.id === "string" ? permission.id : "";
+          if (!id || handledPermissions.has(id)) continue;
+          handledPermissions.add(id);
+
+          const action = typeof permission.action === "string" ? permission.action : "ação";
+          const resources = Array.isArray(permission.resources)
+            ? permission.resources.filter((item): item is string => typeof item === "string")
+            : [];
+          const message = typeof permission.message === "string" ? permission.message : undefined;
+
+          options.onEvent?.({
+            kind: "permission",
+            text: `${action} ${resources.join(" ")}`.trim(),
+            requestId: id
+          });
+
+          if (options.requestPermission) {
+            const view: PermissionRequestView = { id, action, resources, message };
+            let decision: PermissionDecision;
+            try {
+              decision = await options.requestPermission(view);
+            } catch {
+              decision = "reject";
+            }
+            if (options.signal?.aborted) throw new DOMException("Operação cancelada.", "AbortError");
+            await this.requestJson(
+              "POST",
+              `/api/session/${encoded}/permission/${encodeURIComponent(id)}/reply`,
+              { decision },
+              options.signal
+            ).catch(() => undefined);
+            if (decision !== "reject") pendingPermissions = Math.max(0, pendingPermissions - 1);
+          }
+        }
+      }
+
+      const idle = [...turn].reverse().find(message => message.type === "idle");
+      if (idle) return { turn, idle };
+    }
+
+    throw new Error(
+      pendingPermissions > 0
+        ? `OpenCode: tempo esgotado com ${pendingPermissions} permissão(ões) pendente(s). Aprove no OpenCode ou configure as permissões.`
+        : "OpenCode: tempo esgotado esperando a resposta."
+    );
   }
 
   private async readMessages(sessionId: string, signal?: AbortSignal): Promise<SessionMessageInfo[]> {
     const payload = await this.requestJson<MessagesResponse>("GET", `/api/session/${sessionId}/message`, undefined, signal);
     return Array.isArray(payload.data)
       ? payload.data.filter((item): item is SessionMessageInfo => !!item && typeof item === "object")
+      : [];
+  }
+
+  private async readPermissions(sessionId: string, signal?: AbortSignal): Promise<PermissionRequest[]> {
+    const response = await this.request("GET", `/api/session/${sessionId}/permission`, undefined, signal);
+    if (!response.ok) return [];
+    const payload = await response.json().catch(() => null) as PermissionListResponse | null;
+    return Array.isArray(payload?.data)
+      ? payload.data.filter((item): item is PermissionRequest => !!item && typeof item === "object")
       : [];
   }
 
@@ -277,17 +394,10 @@ function formatHistory(history: readonly ChatMessage[]): string {
   return `Histórico recente:\n${lines.join("\n")}`;
 }
 
-/** Mensagens geradas depois do nosso prompt (pela posição do texto ou pelo horário). */
-function messagesAfterPrompt(
-  messages: readonly SessionMessageInfo[],
-  sentText: string,
-  sentAt: number
-): SessionMessageInfo[] {
-  const lastUser = [...messages].map(message => message.type).lastIndexOf("user");
-  if (lastUser !== -1) return messages.slice(lastUser + 1);
-
-  return messages.filter(message => {
-    const created = typeof message.time?.created === "number" ? message.time.created : 0;
-    return created >= sentAt - 2000 && message.type !== "user";
-  });
+/** Mensagens geradas depois do último prompt do usuário. */
+function messagesAfterPrompt(messages: readonly SessionMessageInfo[]): SessionMessageInfo[] {
+  const lastUser = messages.map(message => message.type).lastIndexOf("user");
+  return lastUser === -1
+    ? messages.filter(message => message.type !== "user")
+    : messages.slice(lastUser + 1);
 }

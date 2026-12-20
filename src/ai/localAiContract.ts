@@ -303,6 +303,30 @@ export function extractModel(response: unknown): string | null {
 /** Padrão de tokens para chat: menos tokens = resposta mais rápida. */
 export const CHAT_DEFAULT_MAX_TOKENS = 512;
 
+/**
+ * Escolhe automaticamente o limite de tokens de saída a partir do tamanho real
+ * da conversa: quanto mais linhas/mensagens de entrada, maior o espaço reservado
+ * para a resposta. Nunca passa do máximo do contrato (4096).
+ */
+export function estimateMaxTokens(
+  history: ReadonlyArray<{ content: string }>,
+  prompt: string,
+  options: { min?: number; max?: number; reserve?: number } = {}
+): number {
+  const min = Math.max(MIN_TOKENS, options.min ?? 256);
+  const max = Math.min(MAX_TOKENS, options.max ?? MAX_TOKENS);
+  const reserve = Math.max(128, options.reserve ?? 512);
+
+  const chars = history.reduce((total, message) => total + (message.content?.length ?? 0), 0)
+    + (prompt?.length ?? 0);
+  const inputTokens = Math.ceil(chars / 4);
+  const needed = inputTokens + reserve;
+
+  // Arredonda para cima em múltiplos de 64 (mais amigável para os provedores).
+  const rounded = Math.ceil(needed / 64) * 64;
+  return Math.max(min, Math.min(max, rounded));
+}
+
 /** Recorta histórico para reduzir tempo de processamento do prompt. */
 export function trimHistory(
   history: LocalAIMessage[],

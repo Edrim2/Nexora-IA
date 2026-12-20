@@ -7,6 +7,22 @@ export interface ChatMessage {
 
 export type EngineMode = "auto" | "local" | "cloud";
 
+/** Atualização ao vivo de um agente (ex.: OpenCode). */
+export interface GenerateEvent {
+  kind: "status" | "tool" | "text" | "permission";
+  text: string;
+  requestId?: string;
+}
+
+export type PermissionDecision = "once" | "always" | "reject";
+
+export interface PermissionRequestView {
+  id: string;
+  action: string;
+  resources: string[];
+  message?: string;
+}
+
 export interface GenerateOptions {
   history: ChatMessage[];
   signal?: AbortSignal;
@@ -20,6 +36,10 @@ export interface GenerateOptions {
   requestId?: string;
   /** Modelo solicitado no provedor (ex.: GitHub Copilot). */
   model?: string;
+  /** Recebe atualizações ao vivo quando o provedor é um agente. */
+  onEvent?: (event: GenerateEvent) => void;
+  /** Decide permissões pedidas pelo agente; sem ele, só avisa. */
+  requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
 }
 
 export interface GenerateResult {

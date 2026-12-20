@@ -240,8 +240,9 @@ servidor do OpenCode (seu fork). Contrato V2 usado por `src/ai/OpenCodeEngine.ts
 | Abrir/reusar sessão por conversa | `POST /api/session` |
 | (Opcional) trocar modelo | `POST /api/session/{id}/model` `{ model: { providerID, id } }` |
 | Enviar mensagem | `POST /api/session/{id}/prompt` `{ text }` |
-| Esperar terminar | `POST /api/experimental/session/{id}/wait` |
-| Ler resposta | `GET /api/session/{id}/message` |
+| Acompanhar execução | `GET /api/session/{id}/message` (polling ~1,2 s) |
+| Permissões pendentes | `GET /api/session/{id}/permission` + `POST .../{requestID}/reply` `{ decision }` |
+| Ler resposta | `GET /api/session/{id}/message` (mensagens `assistant` após o prompt) |
 
 - Configuração em **Configurações → IA → OpenCode (agente)**: URL do servidor
   (padrão `http://127.0.0.1:4096`), token opcional (enviado como `Bearer`; em
@@ -253,6 +254,10 @@ servidor do OpenCode (seu fork). Contrato V2 usado por `src/ai/OpenCodeEngine.ts
   recente só é enviado na primeira mensagem, porque a sessão já guarda o resto.
 - O servidor precisa estar rodando e acessível: `127.0.0.1` no celular ou HTTPS
   na VPS/PC. Não exponha sem autenticação.
-- Limite atual: o app envia prompt e lê o resultado ao final (sem streaming de
-  eventos nem aprovação de ferramentas pela interface); o agente usa as
-  permissões configuradas no próprio OpenCode.
+- O app acompanha a execução por polling (o `CapacitorHttp` do Android não faz
+  streaming SSE) e emite ferramentas/texto em tempo real no chat.
+- Permissões pedidas pelo agente aparecem no chat com **Aprovar uma vez /
+  Sempre / Rejeitar**; sem decisão do usuário, a solicitação fica pendente e o
+  tempo limite encerra com uma mensagem clara.
+- O terminal do app e o do OpenCode são ambientes diferentes: o agente do
+  OpenCode trabalha no diretório do servidor, não na VM Linux embutida.

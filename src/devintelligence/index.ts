@@ -55,5 +55,7 @@ export type { VerificationCheck } from "./verificationPlan.ts";
 export { runStaticChecks, checkJsonFile, checkDelimiters, checkConflictMarkers } from "./staticChecks.ts";
 export type { CheckFinding } from "./staticChecks.ts";
 export { parseTestReport } from "./testReport.ts";
+export { buildPrReviewPrompt, formatPrReviewComment, PR_REVIEW_SYSTEM_PROMPT } from "./prReview.ts";
+export type { PrReviewFile, PrReviewInput } from "./prReview.ts";
 export type { TestReport } from "./testReport.ts";
 export type { DevBrainOptions, ApplyMode, AgentState } from "./DevBrain.ts";
