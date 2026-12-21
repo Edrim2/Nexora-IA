@@ -19,6 +19,7 @@ import { linuxVm } from "../studio/linuxVm.ts";
 import { loadAiSettings } from "../ai/aiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
+import { repoKey } from "../runtime/repoMemory.ts";
 import {
   normalizeMissionCommand,
   runMission,
@@ -26,6 +27,7 @@ import {
   type MissionEvent
 } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
+import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -134,12 +136,23 @@ export async function runChatTurn(
         lines.push(`[terminal] Repositório importado: ${Object.keys(files).length} arquivo(s) em /workspace.`);
       }
       await linuxVm.boot();
+      const lessonScope = repo ? repoKey(repo.owner, repo.repo) : "geral";
 
       const result = await runMission({
         goal,
         autonomy: loadAutonomy(),
         files,
+        context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
         shouldStop: () => options.signal?.aborted === true,
+        lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
+        onLesson: lesson => {
+          saveLessons(addLesson(loadLessons(), {
+            scope: lessonScope,
+            errorSignature: lesson.errorSignature,
+            method: lesson.method,
+            source: "chat"
+          }));
+        },
         workspace: {
           read: path => linuxVm.readWorkspaceFile(path),
           write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }

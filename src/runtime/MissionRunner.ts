@@ -1,5 +1,6 @@
 import type { AutonomyConfig } from "./autonomy.ts";
 import { applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
+import { errorSignature } from "./lessons.ts";
 
 /**
  * NEXORA MISSIONS — a NEXORA agindo como o programador.
@@ -72,6 +73,10 @@ export interface MissionOptions {
   approveCommand?: (command: string) => Promise<boolean>;
   /** Ferramentas de arquivo (write/edit/read) além do shell. */
   workspace?: MissionFileWorkspace;
+  /** Busca métodos que já resolveram uma assinatura de erro. */
+  lookupLesson?: (signature: string) => string[];
+  /** Chamado quando um erro é resolvido por um passo seguinte. */
+  onLesson?: (lesson: { errorSignature: string; method: string; evidence: string }) => void;
   onEvent?: (event: MissionEvent) => void;
   /** Retorna `true` para interromper a missão entre passos. */
   shouldStop?: () => boolean;
@@ -212,6 +217,16 @@ const MISSION_SYSTEM_PROMPT = [
   "Se um comando falhar, leia o erro e tente outra abordagem."
 ].join(" ");
 
+/** Comandos relacionados: mesmo prefixo ou mesmos arquivos citados. */
+export function commandsRelated(a: string, b: string): boolean {
+  const prefix = (value: string) => value.trim().toLowerCase().split(/\s+/).slice(0, 2).join(" ");
+  if (prefix(a) && prefix(a) === prefix(b)) return true;
+  const files = (value: string): string[] => value.match(/[\w./-]+\.\w{1,6}/g) ?? [];
+  const filesA = files(a);
+  const filesB = files(b);
+  return filesA.some(file => filesB.includes(file));
+}
+
 export async function runMission(options: MissionOptions): Promise<MissionResult> {
   const goal = options.goal.trim();
   const steps: MissionStep[] = [...(options.resume?.steps ?? [])];
@@ -258,6 +273,28 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   let lastOutput = options.resume?.lastOutput ?? "";
   let finalText = "";
   let stopped = false;
+  let lastFailure: { signature: string; command: string } | null = null;
+  const hints: string[] = [];
+
+  const trackStep = (command: string, output: string, error?: string) => {
+    if (error) {
+      const signature = errorSignature(command, error);
+      lastFailure = { signature, command };
+      const methods = options.lookupLesson?.(signature) ?? [];
+      for (const method of methods.slice(0, 2)) {
+        hints.push(`Erro parecido (${signature}) já foi resolvido com: ${method}`);
+      }
+      return;
+    }
+    if (lastFailure && commandsRelated(lastFailure.command, command)) {
+      options.onLesson?.({
+        errorSignature: lastFailure.signature,
+        method: command,
+        evidence: `correção: ${command}\nresultado: ${output.slice(0, 300)}`
+      });
+      lastFailure = null;
+    }
+  };
 
   for (let index = 0; index < maxSteps; index++) {
     const step = steps.length + 1;
@@ -271,9 +308,12 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     const contextBlock = options.context && step === 1
       ? `\n\nContexto do projeto:\n${options.context.slice(0, 12000)}`
       : "";
-    const prompt = lastOutput
+    const hintBlock = hints.length > 0
+      ? `\n\nDicas de experiências anteriores:\n${hints.slice(-4).join("\n")}`
+      : "";
+    const prompt = (lastOutput
       ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
-      : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`;
+      : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`) + hintBlock;
 
     let answer = "";
     try {
@@ -351,6 +391,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
         emit({ type: "output", text: output || error || "(sem saída)", step });
         if (error) emit({ type: "error", text: error, step });
         lastOutput = output || error || "";
+        trackStep(command, output, error);
         options.checkpoint?.({ steps: [...steps], lastOutput, plan });
       }
 
@@ -419,6 +460,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     emit({ type: "output", text: output || "(sem saída)", step });
     if (error && !output.includes("[exit")) emit({ type: "error", text: error, step });
     lastOutput = output || error || "";
+    trackStep(command, output, error);
     options.checkpoint?.({ steps: [...steps], lastOutput, plan });
   }
 
@@ -427,7 +469,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     last ? `Último passo: ${last.command} → ${(last.output || last.error || "").slice(0, 200)}` : "Nenhum passo executado.");
 
   return {
-    ok: steps.every(step => !step.error),
+    // O objetivo é o estado final: erro no meio resolvido depois não invalida a missão.
+    ok: steps.length === 0 || !steps[steps.length - 1].error,
     goal,
     steps,
     summary

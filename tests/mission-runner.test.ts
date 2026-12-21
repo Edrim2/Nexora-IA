@@ -319,3 +319,38 @@ test("runMission recusa ação de arquivo com caminho inseguro", async () => {
   });
   assert.match(result.steps[0].error ?? "", /Caminho inválido/);
 });
+
+test("runMission aprende com erro corrigido e injeta a dica no próximo prompt", async () => {
+  const ai = fakeAi(["npm test", "npm test -- --legacy-peer-deps", "DONE"]);
+  const terminal = {
+    calls: [] as string[],
+    async run(command: string) {
+      this.calls.push(command);
+      return command === "npm test" ? "Error: peer deps\\n[exit 1]" : "todos passaram";
+    }
+  };
+  const learned: Array<{ errorSignature: string; method: string }> = [];
+  const signatures: string[] = [];
+
+  const result = await runMission({
+    goal: "testar",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 4 },
+    plan: false,
+    lookupLesson: signature => {
+      signatures.push(signature);
+      return ["usar --legacy-peer-deps"];
+    },
+    onLesson: lesson => learned.push(lesson)
+  });
+
+  assert.equal(learned.length, 1);
+  assert.match(learned[0].method, /legacy-peer-deps/);
+  assert.ok(signatures.length >= 1);
+  assert.match(signatures[0], /^npm test\|/);
+  // a dica apareceu no prompt do passo seguinte
+  assert.match(ai.prompts[1], /Dicas de experiências anteriores/);
+  assert.match(ai.prompts[1], /legacy-peer-deps/);
+  assert.equal(result.ok, true);
+});

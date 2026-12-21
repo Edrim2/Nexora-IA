@@ -19,6 +19,9 @@ import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
 import { buildRepoContext, formatRepoMemory } from "../runtime/repoContext.ts";
 import { addRepoMemory, loadRepoMemory, repoKey } from "../runtime/repoMemory.ts";
 import { loadRepoConventions, saveRepoConventions } from "../runtime/repoConventions.ts";
+import {
+  addLesson, clearLessons, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons
+} from "../runtime/lessons.ts";
 import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
 import {
   GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier,
@@ -109,6 +112,7 @@ export default function TerminalScreen() {
   });
   const [missionPlan, setMissionPlan] = useState("");
   const [conventionsDraft, setConventionsDraft] = useState("");
+  const [lessons, setLessons] = useState(() => loadLessons());
   const [pendingCommand, setPendingCommand] = useState<string | null>(null);
   const commandResolver = useRef<((approved: boolean) => void) | null>(null);
   const [diffs, setDiffs] = useState<Array<{ path: string; diff: string }>>([]);
@@ -603,7 +607,8 @@ export default function TerminalScreen() {
     const context = [
       repoContext?.text ?? "",
       memory.length > 0 ? `Memória de missões anteriores neste repositório:\n${formatRepoMemory(memory)}` : "",
-      repo && loadRepoConventions(repo) ? `Convenções obrigatórias deste repositório:\n${loadRepoConventions(repo)}` : ""
+      repo && loadRepoConventions(repo) ? `Convenções obrigatórias deste repositório:\n${loadRepoConventions(repo)}` : "",
+      formatLessons(lessonsForScope(loadLessons(), repo || "geral"))
     ].filter(Boolean).join("\n\n");
 
     let plan = resume?.plan ?? "";
@@ -640,6 +645,19 @@ export default function TerminalScreen() {
                 setPendingCommand(command);
               }),
           shouldStop: () => stopRef.current,
+          lookupLesson: signature => findLessons(loadLessons(), signature, repo || undefined).map(lesson => lesson.method),
+          onLesson: lesson => {
+            const next = addLesson(loadLessons(), {
+              scope: repo || "geral",
+              errorSignature: lesson.errorSignature,
+              method: lesson.method,
+              source: `Code máximo · ${new Date().toLocaleDateString()}`
+            });
+            saveLessons(next);
+            setLessons(next);
+            recordAudit("mission", `lição: ${lesson.errorSignature} → ${lesson.method.slice(0, 80)}`);
+            setPushMsg(`Aprendi: ${lesson.method.slice(0, 140)}`);
+          },
           workspace: {
             read: path => linuxVm.readWorkspaceFile(path),
             write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); },
@@ -1236,6 +1254,20 @@ export default function TerminalScreen() {
                 </div>
               ))}
             </div>
+
+            <details className="diff-details">
+              <summary>{lessons.length} lição(ões) aprendida(s)</summary>
+              <div className="findings">
+                {lessons.length === 0 && <div className="finding">Nada aprendido ainda.</div>}
+                {lessons.slice(0, 12).map(lesson => (
+                  <div key={lesson.id} className="finding">
+                    <code>{lesson.errorSignature}</code> → {lesson.method}
+                    <span className="muted"> ({lesson.successes}x)</span>
+                  </div>
+                ))}
+              </div>
+              <button className="small" onClick={() => { clearLessons(); setLessons([]); }}>Apagar lições</button>
+            </details>
 
             <p className="muted small">
               Mesmo com autonomia total, comandos destrutivos são bloqueados. Nada é simulado: cada passo mostra a saída real.
