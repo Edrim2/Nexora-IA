@@ -52,6 +52,18 @@ async function main() {
     log("kotlin-gradle-plugin já presente");
   }
 
+  // Espelho do Maven Central: o repositório oficial responde 429 com frequência
+  // em runners compartilhados e derrubava o build.
+  const MIRROR = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }";
+  for (const [label, file] of [["projeto", projectGradle], ["app", appGradle]]) {
+    let content = await fs.readFile(file, "utf8");
+    if (content.includes("maven-central.storage-download.googleapis.com")) continue;
+    if (!/mavenCentral\(\)/.test(content)) continue;
+    content = content.replace(/mavenCentral\(\)/g, `${MIRROR}\n        mavenCentral()`);
+    await fs.writeFile(file, content, "utf8");
+    log(`espelho do Maven Central adicionado (${label})`);
+  }
+
   // ---------------- app build.gradle
   const appGradle = path.join(androidDir, "app", "build.gradle");
   let app = await fs.readFile(appGradle, "utf8");
