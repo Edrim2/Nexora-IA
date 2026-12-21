@@ -34,9 +34,12 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
   let rounds = 0;
   let emptyRounds = 0;
   let recordsAtPassStart = state.records.length;
-  const MAX_ROUNDS = 3;
 
-  const files = options.deps.listFiles().filter(path => CODE_FILE.test(path));
+  // Código primeiro, documentação por último.
+  const priority = (path: string) => /\.(md|txt)$/i.test(path) ? 2 : /\.(ts|tsx|js|jsx|mjs|cjs|py|go|rs|kt|java)$/i.test(path) ? 0 : 1;
+  const files = options.deps.listFiles()
+    .filter(path => CODE_FILE.test(path))
+    .sort((a, b) => priority(a) - priority(b) || a.localeCompare(b));
 
   while (state.records.length < state.maxTasks && now() < state.deadline) {
     if (options.deps.shouldStop?.()) {
@@ -61,12 +64,7 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
 
       // Repositório pequeno: recomeça a lista para continuar estudando
       // (com tarefas novas), até o limite de rodadas.
-      if (
-        files.length > 0 &&
-        rounds < MAX_ROUNDS - 1 &&
-        emptyRounds < 2 &&
-        state.records.length < state.maxTasks
-      ) {
+      if (files.length > 0 && emptyRounds < 2 && state.records.length < state.maxTasks) {
         rounds++;
         state = { ...state, studiedFiles: [] };
         options.deps.onEvent?.({ type: "task", text: `Rodada ${rounds + 1}: revisitando os arquivos com novas tarefas.` });
@@ -88,6 +86,7 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
 
       if (!task) {
         state = { ...state, studiedFiles: [...state.studiedFiles, file] };
+        options.deps.onEvent?.({ type: "error", text: `#${index} ${file}: a IA não gerou tarefa; pulando.` });
         options.deps.checkpoint?.(state);
         continue;
       }
