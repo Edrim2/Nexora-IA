@@ -234,6 +234,13 @@ export async function runChatTurn(
       } catch { /* o dataset local já foi salvo */ }
 
       lines.push("", summarizeStudy(finished).text);
+      const lastRecords = finished.records.slice(-10);
+      if (lastRecords.length > 0) {
+        lines.push("", "Últimas tarefas:");
+        for (const record of lastRecords) {
+          lines.push(`#${record.index} ${record.file}: ${record.task.slice(0, 100)} → ${record.ok ? "ok" : "falhou"}`);
+        }
+      }
       if (finished.error) lines.push(`Motivo: ${finished.error}`);
       lines.push("Dataset salvo no armazenamento local e em nexora-study-dataset.jsonl no /workspace.");
       return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };

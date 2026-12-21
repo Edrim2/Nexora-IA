@@ -31,6 +31,10 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
   let state: StudyState = { ...options.state, status: "running", error: "" };
   let consecutiveFailures = 0;
   let cursor = 0;
+  let rounds = 0;
+  let emptyRounds = 0;
+  let recordsAtPassStart = state.records.length;
+  const MAX_ROUNDS = 3;
 
   const files = options.deps.listFiles().filter(path => CODE_FILE.test(path));
 
@@ -51,7 +55,29 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
       }
     }
     if (!file) {
-      state = { ...state, status: "done" };
+      const gained = state.records.length - recordsAtPassStart;
+      emptyRounds = gained === 0 ? emptyRounds + 1 : 0;
+      recordsAtPassStart = state.records.length;
+
+      // Repositório pequeno: recomeça a lista para continuar estudando
+      // (com tarefas novas), até o limite de rodadas.
+      if (
+        files.length > 0 &&
+        rounds < MAX_ROUNDS - 1 &&
+        emptyRounds < 2 &&
+        state.records.length < state.maxTasks
+      ) {
+        rounds++;
+        state = { ...state, studiedFiles: [] };
+        options.deps.onEvent?.({ type: "task", text: `Rodada ${rounds + 1}: revisitando os arquivos com novas tarefas.` });
+        continue;
+      }
+
+      state = {
+        ...state,
+        status: emptyRounds >= 2 ? "stopped" : "done",
+        error: emptyRounds >= 2 ? "Duas rodadas seguidas sem progresso; parando." : state.error
+      };
       break;
     }
 

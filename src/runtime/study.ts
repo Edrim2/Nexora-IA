@@ -119,7 +119,9 @@ export function summarizeStudy(state: StudyState, now = Date.now()): StudySummar
   const ok = state.records.filter(record => record.ok).length;
   const failed = tasks - ok;
   const rate = tasks === 0 ? 0 : Math.round((ok / tasks) * 100);
-  const minutes = Math.max(0, Math.round(((now - state.startedAt) / 60000)));
+  const elapsedMs = Math.max(0, now - state.startedAt);
+  const minutes = Math.round(elapsedMs / 60000);
+  const elapsed = elapsedMs < 60000 ? `${Math.round(elapsedMs / 1000)} s` : `${minutes} min`;
 
   const statusLabel: Record<StudyState["status"], string> = {
     idle: "não iniciado",
@@ -130,7 +132,7 @@ export function summarizeStudy(state: StudyState, now = Date.now()): StudySummar
   };
 
   const text = [
-    `Estudo ${state.repo} · ${statusLabel[state.status]} · ${minutes} min`,
+    `Estudo ${state.repo} · ${statusLabel[state.status]} · ${elapsed}`,
     `${tasks} tarefa(s): ${ok} ok, ${failed} falha(s) (${rate}% de sucesso)`,
     state.error ? `Erro: ${state.error}` : "",
     tasks > 0 ? `Dataset: ${tasks} registro(s) em JSONL.` : ""

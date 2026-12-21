@@ -152,12 +152,13 @@ test("runStudy respeita parada, prazo e erro de leitura", async () => {
     }
   });
   assert.equal(readFail.records.length, 0);
-  assert.deepEqual(readFail.studiedFiles, ["a.ts", "b.ts"]);
+  assert.equal(readFail.status, "stopped");
+  assert.ok(readFail.studiedFiles.includes("a.ts"));
 });
 
-test("runStudy sem arquivos novos termina como done", async () => {
+test("runStudy revisita arquivos em rodadas quando o repo é pequeno", async () => {
   const result = await runStudy({
-    state: state({ maxTasks: 5, deadline: 10_000, studiedFiles: ["a.ts"] }),
+    state: state({ maxTasks: 2, deadline: 10_000, studiedFiles: ["a.ts"] }),
     deps: {
       listFiles: () => ["a.ts"],
       readFile: async () => "x",
@@ -167,5 +168,5 @@ test("runStudy sem arquivos novos termina como done", async () => {
     }
   });
   assert.equal(result.status, "done");
-  assert.equal(result.records.length, 0);
+  assert.equal(result.records.length, 2);
 });
