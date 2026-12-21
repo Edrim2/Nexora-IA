@@ -110,7 +110,8 @@ export class NexoraCore {
   async generate(
     prompt: string,
     options: GenerateOptionsInput = {},
-    mode: EngineMode = "auto"
+    // Aceita também o id de um provedor registrado (ex.: "opencode").
+    mode: EngineMode | (string & {}) = "auto"
   ): Promise<GenerateResult> {
     const clean = prompt.trim();
     if (!clean) throw new Error("Digite uma mensagem antes de enviar.");

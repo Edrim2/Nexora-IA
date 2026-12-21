@@ -8,7 +8,7 @@
  *
  * Modo Code máximo: equipe completa, orçamento grande, verificação e revisão.
  */
-import { generateWithAi, loadAiSettings } from "../ai/aiSettings.ts";
+import { generateWithAi, getAiCore, loadAiSettings } from "../ai/aiSettings.ts";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { GitHubConnector } from "../devintelligence/GitHubConnector.ts";
 import { LocalAgentBridgeRunner } from "../devintelligence/TestRunner.ts";
@@ -62,6 +62,8 @@ export interface CodeSessionState {
   status: CodeStatus;
   goal: string;
   pairMode: boolean;
+  /** Permite a equipe delegar tarefas ao agente OpenCode. */
+  delegateOpenCode: boolean;
   repo: CodeRepo | null;
   baseFiles: Record<string, string>;
   events: CodeLogEvent[];
@@ -91,6 +93,7 @@ function emptyState(): CodeSessionState {
     status: "idle",
     goal: "",
     pairMode: false,
+    delegateOpenCode: false,
     repo: null,
     baseFiles: {},
     events: [],
@@ -147,7 +150,8 @@ function sanitize(raw: unknown): CodeSessionState | null {
     outcomes: Array.isArray(value.outcomes) ? value.outcomes : [],
     diffs: Array.isArray(value.diffs) ? value.diffs.slice(0, MAX_DIFFS) : [],
     pending: null,
-    pairMode: value.pairMode === true
+    pairMode: value.pairMode === true,
+    delegateOpenCode: value.delegateOpenCode === true
   };
 }
 
@@ -267,6 +271,10 @@ class CodeSession {
     this.patch({ pairMode });
   }
 
+  setDelegateOpenCode(delegateOpenCode: boolean): void {
+    this.patch({ delegateOpenCode });
+  }
+
   setRepo(repo: CodeRepo | null, baseFiles: Record<string, string>): void {
     this.patch({ repo, baseFiles, diffs: [], verification: null, summary: "", error: "" });
   }
@@ -354,10 +362,40 @@ class CodeSession {
           : ""
       ].filter(Boolean).join("\n\n");
 
+      // Delegação ao OpenCode: só quando habilitada e o provedor está disponível.
+      let delegate: ((task: TeamTask) => Promise<{ ok: boolean; summary: string }>) | undefined;
+      if (this.state.delegateOpenCode) {
+        try {
+          const core = getAiCore();
+          const engines = await core.listEngines();
+          if (engines.some(engine => engine.id === "opencode" && engine.available)) {
+            delegate = async (task: TeamTask) => {
+              this.log("task", `Delegando ao OpenCode: ${task.title}`);
+              const response = await core.generate(
+                [
+                  `Tarefa: ${task.title}`,
+                  task.accept ? `Critério de aceite: ${task.accept}` : "",
+                  task.files.length > 0 ? `Arquivos: ${task.files.join(", ")}` : "",
+                  "Execute a tarefa com suas ferramentas no seu workspace e devolva um resumo curto do que fez."
+                ].filter(Boolean).join("\n"),
+                { history: [], maxTokens: 1600 },
+                "opencode"
+              );
+              return { ok: true, summary: response.text.slice(0, 800) };
+            };
+          } else {
+            this.log("task", "OpenCode não está configurado; a equipe segue sozinha.");
+          }
+        } catch {
+          this.log("task", "Não foi possível consultar o OpenCode; a equipe segue sozinha.");
+        }
+      }
+
       const result = await runTeamMission({
         goal,
         context,
         ...CODE_MAX_PRESET,
+        delegate,
         ai: {
           generate: async (prompt, options) => {
             const response = await generateWithAi(prompt, {

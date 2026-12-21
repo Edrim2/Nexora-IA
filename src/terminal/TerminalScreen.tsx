@@ -24,11 +24,12 @@ import {
 } from "../runtime/lessons.ts";
 import { appendAudit, clearAudit, formatAuditTime, loadAudit, type AuditEntry } from "../runtime/auditLog.ts";
 import {
-  GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier,
+  GitHubConnector, LocalAgentBridgeRunner, unifiedDiff, Verifier, DEV_MISSION_POLICY,
   planVerification, runStaticChecks, buildPrReviewPrompt, formatPrReviewComment, PR_REVIEW_SYSTEM_PROMPT,
   type GitHubIssue, type GitHubPullRequest, type VerificationSummary
 } from "../devintelligence/index.ts";
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
+import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
 import { useAiSettings } from "../ai/useAiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
@@ -130,6 +131,9 @@ export default function TerminalScreen() {
 
   const [audit, setAudit] = useState<AuditEntry[]>(() => loadAudit());
   const [autoPublish, setAutoPublish] = useState(() => localStorage.getItem("nexora.autoPublish") === "true");
+  const [executor, setExecutor] = useState<"vm" | "devcore">(
+    () => (localStorage.getItem("nexora.mission.executor") === "devcore" ? "devcore" : "vm")
+  );
   const [publishRequested, setPublishRequested] = useState(0);
   const { settings } = useAiSettings();
   const githubToken = settings.githubToken;
@@ -462,6 +466,15 @@ export default function TerminalScreen() {
     setDiffs(next.slice(0, 40));
   }
 
+  async function pullDevCoreFiles(workspace: DevCoreWorkspace): Promise<Record<string, string>> {
+    const paths = await workspace.listFiles();
+    const files: Record<string, string> = {};
+    for (const path of paths.slice(0, 500)) {
+      try { files[path] = await workspace.read(path); } catch { /* ignora */ }
+    }
+    return files;
+  }
+
   async function pullWorkspace(): Promise<Record<string, string>> {
     const current = await linuxVm.pullFromVm();
     setWorkspaceFiles(current);
@@ -632,6 +645,16 @@ export default function TerminalScreen() {
     let currentObjective = goalText;
     let finalResult: MissionResult | null = null;
 
+    // Dev Core: comandos e arquivos no mesmo servidor com toolchain real.
+    const devCoreTarget = executor === "devcore" ? devCoreUrl.trim() : "";
+    const useDevCore = devCoreTarget.length > 0;
+    const devCoreFiles = useDevCore ? new DevCoreWorkspace(devCoreTarget, appFetch) : null;
+    if (devCoreFiles) {
+      for (const [path, content] of Object.entries(baseFiles)) {
+        try { await devCoreFiles.write(path, content); } catch { /* arquivo individual falhou */ }
+      }
+    }
+
     try {
       for (let round = 0; ; round++) {
         const result = await runMission({
@@ -639,7 +662,7 @@ export default function TerminalScreen() {
           autonomy,
           repo: imported ? { owner: imported.owner, repo: imported.repo } : null,
           // Retomada/correção NÃO reenviam os arquivos base (apagaria as edições).
-          files: resume || round > 0 ? undefined : (Object.keys(baseFiles).length > 0 ? baseFiles : undefined),
+          files: resume || round > 0 || useDevCore ? undefined : (Object.keys(baseFiles).length > 0 ? baseFiles : undefined),
           context,
           resume: round === 0 ? resume : undefined,
           checkpoint: state => {
@@ -675,7 +698,7 @@ export default function TerminalScreen() {
             recordAudit("mission", `lição: ${lesson.errorSignature} → ${lesson.method.slice(0, 80)}`);
             setPushMsg(`Aprendi: ${lesson.method.slice(0, 140)}`);
           },
-          workspace: {
+          workspace: devCoreFiles ?? {
             read: path => linuxVm.readWorkspaceFile(path),
             write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); },
             list: () => Object.keys(baseFiles)
@@ -690,17 +713,22 @@ export default function TerminalScreen() {
               return res.text;
             }
           },
-          terminal: createVmMissionTerminal({
-            importRepo: async (owner, repoName) => {
-              const { files, branch } = await importRepoToVm(owner, repoName, loadAiSettings().githubToken, {
-                ref: branchInput.trim() || undefined
-              });
-              setImported(previous => previous ?? { owner, repo: repoName, branch, files });
-              recordAudit("github-import", `${owner}/${repoName} (${Object.keys(files).length} arquivos, pela IA)`);
-              return `Repositório ${owner}/${repoName} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
-            },
-            initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
-          }),
+          terminal: useDevCore
+            ? createRunnerTerminal(
+                new LocalAgentBridgeRunner(devCoreTarget, DEV_MISSION_POLICY, appFetch),
+                { cwd: ".", authorized: true }
+              )
+            : createVmMissionTerminal({
+                importRepo: async (owner, repoName) => {
+                  const { files, branch } = await importRepoToVm(owner, repoName, loadAiSettings().githubToken, {
+                    ref: branchInput.trim() || undefined
+                  });
+                  setImported(previous => previous ?? { owner, repo: repoName, branch, files });
+                  recordAudit("github-import", `${owner}/${repoName} (${Object.keys(files).length} arquivos, pela IA)`);
+                  return `Repositório ${owner}/${repoName} importado para /workspace (branch ${branch}, ${Object.keys(files).length} arquivos). git clone não é necessário.`;
+                },
+                initialImported: imported ? [`${imported.owner}/${imported.repo}`] : []
+              }),
           onEvent: event => {
             setEvents(prev => [...prev, event]);
             if (event.type === "plan") { plan = event.text; setMissionPlan(event.text); }
@@ -752,7 +780,8 @@ export default function TerminalScreen() {
       // Diff real do workspace depois da missão.
       if (Object.keys(baseFiles).length > 0) {
         try {
-          const current = await pullWorkspace();
+          const current = devCoreFiles ? await pullDevCoreFiles(devCoreFiles) : await pullWorkspace();
+          if (devCoreFiles) setWorkspaceFiles(current);
           computeDiffs(baseFiles, current);
         } catch {
           // diff é opcional
@@ -933,6 +962,22 @@ export default function TerminalScreen() {
                 placeholder="Ex.: leia o README e crie testes para src/chat"
               />
             </label>
+            <label className="field">Executor da missão
+              <select
+                value={executor}
+                onChange={e => {
+                  const value = e.target.value === "devcore" ? "devcore" : "vm";
+                  setExecutor(value);
+                  try { localStorage.setItem("nexora.mission.executor", value); } catch { /* noop */ }
+                }}
+              >
+                <option value="vm">Linux VM (embutido)</option>
+                <option value="devcore" disabled={!devCoreUrl.trim()}>
+                  Dev Core {devCoreUrl.trim() ? "" : "(configure a URL abaixo)"}
+                </option>
+              </select>
+            </label>
+
             <div className="row">
               <button className="primary small" onClick={() => void runMissionNow()} disabled={missionRunning || !goal.trim()}>
                 <Play size={12} /> {missionRunning ? "Trabalhando..." : "Executar missão"}

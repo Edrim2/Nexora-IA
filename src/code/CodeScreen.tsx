@@ -266,6 +266,13 @@ export default function CodeScreen() {
           >
             {state.pairMode ? "Pair (aprovar)" : "Auto"}
           </button>
+          <button
+            className={`small ${state.delegateOpenCode ? "primary" : ""}`}
+            onClick={() => codeSession.setDelegateOpenCode(!state.delegateOpenCode)}
+            title="Permite a equipe delegar tarefas ao agente OpenCode."
+          >
+            Delegar OpenCode
+          </button>
           {running ? (
             <button className="small" onClick={() => codeSession.stop()}><Square size={12} /> Parar</button>
           ) : (

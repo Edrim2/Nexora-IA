@@ -191,3 +191,41 @@ test("runTeamMission marca bloqueio quando o agente não consegue", async () => 
   assert.equal(result.outcomes[0].status, "blocked");
   assert.match(result.outcomes[0].summary, /sem permissão/);
 });
+
+test("runTeamMission delega tarefa ao OpenCode", async () => {
+  const delegated: string[] = [];
+  const result = await runTeamMission({
+    goal: "delegar uma tarefa",
+    ai: teamAi({
+      plan: JSON.stringify({ tasks: [
+        { id: "t1", role: "opencode", title: "implementar recurso grande", accept: "funcionando" }
+      ] }),
+      worker: ""
+    }),
+    terminal: terminal(),
+    files: memoryWorkspace(),
+    delegate: async task => {
+      delegated.push(task.title);
+      return { ok: true, summary: "feito pelo agente OpenCode" };
+    }
+  });
+
+  assert.deepEqual(delegated, ["implementar recurso grande"]);
+  assert.equal(result.outcomes[0].status, "done");
+  assert.match(result.outcomes[0].summary, /OpenCode/);
+  assert.equal(result.ok, true);
+});
+
+test("runTeamMission sem delegate marca a tarefa opencode como falha", async () => {
+  const result = await runTeamMission({
+    goal: "delegar sem suporte",
+    ai: teamAi({
+      plan: JSON.stringify({ tasks: [{ id: "t1", role: "opencode", title: "tarefa" }] }),
+      worker: ""
+    }),
+    terminal: terminal(),
+    files: memoryWorkspace()
+  });
+  assert.equal(result.outcomes[0].status, "failed");
+  assert.match(result.outcomes[0].summary, /não está habilitado/);
+});

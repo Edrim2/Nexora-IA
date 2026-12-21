@@ -306,3 +306,24 @@ servidor do OpenCode (seu fork). Contrato V2 usado por `src/ai/OpenCodeEngine.ts
   tempo limite encerra com uma mensagem clara.
 - O terminal do app e o do OpenCode são ambientes diferentes: o agente do
   OpenCode trabalha no diretório do servidor, não na VM Linux embutida.
+
+## Executor das missões: Linux VM ou Dev Core
+
+No painel da missão (Terminal) dá para escolher o executor:
+
+- **Linux VM (embutido)** - sandbox BusyBox, leve, sem toolchain.
+- **Dev Core** - servidor `agent/src/serve.ts` na VPS/PC, com Node, git e testes
+  reais. O app usa `DEV_MISSION_POLICY` (allowlist ampla de desenvolvimento,
+  mantendo bloqueios destrutivos) e o workspace remoto (`/fs/list`, `/fs/read`,
+  `/fs/write`), então comandos e arquivos ficam no mesmo lugar.
+
+Sem a URL do Dev Core configurada, a opção fica desabilitada.
+
+## Delegação de tarefas ao OpenCode
+
+No modo Code existe o botão **Delegar OpenCode**. Com ele, o plano da equipe pode
+incluir tarefas com o papel `opencode`: a tarefa é enviada ao agente do OpenCode
+(provedor configurado) e o resultado volta para a sessão. A delegação só é usada
+quando o provedor OpenCode está disponível; sem ele, a equipe segue sozinha.
+O agente do OpenCode executa no workspace dele - o resultado é registrado como
+resumo, sem fingir que os arquivos locais mudaram.

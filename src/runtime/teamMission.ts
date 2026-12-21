@@ -12,7 +12,7 @@ import { unifiedDiff } from "../devintelligence/diff.ts";
 import type { MissionTerminal } from "./MissionRunner.ts";
 import { applyEdit, parseMissionActions, type MissionAction } from "./missionActions.ts";
 
-export type TeamRole = "coder" | "tester" | "reviewer";
+export type TeamRole = "coder" | "tester" | "reviewer" | "opencode";
 
 export interface TeamTask {
   id: string;
@@ -51,6 +51,8 @@ export interface TeamMissionOptions {
   context?: string;
   /** Verificação real (testes/build). Sem ela, tarefas de teste são marcadas como não executadas. */
   verify?: () => Promise<{ ok: boolean; output: string }>;
+  /** Executa uma tarefa no agente OpenCode (quando o plano pedir o papel `opencode`). */
+  delegate?: (task: TeamTask) => Promise<{ ok: boolean; summary: string }>;
   /**
    * Portão de aprovação antes de escrever/editar um arquivo.
    * Devolve `true` para aplicar. Sem ele, aplica direto (modo automático).
@@ -122,7 +124,7 @@ export function parseTeamPlan(text: string, maxTasks = MAX_PLAN_TASKS): TeamTask
     const title = typeof record.title === "string" ? record.title.trim() : "";
 
     if (!/^[a-zA-Z0-9_-]{1,40}$/.test(id) || ids.has(id)) return null;
-    if (role !== "coder" && role !== "tester" && role !== "reviewer") return null;
+    if (role !== "coder" && role !== "tester" && role !== "reviewer" && role !== "opencode") return null;
     if (!title || title.length > 200) return null;
 
     const files = Array.isArray(record.files)
@@ -363,6 +365,7 @@ const PLAN_SYSTEM = [
   "Responda SOMENTE com JSON válido no formato pedido, sem markdown.",
   `No máximo ${MAX_PLAN_TASKS} tarefas. Cada tarefa deve ser pequena, verificável e com arquivos claros.`,
   "Roles: coder (escreve código), tester (roda verificação), reviewer (revisa o diff).",
+  "Se o app oferecer o papel opencode, ele delega a tarefa ao agente OpenCode (use para tarefas de código grandes e independentes de arquivo).",
   "Coloque no máximo um tester e coloque-o depois das tarefas de código."
 ].join(" ");
 
@@ -468,6 +471,23 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
       outcomes.set(task.id, outcome);
       if (outcome.status === "done") completed.add(task.id);
       emit({ type: "result", taskId: task.id, text: `${outcome.status}: ${outcome.summary}` });
+    } else if (task.role === "opencode") {
+      if (!options.delegate) {
+        outcomes.set(task.id, { task, status: "failed", summary: "OpenCode não está habilitado nesta sessão." });
+        emit({ type: "result", taskId: task.id, text: "falhou: OpenCode não habilitado." });
+      } else {
+        emit({ type: "task", taskId: task.id, text: `Delegando ao OpenCode: ${task.title}` });
+        try {
+          const result = await options.delegate(task);
+          outcomes.set(task.id, { task, status: result.ok ? "done" : "failed", summary: result.summary });
+          if (result.ok) completed.add(task.id);
+          emit({ type: "result", taskId: task.id, text: `${result.ok ? "ok" : "falhou"}: ${result.summary.slice(0, 300)}` });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "erro";
+          outcomes.set(task.id, { task, status: "failed", summary: message });
+          emit({ type: "error", taskId: task.id, text: `OpenCode falhou: ${message}` });
+        }
+      }
     } else if (task.role === "tester") {
       if (!options.verify) {
         outcomes.set(task.id, { task, status: "skipped", summary: "Sem verificador configurado." });

@@ -49,6 +49,7 @@ export type { HttpClient, HttpResponse, GitHubConnectorConfig } from "./GitHubCo
 export { ProjectMemory, MemoryMemoryStore, LocalStorageMemoryStore } from "./ProjectMemory.ts";
 export { DevBrain, AgentControl, AgentStoppedError } from "./DevBrain.ts";
 export { Verifier } from "./Verifier.ts";
+export { DEV_MISSION_POLICY } from "./policies.ts";
 export type { VerificationSummary, VerificationCheckResult, VerifierOptions } from "./Verifier.ts";
 export { planVerification, describePlan } from "./verificationPlan.ts";
 export type { VerificationCheck } from "./verificationPlan.ts";
