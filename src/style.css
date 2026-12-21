@@ -502,7 +502,6 @@ button.pill:hover{border-color:#2a5a4e;color:#dffcf4}
 .sidebar-search{display:flex;align-items:center;gap:6px;margin:0 9px 10px;padding:5px 8px;border:1px solid #1e252d;border-radius:7px;background:#0b0f13;color:#6f7a86}
 .sidebar-search input{flex:1;min-width:0;border:0;background:none;color:#eef2f7;font-size:10px;outline:none;font-family:inherit}
 .sidebar-search input::placeholder{color:#5f6973}
-.update-link{display:inline-block;margin-top:6px;font-size:8px;color:#7cf7d4;text-decoration:none;border:1px solid #1f3a34;border-radius:5px;padding:2px 5px;letter-spacing:.4px}
 .update-link:hover{border-color:#2a5a4e;background:#0f1716}
 .update-link{margin-top:6px;font-size:8px;color:#7cf7d4;background:none;border:1px solid #1f3a34;border-radius:5px;padding:2px 5px;letter-spacing:.4px}
 .update-link:hover{border-color:#2a5a4e;background:#0f1716}

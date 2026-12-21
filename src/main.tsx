@@ -5,9 +5,13 @@ import "./style.css";
 import { DialogProvider } from "./app/dialogs.tsx";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { installGlobalErrorHandlers } from "./app/globalErrors.ts";
+import { appendAudit } from "./runtime/auditLog.ts";
 
 // Proteção global: promise rejeitada / erro global não derruba o app.
-installGlobalErrorHandlers();
+installGlobalErrorHandlers((kind, message) => {
+  // Crash/rejeição fica registrado localmente (visível na auditoria do Terminal).
+  appendAudit({ kind: "error", detail: `${kind}: ${message}` });
+});
 
 const rootEl = document.getElementById("root");
 

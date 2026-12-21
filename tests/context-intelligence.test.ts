@@ -9,7 +9,8 @@ import {
   saveRepoConventions
 } from "../src/runtime/repoConventions.ts";
 import { summarizeDropped, trimHistoryWithSummary } from "../src/chat/history.ts";
-import { checkLatestRelease, isNewerVersion, parseVersion, RELEASES_LATEST_URL } from "../src/runtime/updateCheck.ts";
+import { APP_VERSION, checkLatestRelease, isNewerVersion, parseVersion, RELEASES_LATEST_URL } from "../src/runtime/updateCheck.ts";
+import { readFileSync } from "node:fs";
 import type { ChatMessage } from "../src/ai/types.ts";
 
 function fakeStorage() {
@@ -139,4 +140,9 @@ test("checkLatestRelease busca a última release e tolera falhas", async () => {
 
   assert.equal(await checkLatestRelease(async () => ({ ok: false, json: async () => ({}) })), null);
   assert.equal(await checkLatestRelease(async () => { throw new Error("sem rede"); }), null);
+});
+
+test("APP_VERSION acompanha o package.json", () => {
+  const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string };
+  assert.equal(APP_VERSION, pkg.version);
 });

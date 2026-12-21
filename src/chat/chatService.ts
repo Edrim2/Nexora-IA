@@ -22,7 +22,7 @@ import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { repoKey } from "../runtime/repoMemory.ts";
 import { parseRepoRef } from "../runtime/repoName.ts";
 import {
-  datasetJsonl, loadStudyState, newStudyState, parseStudyCommand,
+  loadStudyDataset, loadStudyState, mergeDataset, newStudyState, parseStudyCommand,
   saveStudyDataset, saveStudyState, summarizeStudy
 } from "../runtime/study.ts";
 import { runStudy } from "../runtime/studyRunner.ts";
@@ -220,7 +220,11 @@ export async function runChatTurn(
                 }
               })
             });
-            return { ok: missionResult.ok, summary: missionResult.summary, steps: missionResult.steps.length };
+            const evidence = missionResult.steps
+              .map(step => `$ ${step.command}\n${step.output || step.error || ""}`)
+              .join("\n\n")
+              .slice(0, 2000);
+            return { ok: missionResult.ok, summary: missionResult.summary, steps: missionResult.steps.length, evidence };
           },
           onEvent: event => options.onProgress?.({
             type: event.type === "task" ? "command" : event.type === "error" ? "error" : "output",
@@ -231,9 +235,11 @@ export async function runChatTurn(
         }
       });
 
-      saveStudyDataset(finished.records);
+      // Acumula com o dataset anterior em vez de sobrescrever.
+      const mergedDataset = mergeDataset(loadStudyDataset(), finished.records);
+      saveStudyDataset(mergedDataset);
       try {
-        await linuxVm.writeWorkspaceFile("nexora-study-dataset.jsonl", datasetJsonl(finished.records));
+        await linuxVm.writeWorkspaceFile("nexora-study-dataset.jsonl", mergedDataset);
       } catch { /* o dataset local já foi salvo */ }
 
       lines.push("", summarizeStudy(finished).text);

@@ -1,6 +1,6 @@
 {
   "name": "nexora-ai",
-  "version": "0.1.0",
+  "version": "1.0.4",
   "private": true,
   "description": "NEXORA AI — inteligência local, agente de desenvolvimento e execução no dispositivo.",
   "author": "Edrim2",
@@ -23,7 +23,8 @@
     "test:app": "node --test tests/*.test.ts",
     "test:agent": "node --test agent/test/*.test.ts",
     "typecheck": "tsc -b && tsc -p agent/tsconfig.json && tsc -p electron/tsconfig.json",
-    "agent": "node agent/src/cli.ts"
+    "agent": "node agent/src/cli.ts",
+    "check": "tsc -b && node --test tests/*.test.ts"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",

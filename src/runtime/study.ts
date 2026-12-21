@@ -24,6 +24,8 @@ export interface StudyRecord {
   ok: boolean;
   summary: string;
   steps: number;
+  /** Evidências do que foi feito (comandos/saída), para o dataset. */
+  evidence?: string;
 }
 
 export interface StudyState {
@@ -97,8 +99,40 @@ export function recordToJsonl(record: StudyRecord): string {
     ok: record.ok,
     summary: record.summary,
     steps: record.steps,
+    evidence: record.evidence ?? "",
     at: record.at
   });
+}
+
+/** Chave estável para não duplicar registros ao acumular o dataset. */
+function recordKey(record: Record<string, unknown>): string {
+  return [record.file, record.task, record.at].map(value => String(value ?? "")).join("|");
+}
+
+/**
+ * Junta o dataset existente com os novos registros (sem duplicar),
+ * mantendo os mais recentes até `max`.
+ */
+export function mergeDataset(existingJsonl: string, records: readonly StudyRecord[], max = 1000): string {
+  const byKey = new Map<string, string>();
+
+  for (const line of (existingJsonl ?? "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      byKey.set(recordKey(parsed), trimmed);
+    } catch {
+      // linha corrompida: ignora
+    }
+  }
+
+  for (const record of records) {
+    const line = recordToJsonl(record);
+    byKey.set(recordKey(JSON.parse(line) as Record<string, unknown>), line);
+  }
+
+  return [...byKey.values()].slice(-max).join("\n") + (byKey.size > 0 ? "\n" : "");
 }
 
 export function datasetJsonl(records: readonly StudyRecord[]): string {
@@ -185,12 +219,15 @@ export function saveStudyState(state: StudyState, storage?: MemoryStorage | null
   }
 }
 
-export function saveStudyDataset(records: readonly StudyRecord[], storage?: MemoryStorage | null): void {
+export function saveStudyDataset(jsonl: string, storage?: MemoryStorage | null): void {
   const store = storageOrDefault(storage);
   if (!store) return;
+  const lines = (jsonl ?? "").trim().split("\n").filter(Boolean).slice(-MAX_STUDY_RECORDS);
   try {
-    store.setItem(STUDY_DATASET_KEY, datasetJsonl(records.slice(-MAX_STUDY_RECORDS)));
-  } catch { /* sem espaço */ }
+    store.setItem(STUDY_DATASET_KEY, lines.length > 0 ? lines.join("\n") + "\n" : "");
+  } catch {
+    try { store.setItem(STUDY_DATASET_KEY, lines.slice(-100).join("\n") + "\n"); } catch { /* desiste */ }
+  }
 }
 
 export function loadStudyDataset(storage?: MemoryStorage | null): string {

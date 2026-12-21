@@ -5,6 +5,7 @@ import {
   clearStudyState,
   datasetJsonl,
   loadStudyState,
+  mergeDataset,
   newStudyState,
   parseStudyCommand,
   saveStudyState,
@@ -170,4 +171,24 @@ test("runStudy revisita arquivos em rodadas quando o repo é pequeno", async () 
   });
   assert.equal(result.status, "done");
   assert.equal(result.records.length, 2);
+});
+
+test("mergeDataset acumula sem duplicar e mantém os recentes", () => {
+  const a = { at: 1, index: 1, file: "a.ts", task: "t1", ok: true, summary: "ok", steps: 1 };
+  const b = { at: 2, index: 2, file: "b.ts", task: "t2", ok: false, summary: "falhou", steps: 2, evidence: "saída" };
+  const first = mergeDataset("", [a, b]);
+  assert.equal(first.trim().split("\n").length, 2);
+
+  // Repetir o mesmo registro não duplica; um novo entra.
+  const c = { at: 3, index: 3, file: "c.ts", task: "t3", ok: true, summary: "ok", steps: 1 };
+  const second = mergeDataset(first, [a, c]);
+  const lines = second.trim().split("\n");
+  assert.equal(lines.length, 3);
+  assert.equal(JSON.parse(lines[2]).file, "c.ts");
+
+  // Limite mantém os mais recentes e ignora linha corrompida.
+  const limited = mergeDataset("linha inválida\n" + first, [c], 2);
+  const parsed = limited.trim().split("\n").map(line => JSON.parse(line));
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[1].file, "c.ts");
 });

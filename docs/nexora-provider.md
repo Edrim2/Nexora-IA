@@ -220,6 +220,14 @@ chama `env.AI.run(...)` - sem GPU e sem servidor de inferência próprio.
 
 Com Workers AI não é preciso `CLOUD_API_URL`, `CLOUD_API_KEY` nem `CLOUD_MODEL`.
 
+Variáveis opcionais do Worker:
+
+| Variável | Função |
+| --- | --- |
+| `ALLOWED_ORIGINS` | Origens permitidas no CORS, separadas por vírgula (vazio = `*`) |
+| `RATE_LIMIT` | Requisições por minuto por IP (padrão 30) |
+| `DB` (binding D1) | Liga o rate limit; sem o binding não há limite |
+
 No app: Configurações → IA → **NEXORA (próprio)** com
 `https://nexora-core.<seu-subdominio>.workers.dev/v1`, a mesma `NEXORA_API_KEY`
 e o modelo `nexora-1`.

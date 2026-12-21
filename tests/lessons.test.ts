@@ -7,6 +7,7 @@ import {
   errorSignature,
   findLessons,
   formatLessons,
+  isLessonFresh,
   LESSONS_KEY,
   lessonsForScope,
   loadLessons,
@@ -92,4 +93,16 @@ test("load/save persistem, limitam e sobrevivem a dados inválidos", () => {
 
   clearLessons(storage);
   assert.equal(storage.data.has(LESSONS_KEY), false);
+});
+
+test("lições antigas expiram, a menos que já tenham funcionado várias vezes", () => {
+  const now = Date.now();
+  const old = { id: "1", scope: "x", errorSignature: "s", method: "m", successes: 1, lastUsed: now - 60 * 86400000, createdAt: 0, source: "" };
+  const proven = { ...old, id: "2", successes: 3 };
+  const recent = { ...old, id: "3", lastUsed: now };
+
+  assert.equal(isLessonFresh(old, now), false);
+  assert.equal(isLessonFresh(proven, now), true);
+  assert.equal(isLessonFresh(recent, now), true);
+  assert.deepEqual(findLessons([old, proven], "s"), [proven]);
 });

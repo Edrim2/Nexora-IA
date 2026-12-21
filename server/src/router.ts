@@ -7,6 +7,7 @@ import {
   type CoreMessage,
   type ProviderEnv
 } from "./providers.ts";
+import { checkRateLimit, type CoreDatabase } from "./limits.ts";
 
 export interface CoreEnv extends ProviderEnv {
   CORE_VERSION?: string;
@@ -16,6 +17,12 @@ export interface CoreEnv extends ProviderEnv {
   NEXORA_MODEL?: string;
   /** Modelo real no upstream compatível com OpenAI (fallback: CLOUD_MODEL). */
   NEXORA_UPSTREAM_MODEL?: string;
+  /** Banco D1 para rate limit (opcional; sem ele não há limite). */
+  DB?: CoreDatabase;
+  /** Requisições permitidas por minuto por IP (padrão 30). */
+  RATE_LIMIT?: string;
+  /** Origens permitidas no CORS, separadas por vírgula (vazio = *). */
+  ALLOWED_ORIGINS?: string;
 }
 
 const NEXORA_DEFAULT_MODEL = "nexora-1";
@@ -80,6 +87,26 @@ function authorizeV1(request: Request, env: CoreEnv): Response | null {
   return null;
 }
 
+/** Rate limit por IP quando o banco D1 está configurado. */
+async function applyRateLimit(request: Request, env: CoreEnv): Promise<Response | null> {
+  if (!env.DB) return null;
+
+  const ip = request.headers.get("cf-connecting-ip")
+    ?? request.headers.get("x-forwarded-for")?.split(",")[0]?.trim()
+    ?? "local";
+  const configured = Number(env.RATE_LIMIT ?? "30");
+  const limit = Number.isFinite(configured) && configured > 0 ? Math.floor(configured) : 30;
+
+  try {
+    const result = await checkRateLimit(env.DB, ip, limit, 60);
+    if (result.allowed) return null;
+    return errorJson(`Limite de requisições atingido. Tente de novo em ${result.retryAfter}s.`, 429);
+  } catch {
+    // Banco com problema não deve derrubar o gateway.
+    return null;
+  }
+}
+
 interface ChatCompletionBody {
   model?: unknown;
   messages?: unknown;
@@ -138,6 +165,8 @@ export async function routeRequest(
   if (url.pathname === "/v1/models" && request.method === "GET") {
     const denied = authorizeV1(request, env);
     if (denied) return denied;
+    const limited = await applyRateLimit(request, env);
+    if (limited) return limited;
 
     return json({
       object: "list",
@@ -155,6 +184,8 @@ export async function routeRequest(
   if (url.pathname === "/v1/chat/completions" && request.method === "POST") {
     const denied = authorizeV1(request, env);
     if (denied) return denied;
+    const limited = await applyRateLimit(request, env);
+    if (limited) return limited;
 
     let body: ChatCompletionBody;
     try {

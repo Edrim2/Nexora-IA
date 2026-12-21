@@ -124,8 +124,18 @@ export function addLesson(
   }, ...list];
 }
 
+export const LESSON_MAX_AGE_DAYS = 45;
+const DAY_MS = 86_400_000;
+
+/** Lição antiga e pouco usada expira; as que já funcionaram 3+ vezes ficam. */
+export function isLessonFresh(lesson: Lesson, now = Date.now(), maxAgeDays = LESSON_MAX_AGE_DAYS): boolean {
+  if (lesson.successes >= 3) return true;
+  return now - lesson.lastUsed <= maxAgeDays * DAY_MS;
+}
+
 export function lessonsForScope(list: readonly Lesson[], scope: string, limit = 8): Lesson[] {
   return list
+    .filter(item => isLessonFresh(item))
     .filter(item => item.scope === scope || item.scope === "geral")
     .sort((a, b) => b.successes - a.successes || b.lastUsed - a.lastUsed)
     .slice(0, limit);
@@ -134,6 +144,7 @@ export function lessonsForScope(list: readonly Lesson[], scope: string, limit = 
 /** Lições que casam com a assinatura do erro (mesma assinatura exata). */
 export function findLessons(list: readonly Lesson[], signature: string, scope?: string, limit = 3): Lesson[] {
   return list
+    .filter(item => isLessonFresh(item))
     .filter(item => item.errorSignature === signature && (!scope || item.scope === scope || item.scope === "geral"))
     .sort((a, b) => b.successes - a.successes || b.lastUsed - a.lastUsed)
     .slice(0, limit);

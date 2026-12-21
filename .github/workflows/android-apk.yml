@@ -14,7 +14,6 @@ on:
       - "agent/**"
       - "scripts/**"
       - "public/**"
-      - "assets/**"
       - "nexora-android-icon.zip"
       - "package.json"
       - "package-lock.json"

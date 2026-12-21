@@ -10,7 +10,7 @@ export interface StudyDeps {
   /** Gera uma tarefa curta e verificável a partir do arquivo (evitando repetir as anteriores). */
   generateTask: (file: string, content: string, previousTasks: readonly string[]) => Promise<string>;
   /** Executa a tarefa no workspace real. */
-  runTask: (task: string, file: string) => Promise<{ ok: boolean; summary: string; steps: number }>;
+  runTask: (task: string, file: string) => Promise<{ ok: boolean; summary: string; steps: number; evidence?: string }>;
   now?: () => number;
   onEvent?: (event: { type: "task" | "result" | "error" | "done"; text: string }) => void;
   checkpoint?: (state: StudyState) => void;
@@ -110,7 +110,8 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
         task,
         ok: result.ok,
         summary: result.summary.slice(0, 500),
-        steps: Math.max(0, Math.floor(result.steps))
+        steps: Math.max(0, Math.floor(result.steps)),
+        evidence: (result.evidence ?? "").slice(0, 2000)
       };
       state = {
         ...state,
