@@ -21,6 +21,11 @@ import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { repoKey } from "../runtime/repoMemory.ts";
 import {
+  datasetJsonl, loadStudyState, newStudyState, parseStudyCommand,
+  saveStudyDataset, saveStudyState, summarizeStudy
+} from "../runtime/study.ts";
+import { runStudy } from "../runtime/studyRunner.ts";
+import {
   normalizeMissionCommand,
   runMission,
   unsupportedCommandReason,
@@ -85,6 +90,7 @@ export async function runChatTurn(
         "/sh <comando> — executa um comando no terminal Linux embutido.",
         "/agente <objetivo> ou /auto <objetivo> — a NEXORA trabalha sozinha no terminal até concluir.",
         "/missao <objetivo> — igual ao agente, com relatório de passos.",
+        "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] — roda tarefas de estudo no repositório e monta um dataset.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
         "Na aba Terminal você acompanha a missão em tempo real e envia as alterações ao GitHub."
@@ -114,6 +120,125 @@ export async function runChatTurn(
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       return { text: `$ ${cmd}\n[erro] ${msg}`, sources: [], failures: [], kind: "answer" };
+    }
+  }
+
+  // Modo estudo: muitas tarefas curtas no repositório, com dataset e checkpoint.
+  const studyCommand = parseStudyCommand(message);
+  if (studyCommand) {
+    const target = extractRepo(studyCommand.repoRef);
+    if (!target) {
+      return {
+        text: "Use /estudar owner/repo [--tarefas N] [--orcamento 2h] [--continuar]",
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+
+    const studySettings = loadAiSettings();
+    const lines: string[] = [];
+    const repoId = repoKey(target.owner, target.repo);
+
+    try {
+      lines.push(`[estudo] Importando ${target.owner}/${target.repo}...`);
+      const imported = await importRepoToVm(target.owner, target.repo, studySettings.githubToken, { maxFiles: 250 });
+      await linuxVm.boot();
+      lines.push(`[estudo] ${Object.keys(imported.files).length} arquivo(s) em /workspace (branch ${imported.branch}).`);
+
+      const previous = studyCommand.continuePrevious ? loadStudyState() : null;
+      const resumable = previous && previous.repo === repoId ? previous : null;
+      const deadline = Date.now() + studyCommand.minutes * 60000;
+      const state = resumable
+        ? { ...resumable, deadline, status: "running" as const, maxTasks: Math.max(resumable.records.length + studyCommand.maxTasks, resumable.maxTasks) }
+        : newStudyState({ repo: repoId, maxTasks: studyCommand.maxTasks, deadline });
+
+      if (resumable) lines.push(`[estudo] Retomando: ${resumable.records.length} tarefa(s) já feitas.`);
+
+      const finished = await runStudy({
+        state,
+        deps: {
+          listFiles: () => Object.keys(imported.files),
+          readFile: path => linuxVm.readWorkspaceFile(path),
+          generateTask: async (file, content) => {
+            const response = await (core ?? getAiCore()).generate(
+              [
+                `Analise o arquivo ${file} abaixo e crie UMA tarefa curta, concreta e verificável`,
+                "que um programador executaria nele: escrever um teste, corrigir um bug,",
+                "refatorar uma função ou explicar com um exemplo.",
+                "Responda apenas a tarefa, em uma frase, em português.",
+                "",
+                content
+              ].join("\n"),
+              { history: [], maxTokens: 200, temperature: 0.4 },
+              "auto"
+            );
+            return response.text;
+          },
+          runTask: async (task, file) => {
+            const missionResult = await runMission({
+              goal: `${task}\n\nArquivo principal: ${file}`,
+              autonomy: loadAutonomy(),
+              plan: false,
+              context: `Estudo do repositório ${repoId}. Trabalhe dentro de /workspace.`,
+              shouldStop: () => options.signal?.aborted === true,
+              lookupLesson: signature => findLessons(loadLessons(), signature, repoId).map(lesson => lesson.method),
+              onLesson: lesson => {
+                saveLessons(addLesson(loadLessons(), {
+                  scope: repoId,
+                  errorSignature: lesson.errorSignature,
+                  method: lesson.method,
+                  source: "estudo"
+                }));
+              },
+              workspace: {
+                read: path => linuxVm.readWorkspaceFile(path),
+                write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
+              },
+              ai: {
+                generate: async (prompt, missionOptions) => {
+                  const response = await (core ?? getAiCore()).generate(
+                    prompt,
+                    {
+                      history: options.history.map(({ role, content }) => ({ role, content })),
+                      signal: options.signal,
+                      maxTokens: missionOptions?.maxTokens ?? 600,
+                      temperature: 0.2,
+                      systemPrompt: missionOptions?.systemPrompt
+                    },
+                    "auto"
+                  );
+                  return response.text;
+                }
+              },
+              terminal: createVmMissionTerminal({
+                importRepo: async (owner, repoName) => {
+                  const result = await importRepoToVm(owner, repoName, studySettings.githubToken);
+                  return `Repositório ${owner}/${repoName} importado em /workspace (${Object.keys(result.files).length} arquivos).`;
+                }
+              })
+            });
+            return { ok: missionResult.ok, summary: missionResult.summary, steps: missionResult.steps.length };
+          },
+          onEvent: event => options.onProgress?.({
+            type: event.type === "task" ? "command" : event.type === "error" ? "error" : "output",
+            text: event.text
+          }),
+          checkpoint: saved => saveStudyState(saved),
+          shouldStop: () => options.signal?.aborted === true
+        }
+      });
+
+      saveStudyDataset(finished.records);
+      try {
+        await linuxVm.writeWorkspaceFile("nexora-study-dataset.jsonl", datasetJsonl(finished.records));
+      } catch { /* o dataset local já foi salvo */ }
+
+      lines.push("", summarizeStudy(finished).text);
+      if (finished.error) lines.push(`Motivo: ${finished.error}`);
+      lines.push("Dataset salvo no armazenamento local e em nexora-study-dataset.jsonl no /workspace.");
+      return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      return { text: `${lines.join("\n")}\n[erro] ${message}`.trim(), sources: [], failures: [], kind: "answer" };
     }
   }
 

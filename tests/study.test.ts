@@ -1,0 +1,171 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+
+import {
+  clearStudyState,
+  datasetJsonl,
+  loadStudyState,
+  newStudyState,
+  parseStudyCommand,
+  saveStudyState,
+  summarizeStudy,
+  type StudyState
+} from "../src/runtime/study.ts";
+import { runStudy } from "../src/runtime/studyRunner.ts";
+
+function fakeStorage() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); }
+  };
+}
+
+function state(overrides: Partial<StudyState> = {}): StudyState {
+  return {
+    ...newStudyState({ repo: "a/b", maxTasks: 2, deadline: Date.now() + 60_000, now: 1000 }),
+    ...overrides
+  };
+}
+
+test("parseStudyCommand entende flags e padrões", () => {
+  assert.deepEqual(parseStudyCommand("/estudar Edrim2/Chess-xora"), {
+    repoRef: "Edrim2/Chess-xora", maxTasks: 10, minutes: 60, continuePrevious: false
+  });
+  assert.deepEqual(parseStudyCommand("/estudar a/b --tarefas 20 --orcamento 2h --continuar"), {
+    repoRef: "a/b", maxTasks: 20, minutes: 120, continuePrevious: true
+  });
+  assert.equal(parseStudyCommand("/estudar a/b --orcamento 90m")?.minutes, 90);
+  assert.equal(parseStudyCommand("/estudar a/b --tarefas 999")?.maxTasks, 60);
+  assert.equal(parseStudyCommand("olá"), null);
+  assert.equal(parseStudyCommand("/estudar"), null);
+});
+
+test("dataset JSONL e resumo do estudo", () => {
+  const st = state({ records: [
+    { at: 1, index: 1, file: "a.ts", task: "t1", ok: true, summary: "feito", steps: 3 },
+    { at: 2, index: 2, file: "b.ts", task: "t2", ok: false, summary: "falhou", steps: 1 }
+  ] });
+  const jsonl = datasetJsonl(st.records);
+  assert.equal(jsonl.trim().split("\n").length, 2);
+  assert.equal(JSON.parse(jsonl.split("\n")[0]).task, "t1");
+
+  const summary = summarizeStudy(st, st.startedAt + 120_000);
+  assert.equal(summary.tasks, 2);
+  assert.equal(summary.ok, 1);
+  assert.equal(summary.rate, 50);
+  assert.equal(summary.minutes, 2);
+  assert.match(summary.text, /50% de sucesso/);
+});
+
+test("estado do estudo persiste e uma sessão interrompida fica retomável", () => {
+  const storage = fakeStorage();
+  const running = state({ status: "running", records: [
+    { at: 1, index: 1, file: "a.ts", task: "t", ok: true, summary: "ok", steps: 1 }
+  ] });
+
+  saveStudyState(running, storage);
+  const restored = loadStudyState(storage);
+  assert.equal(restored?.status, "stopped");
+  assert.equal(restored?.records.length, 1);
+
+  storage.data.set("nexora.study.state.v1", "quebrado");
+  assert.equal(loadStudyState(storage), null);
+
+  clearStudyState(storage);
+  assert.equal(storage.data.size, 0);
+});
+
+test("runStudy executa tarefas e para no limite", async () => {
+  const checkpoints: number[] = [];
+  const result = await runStudy({
+    state: state({ maxTasks: 2, deadline: 10_000 }),
+    deps: {
+      listFiles: () => ["a.ts", "b.ts"],
+      readFile: async path => `conteúdo de ${path}`,
+      generateTask: async file => `melhorar ${file}`,
+      runTask: async () => ({ ok: true, summary: "feito", steps: 2 }),
+      now: () => 1000,
+      checkpoint: st => checkpoints.push(st.records.length)
+    }
+  });
+
+  assert.equal(result.records.length, 2);
+  assert.equal(result.status, "done");
+  assert.deepEqual(result.records.map(r => r.file), ["a.ts", "b.ts"]);
+  assert.ok(checkpoints.length >= 2);
+});
+
+test("runStudy para depois de 3 falhas seguidas", async () => {
+  const result = await runStudy({
+    state: state({ maxTasks: 10, deadline: 10_000 }),
+    deps: {
+      listFiles: () => ["a.ts", "b.ts", "c.ts"],
+      readFile: async () => "x",
+      generateTask: async () => "tarefa",
+      runTask: async () => ({ ok: false, summary: "quebrou", steps: 1 }),
+      now: () => 1000
+    }
+  });
+
+  assert.equal(result.records.length, 3);
+  assert.equal(result.status, "stopped");
+  assert.match(result.error, /3 falhas seguidas/);
+});
+
+test("runStudy respeita parada, prazo e erro de leitura", async () => {
+  let stop = false;
+  const result = await runStudy({
+    state: state({ maxTasks: 5, deadline: 10_000 }),
+    deps: {
+      listFiles: () => ["a.ts"],
+      readFile: async () => "x",
+      generateTask: async () => "tarefa",
+      runTask: async () => { stop = true; return { ok: true, summary: "ok", steps: 1 }; },
+      now: () => 1000,
+      shouldStop: () => stop
+    }
+  });
+  assert.equal(result.records.length, 1);
+  assert.equal(result.status, "stopped");
+
+  const expired = await runStudy({
+    state: state({ deadline: 500 }),
+    deps: {
+      listFiles: () => ["a.ts"], readFile: async () => "x",
+      generateTask: async () => "t", runTask: async () => ({ ok: true, summary: "", steps: 0 }),
+      now: () => 1000
+    }
+  });
+  assert.equal(expired.records.length, 0);
+
+  const readFail = await runStudy({
+    state: state({ maxTasks: 2, deadline: 10_000 }),
+    deps: {
+      listFiles: () => ["a.ts", "b.ts"],
+      readFile: async () => { throw new Error("9p fora"); },
+      generateTask: async () => "t",
+      runTask: async () => ({ ok: true, summary: "", steps: 0 }),
+      now: () => 1000
+    }
+  });
+  assert.equal(readFail.records.length, 0);
+  assert.deepEqual(readFail.studiedFiles, ["a.ts", "b.ts"]);
+});
+
+test("runStudy sem arquivos novos termina como done", async () => {
+  const result = await runStudy({
+    state: state({ maxTasks: 5, deadline: 10_000, studiedFiles: ["a.ts"] }),
+    deps: {
+      listFiles: () => ["a.ts"],
+      readFile: async () => "x",
+      generateTask: async () => "t",
+      runTask: async () => ({ ok: true, summary: "", steps: 0 }),
+      now: () => 1000
+    }
+  });
+  assert.equal(result.status, "done");
+  assert.equal(result.records.length, 0);
+});
