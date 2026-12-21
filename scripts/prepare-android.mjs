@@ -52,17 +52,6 @@ async function main() {
     log("kotlin-gradle-plugin já presente");
   }
 
-  // Espelho do Maven Central: o repositório oficial responde 429 com frequência
-  // em runners compartilhados e derrubava o build.
-  const MIRROR = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }";
-  for (const [label, file] of [["projeto", projectGradle], ["app", appGradle]]) {
-    let content = await fs.readFile(file, "utf8");
-    if (content.includes("maven-central.storage-download.googleapis.com")) continue;
-    if (!/mavenCentral\(\)/.test(content)) continue;
-    content = content.replace(/mavenCentral\(\)/g, `${MIRROR}\n        mavenCentral()`);
-    await fs.writeFile(file, content, "utf8");
-    log(`espelho do Maven Central adicionado (${label})`);
-  }
 
   // ---------------- app build.gradle
   const appGradle = path.join(androidDir, "app", "build.gradle");
@@ -78,6 +67,19 @@ async function main() {
     log("kotlin-android já aplicado");
   }
 
+
+  // Espelho do Maven Central: o repositório oficial responde 429 com frequência
+  // em runners compartilhados e derrubava o build.
+  const MIRROR = "maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }";
+  for (const [label, file] of [["projeto", projectGradle], ["app", appGradle]]) {
+    let content = await fs.readFile(file, "utf8");
+    if (content.includes("maven-central.storage-download.googleapis.com")) continue;
+    if (!/mavenCentral\(\)/.test(content)) continue;
+    content = content.replace(/mavenCentral\(\)/g, `${MIRROR}\n        mavenCentral()`);
+    await fs.writeFile(file, content, "utf8");
+    log(`espelho do Maven Central adicionado (${label})`);
+  }
+
   // ---------------- assinatura de debug estável
   // Sem isso o keystore de debug é gerado novo a cada runner e o APK novo não
   // instala por cima do antigo (assinatura diferente) - obrigando desinstalar.
@@ -89,6 +91,8 @@ android.signingConfigs.debug.keyAlias = "nexora-debug"
 android.signingConfigs.debug.keyPassword = "nexora-debug"
 android.signingConfigs.debug.storeType = "PKCS12"
 `;
+  // Relê: o bloco do espelho pode ter alterado o arquivo.
+  app = await fs.readFile(appGradle, "utf8");
   if (!app.includes("nexora-debug.keystore")) {
     app = app + signingBlock;
     await fs.writeFile(appGradle, app, "utf8");
