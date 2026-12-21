@@ -521,3 +521,14 @@ button:disabled{opacity:.6}
 .message-meta{display:flex;align-items:center;gap:6px;width:100%}
 .message-copy{margin-left:auto;display:inline-flex;align-items:center;gap:4px;border:0;background:none;color:#6f7a86;font-size:8px;letter-spacing:.5px;text-transform:uppercase;padding:2px}
 .message-copy:hover{color:#7cf7d4}
+
+/* ================= iniciante ================= */
+.suggestion-row{display:flex;flex-wrap:wrap;gap:6px;justify-content:center;margin:0 0 14px}
+.first-steps{text-align:left;margin:0 0 14px;padding:11px 12px;border:1px solid #1e252d;border-radius:11px;background:#0b0f13;display:flex;flex-direction:column;gap:7px}
+.first-steps-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.first-steps-head b{font-size:10px;color:#edf2f6;letter-spacing:.3px}
+.first-step{display:flex;align-items:center;gap:8px;font-size:10px;color:#9aa4af}
+.first-step.done{color:#7cf7d4}
+.first-step-dot{width:16px;height:16px;display:grid;place-items:center;border:1px solid #1e252d;border-radius:50%;font-size:9px;flex-shrink:0}
+.first-step.done .first-step-dot{border-color:#2a5a4e;background:#0f211d;color:#7cf7d4}
+.first-step button{margin-left:auto}

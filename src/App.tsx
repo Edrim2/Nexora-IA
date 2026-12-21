@@ -864,6 +864,41 @@ export default function App() {
                   investigar e transformar ideias em projetos.
                 </p>
 
+                <div className="suggestion-row">
+                  {["Crie um site simples", "Corrija um erro no meu código", "Explique este arquivo", "Faça um jogo"].map(suggestion => (
+                    <button
+                      key={suggestion}
+                      className="chip"
+                      onClick={() => {
+                        setPrompt(suggestion + " ");
+                        document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus();
+                      }}
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="first-steps">
+                  <div className="first-steps-head">
+                    <b>Primeiros passos</b>
+                    <span className="muted small">
+                      {[aiConfigured, Boolean(aiSettings.githubToken), conversations.length > 0].filter(Boolean).length} de 3
+                    </span>
+                  </div>
+                  {[
+                    { label: "Conectar uma IA", done: aiConfigured, action: () => setSection("tools") },
+                    { label: "Conectar o GitHub", done: Boolean(aiSettings.githubToken), action: () => setSection("tools") },
+                    { label: "Fazer sua primeira pergunta", done: conversations.length > 0, action: () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus() }
+                  ].map(step => (
+                    <div key={step.label} className={`first-step ${step.done ? "done" : ""}`}>
+                      <span className="first-step-dot">{step.done ? "✓" : "·"}</span>
+                      <span>{step.label}</span>
+                      {!step.done && <button className="small" onClick={step.action}>Fazer</button>}
+                    </div>
+                  ))}
+                </div>
+
                 <div className="cards">
                   <button onClick={() => setSection("studio")}>
                     <Code2 />
