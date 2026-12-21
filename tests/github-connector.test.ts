@@ -414,3 +414,17 @@ test("mergePullRequest, closePullRequest, comentários e createIssue", async () 
   assert.equal(issue.number, 9);
   assert.equal(issue.isPullRequest, false);
 });
+
+test("getAuthenticatedUser valida o token e devolve o login", async () => {
+  const http = new FakeHttp(url => {
+    assert.ok(url.endsWith("/user"), url);
+    return { json: { login: "Edrim2", name: "Edrim", avatar_url: "https://x/avatar.png" } };
+  });
+
+  const user = await connector(http).getAuthenticatedUser();
+  assert.equal(user.login, "Edrim2");
+  assert.equal(user.name, "Edrim");
+  assert.equal(http.calls[0].headers.Authorization, `Bearer ${FAKE_TOKEN}`);
+
+  await assert.rejects(() => connector(http, null).getAuthenticatedUser(), /Token GitHub ausente/);
+});

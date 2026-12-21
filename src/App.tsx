@@ -94,6 +94,20 @@ export default function App() {
     [conversations, convQuery]
   );
 
+  // Navegação pedida por outras telas (ex.: "Configurar token" no Terminal).
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      const valid: string[] = ["chat", "studio", "code", "terminal", "lab", "research", "tools"];
+      if (typeof detail === "string" && valid.includes(detail)) {
+        setSection(detail as Section);
+        setDrawer(false);
+      }
+    };
+    window.addEventListener("nexora:navigate", handler);
+    return () => window.removeEventListener("nexora:navigate", handler);
+  }, []);
+
   useEffect(() => {
     let active = true;
     checkLatestRelease(url => appFetch(url))

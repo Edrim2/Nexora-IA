@@ -5,6 +5,7 @@ import { readGithubArchive } from "./archive.ts";
 import {
   AuthorizationRequiredError,
   type GitHubIssue,
+  type GitHubUser,
   type GitHubPullRequest,
   type GitHubRepository,
   type PreparedCommit,
@@ -143,6 +144,19 @@ export class GitHubConnector {
     }
 
     return repos;
+  }
+
+  /** Confirma o token e devolve o usuário autenticado (útil no onboarding). */
+  async getAuthenticatedUser(): Promise<GitHubUser> {
+    this.requireToken();
+    const raw = await this.api<{ login?: unknown; name?: unknown; avatar_url?: unknown }>("GET", "/user");
+    const login = typeof raw?.login === "string" ? raw.login : "";
+    if (!login) throw new GitHubError("Resposta de usuário inválida.");
+    return {
+      login,
+      name: typeof raw?.name === "string" ? raw.name : "",
+      avatarUrl: typeof raw?.avatar_url === "string" ? raw.avatar_url : ""
+    };
   }
 
   async getRepository(owner: string, repo: string): Promise<GitHubRepository> {

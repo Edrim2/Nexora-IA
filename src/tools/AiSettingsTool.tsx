@@ -12,6 +12,7 @@ import {
 } from "../ai/aiSettings.ts";
 import { useAiSettings } from "../ai/useAiSettings.ts";
 import { NEXORA_DEFAULT_BASE_URL, NEXORA_DEFAULT_MODEL } from "../ai/NexoraEngine.ts";
+import { GitHubConnector } from "../devintelligence/GitHubConnector.ts";
 
 function providerLabel(id: AiProviderId): string {
   return AI_PROVIDER_OPTIONS.find(option => option.id === id)?.label ?? id;
@@ -26,6 +27,9 @@ export default function AiSettingsTool() {
   const [models, setModels] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [ghBusy, setGhBusy] = useState(false);
+  const [ghStatus, setGhStatus] = useState("");
+  const [ghOk, setGhOk] = useState<boolean | null>(null);
 
   useEffect(() => { setDraft(settings); }, [settings]);
 
@@ -50,6 +54,23 @@ export default function AiSettingsTool() {
     setStatusOk(null);
     setStatusNote("");
     setError("");
+  }
+
+  async function validateGithubToken() {
+    setGhBusy(true);
+    setGhStatus("");
+    setGhOk(null);
+    try {
+      const connector = new GitHubConnector({ tokenProvider: () => draft.githubToken.trim() || null });
+      const user = await connector.getAuthenticatedUser();
+      setGhOk(true);
+      setGhStatus(`Conectado como ${user.login}.`);
+    } catch (err) {
+      setGhOk(false);
+      setGhStatus(err instanceof Error ? err.message : "Token inválido.");
+    } finally {
+      setGhBusy(false);
+    }
   }
 
   async function listModels() {
@@ -152,11 +173,33 @@ export default function AiSettingsTool() {
         <input
           type="password"
           value={draft.githubToken}
-          onChange={event => patch({ githubToken: event.target.value })}
+          onChange={event => { patch({ githubToken: event.target.value }); setGhStatus(""); setGhOk(null); }}
           placeholder="github_pat_... (opcional)"
           autoComplete="off"
         />
       </label>
+      <div className="row">
+        <button
+          type="button"
+          className="small"
+          onClick={() => void validateGithubToken()}
+          disabled={ghBusy || !draft.githubToken.trim()}
+        >
+          <Check size={12} /> {ghBusy ? "Validando..." : "Validar token"}
+        </button>
+        <button
+          type="button"
+          className="small"
+          onClick={() => window.open("https://github.com/settings/tokens?type=beta", "_blank", "noopener")}
+        >
+          Criar token no GitHub
+        </button>
+        {ghStatus && <span className={ghOk ? "ok-note" : "warn-note"}>{ghStatus}</span>}
+      </div>
+      <p className="muted small">
+        Permissões: Metadata read (obrigatória) e Contents read para importar;
+        Contents write + Pull requests write para enviar e abrir PR.
+      </p>
 
       <label className="check" style={{ marginTop: 8 }}>
         <input

@@ -29,6 +29,7 @@ import {
   type GitHubIssue, type GitHubPullRequest, type VerificationSummary
 } from "../devintelligence/index.ts";
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
+import { useAiSettings } from "../ai/useAiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { cleanRepoName } from "../runtime/repoName.ts";
@@ -128,6 +129,10 @@ export default function TerminalScreen() {
   const [workspaceFiles, setWorkspaceFiles] = useState<Record<string, string> | null>(null);
 
   const [audit, setAudit] = useState<AuditEntry[]>(() => loadAudit());
+  const [autoPublish, setAutoPublish] = useState(() => localStorage.getItem("nexora.autoPublish") === "true");
+  const [publishRequested, setPublishRequested] = useState(0);
+  const { settings } = useAiSettings();
+  const githubToken = settings.githubToken;
 
   useEffect(() => { setProjects(listProjects()); }, []);
   useEffect(() => {
@@ -574,6 +579,18 @@ export default function TerminalScreen() {
     } finally {
       setTeamRunning(false);
     }
+  }
+
+  // Publica depois que o estado da missão já está atualizado (usa o resumo novo).
+  useEffect(() => {
+    if (publishRequested === 0) return;
+    if (!autoPublish || !imported || !githubToken || !mission?.ok) return;
+    void pushToGitHub();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [publishRequested]);
+
+  function openAiSettings() {
+    try { window.dispatchEvent(new CustomEvent("nexora:navigate", { detail: "tools" })); } catch { /* noop */ }
   }
 
   function resolveCommand(approved: boolean) {
@@ -1083,6 +1100,16 @@ export default function TerminalScreen() {
               <b>Repositório GitHub</b>
               <GitBranch size={14} color="#7cf7d4" />
             </div>
+            {!githubToken && (
+              <div className="chat-error" role="status">
+                <b>Token do GitHub não configurado</b>
+                <span>Importar repositório público funciona. Para enviar código e abrir PR, conecte um token.</span>
+                <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={openAiSettings}>
+                  Configurar token
+                </button>
+              </div>
+            )}
+
             <label className="field">Repositório (owner/repo ou URL)
               <input value={repoUrl} onChange={e => setRepoUrl(e.target.value)} placeholder="Edrim2/Nexora-IA" />
             </label>
@@ -1108,8 +1135,25 @@ export default function TerminalScreen() {
                 <ListChecks size={12} /> Issues
               </button>
             </div>
+            <label className="check">
+              <input
+                type="checkbox"
+                checked={autoPublish}
+                onChange={e => {
+                  setAutoPublish(e.target.checked);
+                  try { localStorage.setItem("nexora.autoPublish", String(e.target.checked)); } catch { /* noop */ }
+                }}
+              />
+              Enviar e abrir PR ao concluir a missão
+            </label>
+
             {repoMsg && <p className="muted small">{repoMsg}</p>}
             {pushMsg && <p className="muted small">{pushMsg}</p>}
+            {pushMsg && /token/i.test(pushMsg) && (
+              <button className="small" style={{ alignSelf: "flex-start" }} onClick={openAiSettings}>
+                Configurar token
+              </button>
+            )}
             {pushReview && (
               <details className="diff-details" open={!pushReview.ok}>
                 <summary className={pushReview.ok ? "ok-note" : "warn-note"}>

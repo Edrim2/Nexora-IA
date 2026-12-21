@@ -365,6 +365,12 @@ export interface GitHubRepository {
   permissions?: { admin: boolean; push: boolean; pull: boolean };
 }
 
+export interface GitHubUser {
+  login: string;
+  name: string;
+  avatarUrl: string;
+}
+
 export interface GitHubPullRequest {
   number: number;
   title: string;
