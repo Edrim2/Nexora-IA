@@ -7,8 +7,8 @@ import type { StudyRecord, StudyState } from "./study.ts";
 export interface StudyDeps {
   listFiles: () => string[];
   readFile: (path: string) => Promise<string>;
-  /** Gera uma tarefa curta e verificável a partir do arquivo. */
-  generateTask: (file: string, content: string) => Promise<string>;
+  /** Gera uma tarefa curta e verificável a partir do arquivo (evitando repetir as anteriores). */
+  generateTask: (file: string, content: string, previousTasks: readonly string[]) => Promise<string>;
   /** Executa a tarefa no workspace real. */
   runTask: (task: string, file: string) => Promise<{ ok: boolean; summary: string; steps: number }>;
   now?: () => number;
@@ -82,7 +82,16 @@ export async function runStudy(options: StudyOptions): Promise<StudyState> {
     const index = state.records.length + 1;
     try {
       const content = await options.deps.readFile(file);
-      const task = (await options.deps.generateTask(file, content.slice(0, MAX_CONTENT))).trim();
+      const previousTasks = state.records.slice(-20).map(record => record.task);
+      const task = (await options.deps.generateTask(file, content.slice(0, MAX_CONTENT), previousTasks)).trim();
+      const repeated = previousTasks.some(previous => previous.trim().toLowerCase() === task.toLowerCase());
+
+      if (task && repeated) {
+        state = { ...state, studiedFiles: [...state.studiedFiles, file] };
+        options.deps.onEvent?.({ type: "error", text: `#${index} ${file}: tarefa repetida ("${task.slice(0, 80)}"); pulando.` });
+        options.deps.checkpoint?.(state);
+        continue;
+      }
 
       if (!task) {
         state = { ...state, studiedFiles: [...state.studiedFiles, file] };

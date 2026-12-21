@@ -104,7 +104,7 @@ test("runStudy para depois de 3 falhas seguidas", async () => {
     deps: {
       listFiles: () => ["a.ts", "b.ts", "c.ts"],
       readFile: async () => "x",
-      generateTask: async () => "tarefa",
+      generateTask: async file => `tarefa ${file}`,
       runTask: async () => ({ ok: false, summary: "quebrou", steps: 1 }),
       now: () => 1000
     }
@@ -157,12 +157,13 @@ test("runStudy respeita parada, prazo e erro de leitura", async () => {
 });
 
 test("runStudy revisita arquivos em rodadas quando o repo é pequeno", async () => {
+  let taskNumber = 0;
   const result = await runStudy({
     state: state({ maxTasks: 2, deadline: 10_000, studiedFiles: ["a.ts"] }),
     deps: {
       listFiles: () => ["a.ts"],
       readFile: async () => "x",
-      generateTask: async () => "t",
+      generateTask: async () => `t${++taskNumber}`,
       runTask: async () => ({ ok: true, summary: "", steps: 0 }),
       now: () => 1000
     }

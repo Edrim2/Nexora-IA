@@ -159,16 +159,19 @@ export async function runChatTurn(
         deps: {
           listFiles: () => Object.keys(imported.files),
           readFile: path => linuxVm.readWorkspaceFile(path),
-          generateTask: async (file, content) => {
+          generateTask: async (file, content, previousTasks) => {
             const response = await (core ?? getAiCore()).generate(
               [
                 `Analise o arquivo ${file} abaixo e crie UMA tarefa curta, concreta e verificável`,
                 "que um programador executaria nele: escrever um teste, corrigir um bug,",
                 "refatorar uma função ou explicar com um exemplo.",
+                previousTasks.length > 0
+                  ? `NÃO repita nenhuma destas tarefas já feitas:\n${previousTasks.slice(-15).map(task => `- ${task}`).join("\n")}`
+                  : "",
                 "Responda apenas a tarefa, em uma frase, em português.",
                 "",
                 content
-              ].join("\n"),
+              ].filter(Boolean).join("\n"),
               { history: [], maxTokens: 200, temperature: 0.4 },
               "auto"
             );
