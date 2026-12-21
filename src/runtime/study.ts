@@ -254,3 +254,83 @@ export function clearStudyState(storage?: MemoryStorage | null): void {
     store?.removeItem(STUDY_DATASET_KEY);
   } catch { /* noop */ }
 }
+
+// ------------------------------------------------------------ análise local
+
+/** Lê um JSONL tolerante (ignora linhas inválidas). */
+export function parseDatasetLines(jsonl: string): StudyRecord[] {
+  const records: StudyRecord[] = [];
+  for (const line of (jsonl ?? "").split("\n")) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    try {
+      const parsed = JSON.parse(trimmed) as Partial<StudyRecord>;
+      if (typeof parsed.file === "string" && typeof parsed.task === "string") {
+        records.push({
+          at: Number(parsed.at) || 0,
+          index: Number(parsed.index) || records.length + 1,
+          file: parsed.file,
+          task: parsed.task,
+          ok: parsed.ok === true,
+          summary: typeof parsed.summary === "string" ? parsed.summary : "",
+          steps: Number(parsed.steps) || 0,
+          evidence: typeof parsed.evidence === "string" ? parsed.evidence : "",
+          verification: typeof parsed.verification === "string" ? parsed.verification : ""
+        });
+      }
+    } catch {
+      // linha corrompida: ignora
+    }
+  }
+  return records;
+}
+
+export function datasetSummary(jsonl: string): { total: number; ok: number; failed: number; rate: number } {
+  const records = parseDatasetLines(jsonl);
+  const total = records.length;
+  const ok = records.filter(record => record.ok).length;
+  return { total, ok, failed: total - ok, rate: total === 0 ? 0 : Math.round((ok / total) * 100) };
+}
+
+function seededRandom(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Divide o dataset de forma determinística (mesmo seed = mesmo resultado). */
+export function splitDataset(
+  jsonl: string,
+  options: { seed?: number; train?: number; val?: number } = {}
+): { train: StudyRecord[]; val: StudyRecord[]; test: StudyRecord[] } {
+  const seed = options.seed ?? 42;
+  const trainRatio = options.train ?? 0.8;
+  const valRatio = options.val ?? 0.1;
+  if (trainRatio <= 0 || valRatio < 0 || trainRatio + valRatio >= 1) {
+    throw new Error("Proporções inválidas: use train > 0 e train + val < 1.");
+  }
+
+  const records = parseDatasetLines(jsonl);
+  const random = seededRandom(seed);
+  const shuffled = [...records];
+  for (let i = shuffled.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+  }
+
+  const total = shuffled.length;
+  const valCount = total >= 3 ? Math.max(1, Math.floor(total * valRatio)) : total >= 2 ? 1 : 0;
+  const testCount = total >= 10 ? Math.max(1, Math.floor(total * (1 - trainRatio - valRatio))) : 0;
+  const trainCount = total - valCount - testCount;
+
+  return {
+    train: shuffled.slice(0, trainCount),
+    val: shuffled.slice(trainCount, trainCount + valCount),
+    test: shuffled.slice(trainCount + valCount)
+  };
+}

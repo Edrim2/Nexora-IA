@@ -4,8 +4,11 @@ import assert from "node:assert/strict";
 import {
   clearStudyState,
   datasetJsonl,
+  datasetSummary,
   loadStudyState,
   mergeDataset,
+  parseDatasetLines,
+  splitDataset,
   newStudyState,
   parseStudyCommand,
   saveStudyState,
@@ -197,4 +200,38 @@ test("mergeDataset acumula sem duplicar e mantém os recentes", () => {
   const parsed = limited.trim().split("\n").map(line => JSON.parse(line));
   assert.equal(parsed.length, 2);
   assert.equal(parsed[1].file, "c.ts");
+});
+
+test("parseDatasetLines e datasetSummary leem o JSONL acumulado", () => {
+  const jsonl = [
+    JSON.stringify({ file: "a.ts", task: "t1", ok: true, summary: "", steps: 1, at: 1 }),
+    "linha quebrada",
+    JSON.stringify({ file: "b.ts", task: "t2", ok: false, summary: "", steps: 2, at: 2, verification: "falhou" })
+  ].join("\n");
+
+  const records = parseDatasetLines(jsonl);
+  assert.equal(records.length, 2);
+  assert.equal(records[1].verification, "falhou");
+  assert.deepEqual(datasetSummary(jsonl), { total: 2, ok: 1, failed: 1, rate: 50 });
+  assert.deepEqual(datasetSummary(""), { total: 0, ok: 0, failed: 0, rate: 0 });
+});
+
+test("splitDataset é determinístico e sem sobreposição", () => {
+  const jsonl = Array.from({ length: 20 }, (_, i) =>
+    JSON.stringify({ file: `f${i}.ts`, task: `t${i}`, ok: true, summary: "", steps: 1, at: i })
+  ).join("\n");
+
+  const a = splitDataset(jsonl, { seed: 42 });
+  const b = splitDataset(jsonl, { seed: 42 });
+  assert.deepEqual(a, b);
+  assert.equal(a.train.length + a.val.length + a.test.length, 20);
+  const all = [...a.train, ...a.val, ...a.test].map(r => r.file);
+  assert.equal(new Set(all).size, 20);
+  assert.ok(a.test.length > 0);
+
+  const different = splitDataset(jsonl, { seed: 7 });
+  assert.notDeepEqual(a.train.map(r => r.file), different.train.map(r => r.file));
+
+  assert.deepEqual(splitDataset(""), { train: [], val: [], test: [] });
+  assert.throws(() => splitDataset(jsonl, { train: 0 }), /Proporções inválidas/);
 });

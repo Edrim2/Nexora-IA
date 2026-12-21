@@ -23,8 +23,8 @@ import { repoKey } from "../runtime/repoMemory.ts";
 import { parseRepoRef } from "../runtime/repoName.ts";
 import { verifyWorkspace } from "../runtime/verifyWorkspace.ts";
 import {
-  loadStudyDataset, loadStudyState, mergeDataset, newStudyState, parseStudyCommand,
-  saveStudyDataset, saveStudyState, summarizeStudy
+  datasetSummary, loadStudyDataset, loadStudyState, mergeDataset, newStudyState,
+  parseStudyCommand, recordToJsonl, saveStudyDataset, saveStudyState, splitDataset, summarizeStudy
 } from "../runtime/study.ts";
 import { runStudy } from "../runtime/studyRunner.ts";
 import {
@@ -92,7 +92,9 @@ export async function runChatTurn(
         "/sh <comando> — executa um comando no terminal Linux embutido.",
         "/agente <objetivo> ou /auto <objetivo> — a NEXORA trabalha sozinha no terminal até concluir.",
         "/missao <objetivo> — igual ao agente, com relatório de passos.",
-        "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] — roda tarefas de estudo no repositório e monta um dataset.",
+        "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] [--branch N] [--verificar] — roda tarefas de estudo e monta um dataset.",
+        "/dataset — mostra o tamanho e a taxa de sucesso do dataset acumulado.",
+        "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
         "Na aba Terminal você acompanha a missão em tempo real e envia as alterações ao GitHub."
@@ -122,6 +124,48 @@ export async function runChatTurn(
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       return { text: `$ ${cmd}\n[erro] ${msg}`, sources: [], failures: [], kind: "answer" };
+    }
+  }
+
+  // Dataset local: resumo e splits sem precisar de terminal.
+  if (/^\/dataset(\s|$)/i.test(message)) {
+    const summary = datasetSummary(loadStudyDataset());
+    return {
+      text: summary.total === 0
+        ? "Nenhum registro acumulado ainda. Rode /estudar primeiro."
+        : [
+            `Dataset acumulado: ${summary.total} registro(s)`,
+            `ok: ${summary.ok} · falhas: ${summary.failed} · taxa de sucesso: ${summary.rate}%`
+          ].join("\n"),
+      sources: [], failures: [], kind: "answer"
+    };
+  }
+
+  if (/^\/splits(\s|$)/i.test(message)) {
+    const jsonl = loadStudyDataset();
+    const summary = datasetSummary(jsonl);
+    if (summary.total === 0) {
+      return { text: "Nenhum registro acumulado ainda. Rode /estudar primeiro.", sources: [], failures: [], kind: "answer" };
+    }
+    try {
+      const splits = splitDataset(jsonl);
+      await linuxVm.boot();
+      await linuxVm.writeWorkspaceFile("nexora-splits/train.jsonl", splits.train.map(recordToJsonl).join("\n") + "\n");
+      await linuxVm.writeWorkspaceFile("nexora-splits/val.jsonl", splits.val.map(recordToJsonl).join("\n") + "\n");
+      await linuxVm.writeWorkspaceFile("nexora-splits/test.jsonl", splits.test.map(recordToJsonl).join("\n") + "\n");
+      return {
+        text: [
+          `Splits gerados (seed 42) de ${summary.total} registro(s):`,
+          `train: ${splits.train.length} · val: ${splits.val.length} · test: ${splits.test.length}`,
+          "Salvos em /workspace/nexora-splits/ (train.jsonl, val.jsonl, test.jsonl)."
+        ].join("\n"),
+        sources: [], failures: [], kind: "answer"
+      };
+    } catch (error) {
+      return {
+        text: `[erro] ${error instanceof Error ? error.message : "Falha ao gerar splits."}`,
+        sources: [], failures: [], kind: "answer"
+      };
     }
   }
 
