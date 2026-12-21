@@ -124,10 +124,18 @@ test("parseVersion e isNewerVersion comparam releases", () => {
 test("checkLatestRelease busca a última release e tolera falhas", async () => {
   const ok = await checkLatestRelease(async url => {
     assert.equal(url, RELEASES_LATEST_URL);
-    return { ok: true, json: async () => ({ tag_name: "V1.0.3", html_url: "https://github.com/x/releases/tag/V1.0.3" }) };
+    return { ok: true, json: async () => ({
+      tag_name: "V1.0.3",
+      html_url: "https://github.com/x/releases/tag/V1.0.3",
+      assets: [
+        { name: "app-release.aab", browser_download_url: "https://x/aab" },
+        { name: "app-debug.apk", browser_download_url: "https://x/app-debug.apk" }
+      ]
+    }) };
   });
   assert.equal(ok?.tag, "V1.0.3");
   assert.match(ok?.url ?? "", /V1\.0\.3/);
+  assert.equal(ok?.apkUrl, "https://x/app-debug.apk");
 
   assert.equal(await checkLatestRelease(async () => ({ ok: false, json: async () => ({}) })), null);
   assert.equal(await checkLatestRelease(async () => { throw new Error("sem rede"); }), null);

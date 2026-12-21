@@ -10,6 +10,8 @@ export const RELEASES_LATEST_URL = "https://api.github.com/repos/Edrim2/Nexora-I
 export interface ReleaseInfo {
   tag: string;
   url: string;
+  /** APK anexado à release (usado para atualizar direto pelo app). */
+  apkUrl: string | null;
 }
 
 export interface ReleaseFetcher {
@@ -43,12 +45,23 @@ export async function checkLatestRelease(fetcher: ReleaseFetcher): Promise<Relea
   try {
     const response = await fetcher(RELEASES_LATEST_URL);
     if (!response.ok) return null;
-    const payload = await response.json() as { tag_name?: unknown; html_url?: unknown };
+    const payload = await response.json() as {
+      tag_name?: unknown; html_url?: unknown; assets?: unknown;
+    };
     const tag = typeof payload?.tag_name === "string" ? payload.tag_name.trim() : "";
     if (!tag) return null;
+
+    const assets = Array.isArray(payload?.assets) ? payload.assets : [];
+    const apk = assets.find(asset =>
+      !!asset && typeof asset === "object" &&
+      typeof (asset as { name?: unknown }).name === "string" &&
+      ((asset as { name: string }).name).toLowerCase().endsWith(".apk")
+    ) as { browser_download_url?: unknown } | undefined;
+
     return {
       tag,
-      url: typeof payload?.html_url === "string" ? payload.html_url : ""
+      url: typeof payload?.html_url === "string" ? payload.html_url : "",
+      apkUrl: typeof apk?.browser_download_url === "string" ? apk.browser_download_url : null
     };
   } catch {
     return null;

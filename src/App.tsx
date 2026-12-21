@@ -17,6 +17,7 @@ import { estimateMaxTokens } from "./ai/localAiContract.ts";
 import { trimHistoryWithSummary } from "./chat/history.ts";
 import { appFetch } from "./app/capacitorFetch.ts";
 import { APP_VERSION, checkLatestRelease, isNewerVersion } from "./runtime/updateCheck.ts";
+import { canInstallNatively, installUpdate } from "./app/updateInstaller.ts";
 
 import Studio from "./studio/Studio";
 import Research from "./research/Research";
@@ -65,7 +66,8 @@ export default function App() {
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [backupNote, setBackupNote] = useState("");
   const [convQuery, setConvQuery] = useState("");
-  const [update, setUpdate] = useState<{ tag: string; url: string } | null>(null);
+  const [update, setUpdate] = useState<{ tag: string; url: string; apkUrl: string | null } | null>(null);
+  const [updateStatus, setUpdateStatus] = useState("");
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -101,6 +103,35 @@ export default function App() {
       .catch(() => { /* sem rede: ignora */ });
     return () => { active = false; };
   }, []);
+
+  async function applyUpdate() {
+    if (!update) {
+      setUpdateStatus("Verificando...");
+      const info = await checkLatestRelease(url => appFetch(url)).catch(() => null);
+      if (info && isNewerVersion(info.tag, APP_VERSION)) {
+        setUpdate(info);
+        setUpdateStatus(`Nova versão ${info.tag} disponível. Toque de novo para atualizar.`);
+      } else {
+        setUpdateStatus("Você já está na versão mais recente.");
+      }
+      return;
+    }
+
+    if (canInstallNatively() && update.apkUrl) {
+      setUpdateStatus("Baixando o APK...");
+      try {
+        await installUpdate(update.apkUrl);
+        setUpdateStatus("Instalador aberto: confirme a instalação. Seus dados são mantidos.");
+      } catch (error) {
+        setUpdateStatus(error instanceof Error ? error.message : "Falha ao atualizar.");
+      }
+      return;
+    }
+
+    const target = update.apkUrl ?? update.url;
+    if (target) window.open(target, "_blank", "noopener");
+    setUpdateStatus("Link da atualização aberto.");
+  }
 
   useEffect(() => {
     let active = true;
@@ -600,11 +631,10 @@ export default function App() {
           <div className="version">
             NEXORA AI
             <span>ANDROID · v{APP_VERSION}</span>
-            {update && (
-              <a className="update-link" href={update.url} target="_blank" rel="noreferrer">
-                Nova versão {update.tag} disponível
-              </a>
-            )}
+            <button className="update-link" onClick={() => void applyUpdate()}>
+              {update ? `Atualização: ${update.tag}` : "Verificar atualização"}
+            </button>
+            {updateStatus && <em className="update-note">{updateStatus}</em>}
           </div>
         </div>
       </aside>

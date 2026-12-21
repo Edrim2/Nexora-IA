@@ -66,6 +66,25 @@ async function main() {
     log("kotlin-android já aplicado");
   }
 
+  // ---------------- assinatura de debug estável
+  // Sem isso o keystore de debug é gerado novo a cada runner e o APK novo não
+  // instala por cima do antigo (assinatura diferente) - obrigando desinstalar.
+  const signingBlock = `
+// NEXORA: assinatura de debug estável (permite atualizar por cima)
+android.signingConfigs.debug.storeFile = file("../../nexora-debug.keystore")
+android.signingConfigs.debug.storePassword = "nexora-debug"
+android.signingConfigs.debug.keyAlias = "nexora-debug"
+android.signingConfigs.debug.keyPassword = "nexora-debug"
+android.signingConfigs.debug.storeType = "PKCS12"
+`;
+  if (!app.includes("nexora-debug.keystore")) {
+    app = app + signingBlock;
+    await fs.writeFile(appGradle, app, "utf8");
+    log("assinatura de debug estável aplicada");
+  } else {
+    log("assinatura de debug estável já presente");
+  }
+
   // ---------------- Kotlin sources
   const javaDir = path.join(androidDir, "app", "src", "main", "java", ...APP_PACKAGE.split("."));
   const kotlinDir = path.join(androidDir, "app", "src", "main", "kotlin", ...APP_PACKAGE.split("."));
@@ -99,6 +118,20 @@ async function main() {
     manifest = manifest.replace("<application", '<application android:usesCleartextTraffic="true"');
   }
 
+  // Atualização via APK: permissão de instalar e receiver do PackageInstaller.
+  if (!manifest.includes("REQUEST_INSTALL_PACKAGES")) {
+    manifest = manifest.replace(
+      "<application",
+      '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application'
+    );
+  }
+  if (!manifest.includes("UpdateReceiver")) {
+    manifest = manifest.replace(
+      "</application>",
+      '  <receiver android:name=".UpdateReceiver" android:exported="false" />\n    </application>'
+    );
+  }
+
   // Teclado do Android: redimensiona a tela em vez de cobrir o campo de mensagem.
   if (!manifest.includes("android:windowSoftInputMode")) {
     manifest = manifest.replace(/<activity(\s)/, '<activity android:windowSoftInputMode="adjustResize"$1');
@@ -112,6 +145,8 @@ async function main() {
   if (!finalManifest.includes("android.permission.INTERNET")) throw new Error("INTERNET não adicionada.");
   if (!/android:usesCleartextTraffic="true"/.test(finalManifest)) throw new Error("usesCleartextTraffic não aplicada.");
   if (!/android:windowSoftInputMode="adjustResize"/.test(finalManifest)) throw new Error("windowSoftInputMode adjustResize ausente.");
+  if (!finalManifest.includes("REQUEST_INSTALL_PACKAGES")) throw new Error("Permissão de instalação ausente.");
+  if (!finalManifest.includes("UpdateReceiver")) throw new Error("UpdateReceiver ausente no manifesto.");
 
   const forbidden = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.READ_CONTACTS", "android.permission.RECORD_AUDIO", "android.permission.READ_SMS"];
