@@ -20,6 +20,7 @@ import { loadAiSettings } from "../ai/aiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { repoKey } from "../runtime/repoMemory.ts";
+import { parseRepoRef } from "../runtime/repoName.ts";
 import {
   datasetJsonl, loadStudyState, newStudyState, parseStudyCommand,
   saveStudyDataset, saveStudyState, summarizeStudy
@@ -126,7 +127,7 @@ export async function runChatTurn(
   // Modo estudo: muitas tarefas curtas no repositório, com dataset e checkpoint.
   const studyCommand = parseStudyCommand(message);
   if (studyCommand) {
-    const target = extractRepo(studyCommand.repoRef);
+    const target = parseRepoRef(studyCommand.repoRef);
     if (!target) {
       return {
         text: "Use /estudar owner/repo [--tarefas N] [--orcamento 2h] [--continuar]",

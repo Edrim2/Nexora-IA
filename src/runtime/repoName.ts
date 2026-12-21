@@ -13,3 +13,21 @@ export function cleanRepoName(value: string): string {
 export function cleanRepoRef<T extends { owner: string; repo: string }>(ref: T): T {
   return { ...ref, owner: cleanRepoName(ref.owner), repo: cleanRepoName(ref.repo) };
 }
+
+/** Aceita `owner/repo`, `github.com/owner/repo` ou URL completa. */
+export function parseRepoRef(value: string): { owner: string; repo: string } | null {
+  const clean = (value ?? "").trim().replace(/\.git$/i, "");
+  const url = clean.match(/github\.com\/([^/\s#?]+)\/([^/\s#?]+)/i);
+  if (url) {
+    const owner = cleanRepoName(url[1]);
+    const repo = cleanRepoName(url[2]);
+    return owner && repo ? { owner, repo } : null;
+  }
+  const plain = clean.match(/^([^/\s]+)\/([^/\s]+)$/);
+  if (plain) {
+    const owner = cleanRepoName(plain[1]);
+    const repo = cleanRepoName(plain[2]);
+    return owner && repo ? { owner, repo } : null;
+  }
+  return null;
+}
