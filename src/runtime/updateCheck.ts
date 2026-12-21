@@ -4,7 +4,7 @@
  * Compara a versão do app com a última release publicada no GitHub e avisa na
  * interface. Puro (o download é injetado) e testável.
  */
-export const APP_VERSION = "1.0.8";
+export const APP_VERSION = "1.0.9";
 export const RELEASES_LATEST_URL = "https://api.github.com/repos/Edrim2/Nexora-IA/releases/latest";
 
 export interface ReleaseInfo {
@@ -12,6 +12,8 @@ export interface ReleaseInfo {
   url: string;
   /** APK anexado à release (usado para atualizar direto pelo app). */
   apkUrl: string | null;
+  /** Notas da release (resumidas). */
+  notes: string;
 }
 
 export interface ReleaseFetcher {
@@ -46,7 +48,7 @@ export async function checkLatestRelease(fetcher: ReleaseFetcher): Promise<Relea
     const response = await fetcher(RELEASES_LATEST_URL);
     if (!response.ok) return null;
     const payload = await response.json() as {
-      tag_name?: unknown; html_url?: unknown; assets?: unknown;
+      tag_name?: unknown; html_url?: unknown; assets?: unknown; body?: unknown;
     };
     const tag = typeof payload?.tag_name === "string" ? payload.tag_name.trim() : "";
     if (!tag) return null;
@@ -61,7 +63,8 @@ export async function checkLatestRelease(fetcher: ReleaseFetcher): Promise<Relea
     return {
       tag,
       url: typeof payload?.html_url === "string" ? payload.html_url : "",
-      apkUrl: typeof apk?.browser_download_url === "string" ? apk.browser_download_url : null
+      apkUrl: typeof apk?.browser_download_url === "string" ? apk.browser_download_url : null,
+      notes: typeof payload?.body === "string" ? payload.body.trim().slice(0, 600) : ""
     };
   } catch {
     return null;

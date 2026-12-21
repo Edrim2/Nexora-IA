@@ -2,7 +2,7 @@
  * Um turno de conversa da NEXORA: comandos de memória, leitura de páginas,
  * prompt de sistema com memórias e geração pelo Core. Sem respostas simuladas.
  */
-import { getAiCore } from "../ai/aiSettings.ts";
+import { getAiCore, getModelForProvider, loadAiSettings } from "../ai/aiSettings.ts";
 import type { NexoraCore } from "../core/NexoraCore.ts";
 import type {
   ChatMessage,
@@ -16,7 +16,6 @@ import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
 import { normalizeAssistantText } from "./assistantText.ts";
 import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
-import { loadAiSettings } from "../ai/aiSettings.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { repoKey } from "../runtime/repoMemory.ts";
@@ -94,6 +93,7 @@ export async function runChatTurn(
         "/missao <objetivo> — igual ao agente, com relatório de passos.",
         "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] [--branch N] [--verificar] — roda tarefas de estudo e monta um dataset.",
         "/dataset — mostra o tamanho e a taxa de sucesso do dataset acumulado.",
+        "/status — mostra o provedor, modelo, autonomia e memórias ativas.",
         "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
@@ -125,6 +125,24 @@ export async function runChatTurn(
       const msg = error instanceof Error ? error.message : String(error);
       return { text: `$ ${cmd}\n[erro] ${msg}`, sources: [], failures: [], kind: "answer" };
     }
+  }
+
+  if (/^\/status(\s|$)/i.test(message)) {
+    const settings = loadAiSettings();
+    const autonomy = loadAutonomy();
+    const lessons = loadLessons().length;
+    const dataset = datasetSummary(loadStudyDataset());
+    return {
+      text: [
+        `Provedor: ${settings.provider} · modelo: ${getModelForProvider(settings)}`,
+        `OpenCode: ${settings.opencodeBaseUrl}${settings.opencodeUsername ? ` (usuário ${settings.opencodeUsername})` : ""}`,
+        `Terminal autônomo: ${settings.terminalAutonomy ? "sim" : "não"} · até ${autonomy.maxSteps} passos`,
+        `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
+        `Lições aprendidas: ${lessons}`,
+        `Dataset: ${dataset.total} registro(s) · ${dataset.rate}% de sucesso`
+      ].join("\n"),
+      sources: [], failures: [], kind: "answer"
+    };
   }
 
   // Dataset local: resumo e splits sem precisar de terminal.

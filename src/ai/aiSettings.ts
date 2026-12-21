@@ -7,6 +7,7 @@ import {
 import { COPILOT_DEFAULT_MODEL } from "./CopilotEngine.ts";
 import { OPENCODE_DEFAULT_BASE_URL } from "./OpenCodeEngine.ts";
 import { NexoraCore } from "../core/NexoraCore.ts";
+import { reportStorageError } from "../app/storageEvents.ts";
 import type { GenerateOptions, GenerateResult } from "./types.ts";
 
 export type AiProviderId = "nexora" | "copilot" | "custom" | "opencode";
@@ -199,6 +200,7 @@ export function saveAiSettings(input: Partial<Record<keyof AiSettings, unknown>>
       localStorage.setItem(AI_SETTINGS_KEY, JSON.stringify(normalized));
     } catch {
       /* armazenamento indisponível: mantém em memória via evento */
+      reportStorageError("Não foi possível salvar as configurações de IA (armazenamento cheio).");
     }
   }
 

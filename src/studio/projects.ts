@@ -1,4 +1,5 @@
 import { MemoryWorkspace } from "../devintelligence/MemoryWorkspace.ts";
+import { reportStorageError } from "../app/storageEvents.ts";
 
 /** Gerenciador de projetos locais do Studio. Persistido em `localStorage`. */
 
@@ -28,7 +29,8 @@ export function saveProjects(projects: Project[]): void {
   try {
     localStorage.setItem(KEY, JSON.stringify(projects));
   } catch {
-    // sem armazenamento: não finge que salvou
+    // sem armazenamento: não finge que salvou e avisa a interface
+    reportStorageError("Não foi possível salvar os projetos (armazenamento do aparelho cheio).");
   }
 }
 

@@ -131,12 +131,14 @@ test("checkLatestRelease busca a última release e tolera falhas", async () => {
       assets: [
         { name: "app-release.aab", browser_download_url: "https://x/aab" },
         { name: "app-debug.apk", browser_download_url: "https://x/app-debug.apk" }
-      ]
+      ],
+      body: "  - corrige o chat\n  - novo terminal  "
     }) };
   });
   assert.equal(ok?.tag, "V1.0.3");
   assert.match(ok?.url ?? "", /V1\.0\.3/);
   assert.equal(ok?.apkUrl, "https://x/app-debug.apk");
+  assert.match(ok?.notes ?? "", /corrige o chat/);
 
   assert.equal(await checkLatestRelease(async () => ({ ok: false, json: async () => ({}) })), null);
   assert.equal(await checkLatestRelease(async () => { throw new Error("sem rede"); }), null);

@@ -77,3 +77,18 @@ test("conversationToMarkdown exporta título, papéis e fontes", () => {
   assert.match(md, /pergunta/);
   assert.match(md, /Fontes: https:\/\/exemplo\.com/);
 });
+
+test("backup preserva metadados da resposta (provedor, modelo, tempo)", () => {
+  const withMeta: Conversation = {
+    ...conversation("m", 3),
+    messages: [
+      { role: "user", content: "oi" },
+      { role: "assistant", content: "olá", provider: "GitHub Copilot", model: "gpt-4o", ms: 1234 }
+    ]
+  };
+
+  const restored = importConversations(exportConversations([withMeta]), []);
+  assert.equal(restored[0].messages[1].provider, "GitHub Copilot");
+  assert.equal(restored[0].messages[1].model, "gpt-4o");
+  assert.equal(restored[0].messages[1].ms, 1234);
+});

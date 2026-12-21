@@ -16,6 +16,7 @@ import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestV
 import { estimateMaxTokens } from "./ai/localAiContract.ts";
 import { trimHistoryWithSummary } from "./chat/history.ts";
 import { appFetch } from "./app/capacitorFetch.ts";
+import { subscribeStorageErrors } from "./app/storageEvents.ts";
 import { APP_VERSION, checkLatestRelease, isNewerVersion } from "./runtime/updateCheck.ts";
 import { canInstallNatively, installUpdate } from "./app/updateInstaller.ts";
 
@@ -28,6 +29,7 @@ import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import MessageContent from "./app/MessageContent.tsx";
+import CopyButton from "./app/CopyButton.tsx";
 import type { MissionEvent } from "./runtime/MissionRunner.ts";
 
 import { nexoraRuntime } from "./runtime/Runtime";
@@ -66,8 +68,9 @@ export default function App() {
   const [missionLog, setMissionLog] = useState<MissionEvent[]>([]);
   const [backupNote, setBackupNote] = useState("");
   const [convQuery, setConvQuery] = useState("");
-  const [update, setUpdate] = useState<{ tag: string; url: string; apkUrl: string | null } | null>(null);
+  const [update, setUpdate] = useState<{ tag: string; url: string; apkUrl: string | null; notes: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState("");
+  const [storageWarning, setStorageWarning] = useState("");
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -107,6 +110,8 @@ export default function App() {
     window.addEventListener("nexora:navigate", handler);
     return () => window.removeEventListener("nexora:navigate", handler);
   }, []);
+
+  useEffect(() => subscribeStorageErrors(setStorageWarning), []);
 
   useEffect(() => {
     let active = true;
@@ -277,6 +282,7 @@ export default function App() {
     if (!content || loading) return;
 
     const files = attachments;
+    const startedAt = Date.now();
 
     abortRef.current?.abort();
 
@@ -329,7 +335,10 @@ export default function App() {
           role: "assistant",
           content: result.text,
           sources: result.sources,
-          failures: result.failures
+          failures: result.failures,
+          provider: aiProviderLabel,
+          model: aiModel,
+          ms: Date.now() - startedAt
         }
       ]);
     } catch (err) {
@@ -649,6 +658,12 @@ export default function App() {
               {update ? `Atualização: ${update.tag}` : "Verificar atualização"}
             </button>
             {updateStatus && <em className="update-note">{updateStatus}</em>}
+            {update?.notes && (
+              <details className="update-notes">
+                <summary>Novidades da {update.tag}</summary>
+                <pre>{update.notes}</pre>
+              </details>
+            )}
           </div>
         </div>
       </aside>
@@ -746,9 +761,18 @@ export default function App() {
                           {message.role === "assistant"
                             ? "NEXORA"
                             : "VOCÊ"}
+                          {message.role === "assistant" && <CopyButton text={message.content} />}
                         </div>
 
                         <MessageContent text={message.content} />
+
+                        {message.role === "assistant" && (message.provider || message.model) && (
+                          <small className="message-info">
+                            {[message.provider, message.model, message.ms ? `${(message.ms / 1000).toFixed(1)}s` : ""]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </small>
+                        )}
 
                         {message.sources && message.sources.length > 0 && (
                           <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
@@ -851,6 +875,12 @@ export default function App() {
                     <Search />
                     <b>Investigar</b>
                     <small>Organize perguntas e evidências</small>
+                  </button>
+
+                  <button onClick={() => setSection("code")}>
+                    <Braces />
+                    <b>Programar</b>
+                    <small>Modo Code máximo com equipe</small>
                   </button>
 
                   <button onClick={() => setSection("tools")}>
@@ -971,6 +1001,16 @@ export default function App() {
                 <div className="chat-error" role="status">
                   <b>Provedor de IA não configurado</b>
                   <span>{aiStatusMessage}</span>
+                </div>
+              )}
+
+              {storageWarning && (
+                <div className="chat-error" role="alert">
+                  <b>Armazenamento</b>
+                  <span>{storageWarning}</span>
+                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setStorageWarning("")}>
+                    Fechar
+                  </button>
                 </div>
               )}
 

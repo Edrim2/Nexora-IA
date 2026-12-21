@@ -6,6 +6,7 @@ import {
   createConfiguredCore,
   DEFAULT_AI_SETTINGS,
   getModelForProvider,
+  loadAiSettings,
   withModelForProvider,
   type AiProviderId,
   type AiSettings
@@ -132,7 +133,16 @@ export default function AiSettingsTool() {
     const next = providerSettings(draft, draft.provider, selectedModel);
     const saved = replace(next);
     setDraft(saved);
-    setSavedNote(`Salvo. Provedor ativo: ${providerLabel(saved.provider)} · modelo ${getModelForProvider(saved)}.`);
+
+    // Confere se realmente foi gravado no armazenamento do aparelho.
+    const persisted = loadAiSettings();
+    const lost = (Object.keys(next) as Array<keyof AiSettings>)
+      .filter(key => JSON.stringify(persisted[key]) !== JSON.stringify(next[key]));
+
+    setSavedNote(lost.length === 0
+      ? `Salvo. Provedor ativo: ${providerLabel(saved.provider)} · modelo ${getModelForProvider(saved)}.`
+      : `ATENÇÃO: não foi possível gravar no armazenamento do aparelho (espaço cheio?). ` +
+        `O provedor funciona nesta sessão, mas ${lost.join(", ")} pode se perder ao fechar o app.`);
     setStatusOk(null);
     setStatusNote("");
   }

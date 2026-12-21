@@ -644,6 +644,7 @@ export default function TerminalScreen() {
     let plan = resume?.plan ?? "";
     let currentObjective = goalText;
     let finalResult: MissionResult | null = null;
+    let publishAfter = false;
 
     // Dev Core: comandos e arquivos no mesmo servidor com toolchain real.
     const devCoreTarget = executor === "devcore" ? devCoreUrl.trim() : "";
@@ -757,6 +758,8 @@ export default function TerminalScreen() {
           text: "Auto-correção: nova missão usando as falhas da verificação."
         }]);
       }
+
+      if (publishAfter) setPublishRequested(value => value + 1);
 
       setCheckpoint(null);
       try { localStorage.removeItem(CHECKPOINT_KEY); } catch { /* noop */ }

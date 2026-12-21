@@ -3,6 +3,8 @@
  * Guarda no máximo MAX_CONVERSATIONS conversas, da mais nova para a mais antiga.
  */
 
+import { reportStorageError } from "../app/storageEvents.ts";
+
 export const CONVERSATIONS_STORAGE_KEY = "nexora.conversations.v1";
 export const MAX_CONVERSATIONS = 12;
 export const MAX_MESSAGES_PER_CONVERSATION = 40;
@@ -20,6 +22,10 @@ export interface StoredMessage {
   content: string;
   sources?: string[];
   failures?: string[];
+  /** Provedor/modelo que respondeu e tempo (só em respostas da IA). */
+  provider?: string;
+  model?: string;
+  ms?: number;
 }
 
 export interface Conversation {
@@ -78,7 +84,10 @@ export function loadConversations(store: KeyValueStore = defaultStore()): Conver
             role: m.role,
             content: capText(m.content ?? "", MAX_CONTENT_CHARS),
             sources: (m.sources ?? []).slice(0, MAX_SOURCES).map(s => capText(s, 500)),
-            failures: (m.failures ?? []).slice(0, MAX_SOURCES).map(s => capText(s, 500))
+            failures: (m.failures ?? []).slice(0, MAX_SOURCES).map(s => capText(s, 500)),
+            provider: typeof m.provider === "string" ? capText(m.provider, 80) : undefined,
+            model: typeof m.model === "string" ? capText(m.model, 120) : undefined,
+            ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined
           }))
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -144,6 +153,7 @@ export function saveConversations(list: readonly Conversation[], store: KeyValue
 
   // Último recurso: limpa histórico para destravar o app.
   try { store.removeItem(CONVERSATIONS_STORAGE_KEY); } catch { /* noop */ }
+  reportStorageError("Armazenamento cheio: o histórico de conversas foi reduzido/limpo para o app continuar funcionando.");
 }
 
 /** Insere ou atualiza uma conversa e devolve a lista ordenada. Não muta a lista original. */
@@ -222,7 +232,10 @@ export function importConversations(json: string, existing: readonly Conversatio
           role: m.role,
           content: typeof m.content === "string" ? m.content.slice(0, MAX_CONTENT_CHARS) : "",
           sources: Array.isArray(m.sources) ? m.sources.slice(0, MAX_SOURCES) : undefined,
-          failures: Array.isArray(m.failures) ? m.failures.slice(0, MAX_SOURCES) : undefined
+          failures: Array.isArray(m.failures) ? m.failures.slice(0, MAX_SOURCES) : undefined,
+          provider: typeof m.provider === "string" ? m.provider.slice(0, 80) : undefined,
+          model: typeof m.model === "string" ? m.model.slice(0, 120) : undefined,
+          ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined
         }))
     }));
 
