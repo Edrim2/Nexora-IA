@@ -125,6 +125,20 @@ android.signingConfigs.debug.storeType = "PKCS12"
       '<uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n\n    <application'
     );
   }
+  if (!manifest.includes("nexoraai.fileprovider")) {
+    manifest = manifest.replace(
+      "</application>",
+      '  <provider\n' +
+      '      android:name="androidx.core.content.FileProvider"\n' +
+      '      android:authorities="br.com.edrim2.nexoraai.fileprovider"\n' +
+      '      android:exported="false"\n' +
+      '      android:grantUriPermissions="true">\n' +
+      '      <meta-data\n' +
+      '          android:name="android.support.FILE_PROVIDER_PATHS"\n' +
+      '          android:resource="@xml/file_paths" />\n' +
+      '  </provider>\n    </application>'
+    );
+  }
   if (!manifest.includes("UpdateReceiver")) {
     manifest = manifest.replace(
       "</application>",
@@ -140,6 +154,19 @@ android.signingConfigs.debug.storeType = "PKCS12"
   await fs.writeFile(manifestPath, manifest, "utf8");
   log("AndroidManifest atualizado (INTERNET + cleartext local)");
 
+  // Paths do FileProvider (APK baixado em cacheDir).
+  const xmlDir = path.join(androidDir, "app", "src", "main", "res", "xml");
+  await fs.mkdir(xmlDir, { recursive: true });
+  await fs.writeFile(
+    path.join(xmlDir, "file_paths.xml"),
+    '<?xml version="1.0" encoding="utf-8"?>\n' +
+    '<paths xmlns:android="http://schemas.android.com/apk/res/android">\n' +
+    '    <cache-path name="cache" path="." />\n' +
+    '</paths>\n',
+    "utf8"
+  );
+  log("FileProvider para atualização de APK configurado");
+
   // ---------------- sanity checks
   const finalManifest = await fs.readFile(manifestPath, "utf8");
   if (!finalManifest.includes("android.permission.INTERNET")) throw new Error("INTERNET não adicionada.");
@@ -147,6 +174,7 @@ android.signingConfigs.debug.storeType = "PKCS12"
   if (!/android:windowSoftInputMode="adjustResize"/.test(finalManifest)) throw new Error("windowSoftInputMode adjustResize ausente.");
   if (!finalManifest.includes("REQUEST_INSTALL_PACKAGES")) throw new Error("Permissão de instalação ausente.");
   if (!finalManifest.includes("UpdateReceiver")) throw new Error("UpdateReceiver ausente no manifesto.");
+  if (!finalManifest.includes("nexoraai.fileprovider")) throw new Error("FileProvider ausente no manifesto.");
 
   const forbidden = ["android.permission.CAMERA", "android.permission.ACCESS_FINE_LOCATION",
     "android.permission.READ_CONTACTS", "android.permission.RECORD_AUDIO", "android.permission.READ_SMS"];

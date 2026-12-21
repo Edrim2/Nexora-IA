@@ -11,6 +11,7 @@ import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import com.getcapacitor.JSObject
 import com.getcapacitor.Plugin
 import com.getcapacitor.PluginCall
@@ -73,6 +74,24 @@ class UpdatePlugin : Plugin() {
     }
 
     private fun installPackage(file: File) {
+        // Fluxo padrão do Android: abre a tela de instalação do sistema.
+        try {
+            val uri = FileProvider.getUriForFile(
+                context,
+                "br.com.edrim2.nexoraai.fileprovider",
+                file
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            context.startActivity(intent)
+            return
+        } catch (_: Exception) {
+            // Se não abrir, tenta o PackageInstaller abaixo.
+        }
+
         val installer = context.packageManager.packageInstaller
         val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
         val sessionId = installer.createSession(params)

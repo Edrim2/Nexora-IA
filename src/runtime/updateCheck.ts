@@ -4,7 +4,7 @@
  * Compara a versão do app com a última release publicada no GitHub e avisa na
  * interface. Puro (o download é injetado) e testável.
  */
-export const APP_VERSION = "1.0.5";
+export const APP_VERSION = "1.0.6";
 export const RELEASES_LATEST_URL = "https://api.github.com/repos/Edrim2/Nexora-IA/releases/latest";
 
 export interface ReleaseInfo {
