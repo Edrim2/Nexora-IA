@@ -33,11 +33,16 @@ function state(overrides: Partial<StudyState> = {}): StudyState {
 
 test("parseStudyCommand entende flags e padrões", () => {
   assert.deepEqual(parseStudyCommand("/estudar Edrim2/Chess-xora"), {
-    repoRef: "Edrim2/Chess-xora", maxTasks: 10, minutes: 60, continuePrevious: false
+    repoRef: "Edrim2/Chess-xora", maxTasks: 10, minutes: 60, continuePrevious: false,
+    branch: undefined, verify: false
   });
   assert.deepEqual(parseStudyCommand("/estudar a/b --tarefas 20 --orcamento 2h --continuar"), {
-    repoRef: "a/b", maxTasks: 20, minutes: 120, continuePrevious: true
+    repoRef: "a/b", maxTasks: 20, minutes: 120, continuePrevious: true,
+    branch: undefined, verify: false
   });
+  const withBranch = parseStudyCommand("/estudar a/b --branch feature/x --verificar");
+  assert.equal(withBranch?.branch, "feature/x");
+  assert.equal(withBranch?.verify, true);
   assert.equal(parseStudyCommand("/estudar a/b --orcamento 90m")?.minutes, 90);
   assert.equal(parseStudyCommand("/estudar a/b --tarefas 999")?.maxTasks, 60);
   assert.equal(parseStudyCommand("olá"), null);
@@ -87,7 +92,7 @@ test("runStudy executa tarefas e para no limite", async () => {
       listFiles: () => ["a.ts", "b.ts"],
       readFile: async path => `conteúdo de ${path}`,
       generateTask: async file => `melhorar ${file}`,
-      runTask: async () => ({ ok: true, summary: "feito", steps: 2 }),
+      runTask: async () => ({ ok: true, summary: "feito", steps: 2, verification: "testes ok" }),
       now: () => 1000,
       checkpoint: st => checkpoints.push(st.records.length)
     }
@@ -97,6 +102,7 @@ test("runStudy executa tarefas e para no limite", async () => {
   assert.equal(result.status, "done");
   assert.deepEqual(result.records.map(r => r.file), ["a.ts", "b.ts"]);
   assert.ok(checkpoints.length >= 2);
+  assert.equal(result.records[0].verification, "testes ok");
 });
 
 test("runStudy para depois de 3 falhas seguidas", async () => {

@@ -14,6 +14,10 @@ export interface StudyCommand {
   maxTasks: number;
   minutes: number;
   continuePrevious: boolean;
+  /** Branch/tag a estudar (vazio = branch padrão). */
+  branch?: string;
+  /** Roda a verificação do projeto depois de cada tarefa. */
+  verify: boolean;
 }
 
 export interface StudyRecord {
@@ -26,6 +30,8 @@ export interface StudyRecord {
   steps: number;
   /** Evidências do que foi feito (comandos/saída), para o dataset. */
   evidence?: string;
+  /** Resultado da verificação do projeto depois da tarefa. */
+  verification?: string;
 }
 
 export interface StudyState {
@@ -60,6 +66,8 @@ export function parseStudyCommand(message: string): StudyCommand | null {
   const tasksMatch = rest.match(/--tarefas\s+(\d+)/i);
   const budgetMatch = rest.match(/--orcamento\s+(\d+)\s*(h|m|min|horas?|minutos?)?/i);
   const continuePrevious = /--continuar\b/i.test(rest);
+  const branchMatch = rest.match(/--branch\s+([^\s]+)/i);
+  const verify = /--verificar\b/i.test(rest);
 
   const maxTasks = Math.max(1, Math.min(MAX_TASKS, tasksMatch ? Number(tasksMatch[1]) : DEFAULT_TASKS));
   let minutes = DEFAULT_MINUTES;
@@ -73,7 +81,9 @@ export function parseStudyCommand(message: string): StudyCommand | null {
     repoRef,
     maxTasks,
     minutes: Math.max(1, Math.min(12 * 60, minutes)),
-    continuePrevious
+    continuePrevious,
+    branch: branchMatch ? branchMatch[1].trim() : undefined,
+    verify
   };
 }
 
@@ -100,6 +110,7 @@ export function recordToJsonl(record: StudyRecord): string {
     summary: record.summary,
     steps: record.steps,
     evidence: record.evidence ?? "",
+    verification: record.verification ?? "",
     at: record.at
   });
 }

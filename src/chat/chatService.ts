@@ -21,6 +21,7 @@ import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { repoKey } from "../runtime/repoMemory.ts";
 import { parseRepoRef } from "../runtime/repoName.ts";
+import { verifyWorkspace } from "../runtime/verifyWorkspace.ts";
 import {
   loadStudyDataset, loadStudyState, mergeDataset, newStudyState, parseStudyCommand,
   saveStudyDataset, saveStudyState, summarizeStudy
@@ -141,7 +142,10 @@ export async function runChatTurn(
 
     try {
       lines.push(`[estudo] Importando ${target.owner}/${target.repo}...`);
-      const imported = await importRepoToVm(target.owner, target.repo, studySettings.githubToken, { maxFiles: 250 });
+      const imported = await importRepoToVm(target.owner, target.repo, studySettings.githubToken, {
+        maxFiles: 250,
+        ref: studyCommand.branch
+      });
       await linuxVm.boot();
       lines.push(`[estudo] ${Object.keys(imported.files).length} arquivo(s) em /workspace (branch ${imported.branch}).`);
 
@@ -224,7 +228,23 @@ export async function runChatTurn(
               .map(step => `$ ${step.command}\n${step.output || step.error || ""}`)
               .join("\n\n")
               .slice(0, 2000);
-            return { ok: missionResult.ok, summary: missionResult.summary, steps: missionResult.steps.length, evidence };
+
+            let verification = "";
+            let ok = missionResult.ok;
+            if (studyCommand.verify) {
+              try {
+                const devCoreUrl = (() => {
+                  try { return localStorage.getItem("nexora.devcore.url") ?? ""; } catch { return ""; }
+                })();
+                const checked = await verifyWorkspace(devCoreUrl);
+                verification = checked.text.slice(0, 2000);
+                ok = ok && checked.ok;
+              } catch (error) {
+                verification = `[verificação falhou ao rodar] ${error instanceof Error ? error.message : "erro"}`;
+              }
+            }
+
+            return { ok, summary: missionResult.summary, steps: missionResult.steps.length, evidence, verification };
           },
           onEvent: event => options.onProgress?.({
             type: event.type === "task" ? "command" : event.type === "error" ? "error" : "output",
@@ -242,7 +262,9 @@ export async function runChatTurn(
         await linuxVm.writeWorkspaceFile("nexora-study-dataset.jsonl", mergedDataset);
       } catch { /* o dataset local já foi salvo */ }
 
+      const totalInDataset = mergedDataset.trim().split("\n").filter(Boolean).length;
       lines.push("", summarizeStudy(finished).text);
+      lines.push(`Dataset acumulado: ${totalInDataset} registro(s).`);
       const lastRecords = finished.records.slice(-10);
       if (lastRecords.length > 0) {
         lines.push("", "Últimas tarefas:");
