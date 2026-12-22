@@ -532,3 +532,16 @@ button:disabled{opacity:.6}
 .first-step-dot{width:16px;height:16px;display:grid;place-items:center;border:1px solid #1e252d;border-radius:50%;font-size:9px;flex-shrink:0}
 .first-step.done .first-step-dot{border-color:#2a5a4e;background:#0f211d;color:#7cf7d4}
 .first-step button{margin-left:auto}
+.message-collapsed{position:relative}
+.message-expand{margin-top:6px;height:22px;font-size:9px}
+.composer textarea{overflow-y:auto}
+
+/* ================= conexões ================= */
+.health-list{display:flex;flex-direction:column;gap:6px}
+.health-row{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid #1a2027;border-radius:9px;background:#0b0f13}
+.health-row .dot{width:8px;height:8px;border-radius:50%;background:#4ad6a3;box-shadow:0 0 8px rgba(74,214,163,.7);flex-shrink:0}
+.health-row .dot.warn{background:#f2d28a;box-shadow:0 0 8px rgba(242,210,138,.6)}
+.health-row .dot.idle{background:#3a444d;box-shadow:none}
+.health-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.health-body b{font-size:10px;color:#edf2f6}
+.health-body span{font-size:9px;color:#7f8a95;overflow-wrap:anywhere}

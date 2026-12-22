@@ -28,7 +28,7 @@ import CodeLab from "./lab/CodeLab";
 import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
-import MessageContent from "./app/MessageContent.tsx";
+import CollapsibleMessage from "./app/CollapsibleMessage.tsx";
 import CopyButton from "./app/CopyButton.tsx";
 import type { MissionEvent } from "./runtime/MissionRunner.ts";
 
@@ -87,6 +87,7 @@ export default function App() {
     useState<CompatibilityResult | null>(null);
 
   const endRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
   const title =
@@ -304,6 +305,12 @@ export default function App() {
 
     setPrompt("");
     setAttachments([]);
+    try {
+      if (composerRef.current) {
+        composerRef.current.style.height = "auto";
+        composerRef.current.focus();
+      }
+    } catch { /* noop */ }
     setError("");
     setMissionLog([]);
     setLiveEvents([]);
@@ -764,7 +771,7 @@ export default function App() {
                           {message.role === "assistant" && <CopyButton text={message.content} />}
                         </div>
 
-                        <MessageContent text={message.content} />
+                        <CollapsibleMessage text={message.content} />
 
                         {message.role === "assistant" && (message.provider || message.model) && (
                           <small className="message-info">
@@ -965,8 +972,14 @@ export default function App() {
                 )}
 
                 <textarea
+                  ref={composerRef}
                   value={prompt}
-                  onChange={event => setPrompt(event.target.value)}
+                  onChange={event => {
+                    setPrompt(event.target.value);
+                    const el = event.target;
+                    el.style.height = "auto";
+                    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+                  }}
                   onKeyDown={event => {
                     if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
                       event.preventDefault();
@@ -1036,6 +1049,9 @@ export default function App() {
                 <div className="chat-error" role="status">
                   <b>Provedor de IA não configurado</b>
                   <span>{aiStatusMessage}</span>
+                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setSection("tools")}>
+                    Configurar agora
+                  </button>
                 </div>
               )}
 

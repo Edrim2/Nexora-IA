@@ -9,11 +9,13 @@ import type { DeviceInfo, AppStorageInfo } from "../services/DeviceService.ts";
 import type { CompatibilityResult } from "../compatibility/CompatibilityTypes.ts";
 import { backupLocalStorage, clearLocalStorage, listLocalStorage, prettyJson, type StorageItem } from "./localTools.ts";
 import AiSettingsTool from "./AiSettingsTool.tsx";
+import HealthTool from "./HealthTool.tsx";
 
-type ToolTab = "ai" | "device" | "diff" | "json" | "secrets" | "storage";
+type ToolTab = "ai" | "health" | "device" | "diff" | "json" | "secrets" | "storage";
 
 const TOOLS: { id: ToolTab; label: string }[] = [
   { id: "ai", label: "IA · Configurações" },
+  { id: "health", label: "Conexões" },
   { id: "device", label: "Diagnóstico" },
   { id: "diff", label: "Diff" },
   { id: "json", label: "JSON" },
@@ -30,6 +32,7 @@ export default function Tools() {
         {TOOLS.map(t => <button key={t.id} className={`studio-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
       </div>
       {tab === "ai" && <AiSettingsTool />}
+      {tab === "health" && <HealthTool onOpenAi={() => setTab("ai")} />}
       {tab === "device" && <DeviceTool />}
       {tab === "diff" && <DiffTool />}
       {tab === "json" && <JsonTool />}
