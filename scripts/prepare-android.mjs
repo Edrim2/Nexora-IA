@@ -170,6 +170,25 @@ android.signingConfigs.debug.storeType = "PKCS12"
   await fs.writeFile(manifestPath, manifest, "utf8");
   log("AndroidManifest atualizado (INTERNET + cleartext local)");
 
+  // Init script global: força o espelho do Maven Central em TODOS os módulos
+  // (inclusive os do Capacitor), evitando o HTTP 429 do repositório oficial.
+  const initScript = `// Gerado por prepare-android.mjs - espelho do Maven Central
+def mirror = { repos ->
+    repos.maven { url 'https://maven-central.storage-download.googleapis.com/maven2' }
+}
+
+beforeSettings { settings ->
+    mirror(settings.pluginManagement.repositories)
+}
+
+allprojects {
+    mirror(buildscript.repositories)
+    mirror(repositories)
+}
+`;
+  await fs.writeFile(path.join(androidDir, "nexora-init.gradle"), initScript, "utf8");
+  log("init script do Gradle (espelho Maven) criado");
+
   // Paths do FileProvider (APK baixado em cacheDir).
   const xmlDir = path.join(androidDir, "app", "src", "main", "res", "xml");
   await fs.mkdir(xmlDir, { recursive: true });

@@ -129,7 +129,7 @@ jobs:
         working-directory: android
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon --stacktrace assembleDebug
+          ./gradlew --no-daemon --stacktrace --init-script nexora-init.gradle assembleDebug
 
       # 17. Verificar APK
       - name: Verify APK
