@@ -1288,11 +1288,11 @@ export default function TerminalScreen() {
           </div>
 
           {/* ------------------------------------------------- autonomia */}
-          <div className="panel">
-            <div className="panel-head">
-              <b>Autonomia</b>
+          <details className="panel collapsible-panel">
+            <summary>
               <TerminalSquare size={14} color="#7cf7d4" />
-            </div>
+              Autonomia e lições
+            </summary>
             <label className="check">
               <input type="checkbox" checked={autonomy.terminal} onChange={e => setAutonomyPatch({ terminal: e.target.checked })} />
               Executar comandos no terminal sem pedir permissão
@@ -1364,12 +1364,12 @@ export default function TerminalScreen() {
             <p className="muted small">
               Mesmo com autonomia total, comandos destrutivos são bloqueados. Nada é simulado: cada passo mostra a saída real.
             </p>
-          </div>
+          </details>
 
           {/* ------------------------------------------------- auditoria */}
-          <div className="panel">
-            <div className="panel-head">
-              <b>Atividade recente</b>
+          <details className="panel collapsible-panel">
+            <summary>Atividade recente</summary>
+            <div className="row" style={{ justifyContent: "flex-end" }}>
               <button className="small" onClick={() => { clearAudit(); setAudit([]); }}>Limpar</button>
             </div>
             {audit.length === 0 && <p className="muted small">Nada registrado ainda.</p>}
@@ -1384,7 +1384,7 @@ export default function TerminalScreen() {
                 </div>
               ))}
             </div>
-          </div>
+          </details>
         </div>
       </div>
     </div>

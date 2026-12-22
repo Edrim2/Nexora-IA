@@ -545,3 +545,8 @@ button:disabled{opacity:.6}
 .health-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
 .health-body b{font-size:10px;color:#edf2f6}
 .health-body span{font-size:9px;color:#7f8a95;overflow-wrap:anywhere}
+
+.collapsible-panel > summary{display:flex;align-items:center;gap:7px;cursor:pointer;font-size:12px;font-weight:600;color:#eee4fa;list-style:none;padding:2px 0}
+.collapsible-panel > summary::-webkit-details-marker{display:none}
+.collapsible-panel > summary::after{content:"+";margin-left:auto;color:#7cf7d4;font-size:13px}
+.collapsible-panel[open] > summary::after{content:"−"}

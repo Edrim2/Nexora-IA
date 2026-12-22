@@ -459,6 +459,9 @@ export default function CodeScreen() {
 
           {/* composer */}
           <div className="code-composer">
+            <p className="muted small" style={{ margin: 0 }}>
+              Dica: escreva como pediria a um programador. Ex.: "crie um jogo da velha em HTML e teste".
+            </p>
             {attachments.length > 0 && (
               <div className="attachment-row">
                 {attachments.map((file, index) => (
