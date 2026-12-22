@@ -209,6 +209,8 @@ const MISSION_SYSTEM_PROMPT = [
   "O git NÃO existe nesta VM: nunca rode git --version, git status, git commit. Para trazer um repositório use git clone <url> (o app intercepta) ou trabalhe com os arquivos já em /workspace.",
   "Não há rede nem gerenciador de pacotes: não tente npm install, pip, apt, curl ou wget. Use o que já existe.",
   "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
+  "Pedidos grandes (ex.: clone de jogo famoso): entregue uma versão jogável e completa dentro de um escopo honesto, com todos os arquivos necessários, e diga no resumo o que ficou de fora.",
+  "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
   "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
   "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",
   "Para várias linhas: printf '%s\\n' 'a' 'b' 'c' > arquivo.txt",

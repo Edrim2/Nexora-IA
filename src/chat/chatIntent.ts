@@ -14,13 +14,21 @@ export interface AutonomousIntent {
 const EXPLICIT = /^\/(agente|auto|missao|missão)\s+([\s\S]+)/i;
 const REPO_URL = /https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)/i;
 const ACTION_VERB = /\b(clone|clonar|execute|executar|rode|rodar|crie|criar|edite|editar|corrija|corrigir|implemente|implementar|instale|instalar|teste|testar|build|compile|compilar)\b/i;
-const CREATE_VERB = /\b(crie|criar|faça|faca|construa|construir|implemente|implementar|desenvolva|desenvolver|monte|montar)\b/i;
+const CREATE_VERB = /\b(crie|cria|criar|faça|faz|faca|construa|constrói|constroi|construir|implemente|implementa|implementar|desenvolva|desenvolve|desenvolver|monte|monta|montar)\b/i;
 const BUILD_OBJECT = /\b(jogo|game|app|aplicativo|site|website|p[áa]gina|landing|projeto|sistema|ferramenta|script|calculadora|dashboard|clone|portf[óo]lio)\b/i;
 
 /** Pedido de "crie algo" (jogo, app, site...) - mesmo sem repositório. */
 export function looksLikeBuildRequest(message: string): boolean {
   const text = message.trim();
-  return text.length >= 12 && CREATE_VERB.test(text) && BUILD_OBJECT.test(text);
+  if (text.length < 12) return false;
+
+  // Pergunta não é pedido: "como faço um jogo?" não inicia missão.
+  if (/[?]\s*$/.test(text)) return false;
+  if (/^\s*(como|o que|qual|quais|por que|porque|explique|me explique|d[áa] para|posso|consigo|vale a pena)\b/i.test(text)) {
+    return false;
+  }
+
+  return CREATE_VERB.test(text) && BUILD_OBJECT.test(text);
 }
 
 /** Nome de pasta seguro a partir do objetivo. */
@@ -48,7 +56,7 @@ export function detectAutonomousIntent(message: string, autonomyEnabled: boolean
     return { autonomous: true, explicit: true, goal: explicit[2].trim() };
   }
 
-  // "crie um jogo completo" com autonomia ligada: constrói no workspace.
+  // "crie um jogo completo": constrói no workspace (com autonomia ligada).
   if (autonomyEnabled && looksLikeBuildRequest(text)) {
     return { autonomous: true, explicit: false, goal: text };
   }
