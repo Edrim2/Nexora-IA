@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { htmlAssetStatus, inlineHtmlAssets, resolveRelative } from "../src/runtime/htmlPreview.ts";
+import { htmlAssetStatus, inlineHtmlAssets, missingReferencedAssets, resolveRelative } from "../src/runtime/htmlPreview.ts";
 
 const files: Record<string, string> = {
   "projeto/index.html": "<h1>oi</h1>",
@@ -60,4 +60,19 @@ test("htmlAssetStatus separa arquivos encontrados e ausentes", () => {
   assert.deepEqual(status.missing, ["faltando.js"]);
 
   assert.deepEqual(htmlAssetStatus(html, "projeto/index.html", {}).missing.sort(), ["faltando.js", "script.js", "style.css"]);
+});
+
+test("missingReferencedAssets lista CSS/JS que faltam na entrega", () => {
+  const html = [{ path: "projeto/index.html", content: '<link rel="stylesheet" href="style.css"><script src="game.js"></script>' }];
+  assert.deepEqual(missingReferencedAssets(html).sort(), ["game.js", "style.css"]);
+
+  const complete = [
+    ...html,
+    { path: "projeto/style.css", content: "body{}" },
+    { path: "projeto/game.js", content: "console.log(1)" }
+  ];
+  assert.deepEqual(missingReferencedAssets(complete), []);
+
+  // Arquivo que já existia no workspace conta como disponível.
+  assert.deepEqual(missingReferencedAssets(html, { "projeto/style.css": "x", "projeto/game.js": "y" }), []);
 });

@@ -30,11 +30,13 @@ import {
   normalizeMissionCommand,
   runMission,
   unsupportedCommandReason,
-  type MissionEvent
+  type MissionEvent,
+  type MissionResult
 } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
 import { compactMissionLog, filesFromMissionSteps } from "../runtime/missionFiles.ts";
 import { fileKind } from "../runtime/fileKind.ts";
+import { missingReferencedAssets } from "../runtime/htmlPreview.ts";
 import { loadWorkspaceSession, saveWorkspaceSession } from "../runtime/workspaceSession.ts";
 import { publishWorkspaceChanges } from "../runtime/publishWorkspace.ts";
 import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
@@ -479,10 +481,15 @@ export async function runChatTurn(
         }
       }
 
-      const result = await runMission({
-        goal,
+      let currentGoal = goal;
+      let result: MissionResult | null = null;
+      const delivered = new Map<string, ChatTurnFile>();
+
+      for (let round = 0; round < 3; round++) {
+        result = await runMission({
+        goal: currentGoal,
         autonomy: loadAutonomy(),
-        files: devCoreTarget ? undefined : files,
+        files: round === 0 && !devCoreTarget ? files : undefined,
         context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
         shouldStop: () => options.signal?.aborted === true,
         lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
@@ -530,7 +537,37 @@ export async function runChatTurn(
               },
               initialImported: preImported
             })
-      });
+        });
+
+        // Arquivos entregues nesta rodada viram cartões no chat.
+        for (const filePath of filesFromMissionSteps(result.steps)) {
+          try {
+            const content = devCoreWorkspace
+              ? await devCoreWorkspace.read(filePath)
+              : await linuxVm.readWorkspaceFile(filePath);
+            if (content.length > 200_000) continue;
+            delivered.set(filePath, { path: filePath, content, kind: fileKind(filePath) });
+          } catch {
+            // arquivo removido ou binário
+          }
+        }
+
+        if (options.signal?.aborted) break;
+
+        // Integridade da entrega: HTML que referencia CSS/JS inexistente volta para a IA.
+        const missing = missingReferencedAssets([...delivered.values()], files ?? {});
+        if (missing.length === 0 || round >= 2) break;
+
+        currentGoal = [
+          goal,
+          "",
+          `A entrega está incompleta: ${missing.join(", ")} é(são) referenciado(s) pelo HTML mas não foi(ram) criado(s).`,
+          "Crie TODOS esses arquivos e complete o projeto (nada de esqueleto vazio)."
+        ].join("\n");
+        options.onProgress?.({ type: "thought", text: `Auto-correção: faltam ${missing.join(", ")}.` });
+      }
+
+      if (!result) throw new Error("A missão não executou.");
 
       // Log compacto: erros sempre, comandos resumidos (sem despejar toda a saída).
       const log = compactMissionLog(missionEvents);
@@ -538,21 +575,7 @@ export async function runChatTurn(
       for (const error of log.errors) lines.push(`[erro] ${error}`);
       for (const command of log.commands.slice(-15)) lines.push(`$ ${command}`);
 
-      // Arquivos entregues pela missão viram cartões no chat.
-      const createdFiles: ChatTurnFile[] = [];
-      for (const filePath of filesFromMissionSteps(result.steps)) {
-        try {
-          const content = devCoreWorkspace
-            ? await devCoreWorkspace.read(filePath)
-            : await linuxVm.readWorkspaceFile(filePath);
-          if (content.length > 200_000) continue;
-          createdFiles.push({ path: filePath, content, kind: fileKind(filePath) });
-        } catch {
-          // arquivo removido ou binário
-        }
-      }
-
-      return { text: lines.join("\n"), sources: [], failures: [], files: createdFiles, kind: "answer" };
+      return { text: lines.join("\n"), sources: [], failures: [], files: [...delivered.values()], kind: "answer" };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       lines.push(`[erro] ${msg}`);

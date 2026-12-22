@@ -79,3 +79,24 @@ export function htmlAssetStatus(
 
   return { embedded: [...new Set(embedded)], missing: [...new Set(missing)] };
 }
+
+/**
+ * Arquivos referenciados por HTMLs entregues que não existem.
+ * Serve para o app recusar uma entrega incompleta (index.html sem game.js).
+ */
+export function missingReferencedAssets(
+  htmlFiles: ReadonlyArray<{ path: string; content: string }>,
+  extraFiles: Record<string, string> = {}
+): string[] {
+  const available: Record<string, string> = { ...extraFiles };
+  for (const file of htmlFiles) available[file.path] = file.content;
+
+  const missing = new Set<string>();
+  for (const file of htmlFiles) {
+    if (!/\.html?$/i.test(file.path)) continue;
+    for (const reference of htmlAssetStatus(file.content, file.path, available).missing) {
+      missing.add(reference);
+    }
+  }
+  return [...missing];
+}
