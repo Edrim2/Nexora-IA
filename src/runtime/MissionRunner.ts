@@ -210,6 +210,9 @@ const MISSION_SYSTEM_PROMPT = [
   "Não há rede nem gerenciador de pacotes: não tente npm install, pip, apt, curl ou wget. Use o que já existe.",
   "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
   "Pedidos grandes (ex.: clone de jogo famoso): entregue uma versão jogável e completa dentro de um escopo honesto, com todos os arquivos necessários, e diga no resumo o que ficou de fora.",
+  "NUNCA responda blocked apenas porque o pedido é grande ou ambicioso: isso não é impedimento técnico. Entregue a melhor versão jogável possível.",
+  "Exemplo de escopo para 'FPS estilo CS2': index.html + styles.css + game.js com menu, WASD, mouse look, tiro, inimigos simples e pontuação - tudo em HTML/CSS/JS puro.",
+  "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
   "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
   "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",
@@ -286,6 +289,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   let finalText = "";
   let stopped = false;
   let lastFailure: { signature: string; command: string } | null = null;
+  let gaveUp = false;
   const hints: string[] = [];
 
   const trackStep = (command: string, output: string, error?: string) => {
@@ -356,6 +360,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       for (const action of actionResult.actions) {
         if (action.tool === "done") { completed = action.summary || "Concluído."; break; }
         if (action.tool === "blocked") {
+          gaveUp = true;
           emit({ type: "error", text: action.reason, step: steps.length + 1 });
           steps.push({ step: steps.length + 1, command: "blocked", output: "", error: action.reason });
           lastOutput = action.reason;
@@ -422,7 +427,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     }
     if (parsed.kind === "final") {
       finalText = parsed.value;
-      emit({ type: "done", text: finalText, step });
+      if (/^bloquead/i.test(finalText)) gaveUp = true;
+      emit({ type: gaveUp ? "error" : "done", text: finalText, step });
       break;
     }
     if (parsed.kind === "done") {
@@ -483,7 +489,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   return {
     // Erro no meio resolvido por um passo relacionado não invalida a missão;
     // erro não resolvido (mesmo que o último passo tenha passado) invalida.
-    ok: !hasUnresolvedErrors(steps),
+    ok: !gaveUp && !hasUnresolvedErrors(steps),
     goal,
     steps,
     summary

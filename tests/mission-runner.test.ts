@@ -374,3 +374,16 @@ test("ok é falso quando um erro não foi resolvido por um passo relacionado", a
   assert.equal(result.steps[0].error !== undefined, true);
   assert.equal(result.ok, false);
 });
+
+test("desistir com bloqueio não conta como missão concluída", async () => {
+  const ai = fakeAi(["FINAL: bloqueado - grande demais para este ambiente"]);
+  const result = await runMission({
+    goal: "fazer algo grande",
+    ai,
+    terminal: fakeTerminal(),
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 3 },
+    plan: false
+  });
+  assert.equal(result.ok, false);
+  assert.match(result.summary, /bloqueado/);
+});
