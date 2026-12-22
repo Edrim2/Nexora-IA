@@ -64,6 +64,10 @@ export interface CodeSessionState {
   pairMode: boolean;
   /** Permite a equipe delegar tarefas ao agente OpenCode. */
   delegateOpenCode: boolean;
+  /** Modelo para planejar/revisar (vazio = padrão do provedor). */
+  plannerModel: string;
+  /** Modelo para escrever código (vazio = padrão do provedor). */
+  coderModel: string;
   repo: CodeRepo | null;
   baseFiles: Record<string, string>;
   events: CodeLogEvent[];
@@ -94,6 +98,8 @@ function emptyState(): CodeSessionState {
     goal: "",
     pairMode: false,
     delegateOpenCode: false,
+    plannerModel: "",
+    coderModel: "",
     repo: null,
     baseFiles: {},
     events: [],
@@ -151,7 +157,9 @@ function sanitize(raw: unknown): CodeSessionState | null {
     diffs: Array.isArray(value.diffs) ? value.diffs.slice(0, MAX_DIFFS) : [],
     pending: null,
     pairMode: value.pairMode === true,
-    delegateOpenCode: value.delegateOpenCode === true
+    delegateOpenCode: value.delegateOpenCode === true,
+    plannerModel: typeof value.plannerModel === "string" ? value.plannerModel : "",
+    coderModel: typeof value.coderModel === "string" ? value.coderModel : ""
   };
 }
 
@@ -275,6 +283,10 @@ class CodeSession {
     this.patch({ delegateOpenCode });
   }
 
+  setRoleModels(patch: { plannerModel?: string; coderModel?: string }): void {
+    this.patch(patch);
+  }
+
   setRepo(repo: CodeRepo | null, baseFiles: Record<string, string>): void {
     this.patch({ repo, baseFiles, diffs: [], verification: null, summary: "", error: "" });
   }
@@ -396,6 +408,9 @@ class CodeSession {
         context,
         ...CODE_MAX_PRESET,
         delegate,
+        planModel: this.state.plannerModel.trim() || undefined,
+        coderModel: this.state.coderModel.trim() || undefined,
+        reviewerModel: this.state.plannerModel.trim() || undefined,
         ai: {
           generate: async (prompt, options) => {
             const response = await generateWithAi(prompt, {

@@ -273,6 +273,28 @@ export default function CodeScreen() {
           >
             Delegar OpenCode
           </button>
+          <details className="role-models">
+            <summary className="small" style={{ cursor: "pointer" }}>Modelos por papel</summary>
+            <div className="role-models-body">
+              <label className="field">Planejar e revisar
+                <input
+                  value={state.plannerModel}
+                  onChange={event => codeSession.setRoleModels({ plannerModel: event.target.value })}
+                  placeholder={getModelForProvider(settings)}
+                  spellCheck={false}
+                />
+              </label>
+              <label className="field">Escrever código
+                <input
+                  value={state.coderModel}
+                  onChange={event => codeSession.setRoleModels({ coderModel: event.target.value })}
+                  placeholder={getModelForProvider(settings)}
+                  spellCheck={false}
+                />
+              </label>
+              <p className="muted small">Vazio = modelo padrão do provedor. Use ids do catálogo (ex.: github-copilot/claude-sonnet-4.5).</p>
+            </div>
+          </details>
           {running ? (
             <button className="small" onClick={() => codeSession.stop()}><Square size={12} /> Parar</button>
           ) : (

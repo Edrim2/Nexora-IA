@@ -550,3 +550,6 @@ button:disabled{opacity:.6}
 .collapsible-panel > summary::-webkit-details-marker{display:none}
 .collapsible-panel > summary::after{content:"+";margin-left:auto;color:#7cf7d4;font-size:13px}
 .collapsible-panel[open] > summary::after{content:"−"}
+
+.role-models{position:relative}
+.role-models-body{display:flex;flex-direction:column;gap:7px;margin-top:8px;padding:10px;border:1px solid #1e252d;border-radius:9px;background:#0b0f13;min-width:240px}
