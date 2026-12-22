@@ -19,10 +19,15 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 
 import { NodeCommandRunner } from "./NodeCommandRunner.ts";
+import { DEFAULT_TEST_POLICY } from "../../src/devintelligence/TestRunner.ts";
+import { DEV_MISSION_POLICY } from "../../src/devintelligence/policies.ts";
 
 const root = path.resolve(process.argv[2] ?? ".");
 const port = Number(process.argv[3] ?? 9932);
-const runner = new NodeCommandRunner(root);
+// `NEXORA_DEV_CORE_POLICY=dev` libera a allowlist de desenvolvimento
+// (node, npm, git, python, go...). O padrão continua sendo a de testes.
+const policy = process.env.NEXORA_DEV_CORE_POLICY === "dev" ? DEV_MISSION_POLICY : DEFAULT_TEST_POLICY;
+const runner = new NodeCommandRunner(root, policy);
 
 const MAX_FILE_BYTES = 2 * 1024 * 1024;
 const MAX_LIST_ENTRIES = 5000;
