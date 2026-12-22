@@ -213,6 +213,7 @@ const MISSION_SYSTEM_PROMPT = [
   "NUNCA responda blocked apenas porque o pedido é grande ou ambicioso: isso não é impedimento técnico. Entregue a melhor versão jogável possível.",
   "Exemplo de escopo para 'FPS estilo CS2': index.html + styles.css + game.js com menu, WASD, mouse look, tiro, inimigos simples e pontuação - tudo em HTML/CSS/JS puro.",
   "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
+  "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
   "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
   "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",

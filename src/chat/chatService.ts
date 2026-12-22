@@ -37,6 +37,8 @@ import { loadAutonomy } from "../runtime/autonomy.ts";
 import { compactMissionLog, filesFromMissionSteps } from "../runtime/missionFiles.ts";
 import { fileKind } from "../runtime/fileKind.ts";
 import { missingReferencedAssets } from "../runtime/htmlPreview.ts";
+import { buildDeliveryReviewPrompt, parseDeliveryReview } from "../runtime/deliveryReview.ts";
+import { runStaticChecks } from "../devintelligence/staticChecks.ts";
 import { loadWorkspaceSession, saveWorkspaceSession } from "../runtime/workspaceSession.ts";
 import { publishWorkspaceChanges } from "../runtime/publishWorkspace.ts";
 import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
@@ -552,19 +554,57 @@ export async function runChatTurn(
           }
         }
 
-        if (options.signal?.aborted) break;
+        if (options.signal?.aborted || round >= 2) break;
 
-        // Integridade da entrega: HTML que referencia CSS/JS inexistente volta para a IA.
-        const missing = missingReferencedAssets([...delivered.values()], files ?? {});
-        if (missing.length === 0 || round >= 2) break;
+        const deliveredList = [...delivered.values()];
+        const missing = missingReferencedAssets(deliveredList, files ?? {});
+        let issues: string[] = [];
+
+        if (missing.length > 0) {
+          issues = [`Arquivos referenciados pelo HTML e não criados: ${missing.join(", ")}.`];
+        } else if (deliveredList.length > 0) {
+          // 1) Checagens estáticas locais (delimitadores, JSON, conflito...)
+          const staticErrors = runStaticChecks(
+            Object.fromEntries(deliveredList.map(file => [file.path, file.content]))
+          )
+            .filter(finding => finding.severity === "error")
+            .slice(0, 5)
+            .map(finding => `${finding.path}:${finding.line} ${finding.message}`);
+
+          if (staticErrors.length > 0) {
+            issues = staticErrors;
+          } else {
+            // 2) Revisão da IA sobre o que foi entregue.
+            try {
+              const review = await (core ?? getAiCore()).generate(
+                buildDeliveryReviewPrompt(deliveredList),
+                {
+                  history: [],
+                  maxTokens: 700,
+                  temperature: 0.1,
+                  systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
+                },
+                "auto"
+              );
+              const parsed = parseDeliveryReview(review.text);
+              if (!parsed.ok) issues = parsed.issues;
+            } catch {
+              // revisão indisponível: não bloqueia a entrega
+            }
+          }
+        }
+
+        if (issues.length === 0) break;
 
         currentGoal = [
           goal,
           "",
-          `A entrega está incompleta: ${missing.join(", ")} é(são) referenciado(s) pelo HTML mas não foi(ram) criado(s).`,
-          "Crie TODOS esses arquivos e complete o projeto (nada de esqueleto vazio)."
+          "A entrega tem problemas apontados na revisão:",
+          ...issues.map(issue => `- ${issue}`),
+          "",
+          "Corrija tudo e entregue o projeto completo (todos os arquivos)."
         ].join("\n");
-        options.onProgress?.({ type: "thought", text: `Auto-correção: faltam ${missing.join(", ")}.` });
+        options.onProgress?.({ type: "thought", text: `Auto-correção: ${issues[0]}` });
       }
 
       if (!result) throw new Error("A missão não executou.");
