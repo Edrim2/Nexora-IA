@@ -92,3 +92,22 @@ test("backup preserva metadados da resposta (provedor, modelo, tempo)", () => {
   assert.equal(restored[0].messages[1].model, "gpt-4o");
   assert.equal(restored[0].messages[1].ms, 1234);
 });
+
+test("backup preserva arquivos entregues e limita o conteúdo", () => {
+  const withFiles: Conversation = {
+    ...conversation("f", 1),
+    messages: [{ role: "assistant", content: "feito", files: [{ path: "index.html", content: "<h1>x</h1>", kind: "html" }] }]
+  };
+  const restored = importConversations(exportConversations([withFiles]), []);
+  assert.equal(restored[0].messages[0].files?.[0].path, "index.html");
+  assert.equal(restored[0].messages[0].files?.[0].kind, "html");
+
+  const huge: Conversation = {
+    ...conversation("g", 2),
+    messages: [{ role: "assistant", content: "x", files: [{ path: "a.js", content: "y".repeat(100000), kind: "code" }] }]
+  };
+  const restoredHuge = importConversations(exportConversations([huge]), []);
+  const content = restoredHuge[0].messages[0].files?.[0].content ?? "";
+  assert.ok(content.length < 60200, String(content.length));
+  assert.match(content, /truncado/);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Cpu, Download, FlaskConical, Menu,
+  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Copy, Cpu, Download, FileCode2, FlaskConical, Globe, Menu,
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
 } from "lucide-react";
 
@@ -30,6 +30,8 @@ import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import CollapsibleMessage from "./app/CollapsibleMessage.tsx";
 import CopyButton from "./app/CopyButton.tsx";
+import FilePreview from "./app/FilePreview.tsx";
+import { fileName, fileLabel, formatBytes } from "./runtime/fileKind.ts";
 import type { MissionEvent } from "./runtime/MissionRunner.ts";
 
 import { nexoraRuntime } from "./runtime/Runtime";
@@ -71,6 +73,7 @@ export default function App() {
   const [update, setUpdate] = useState<{ tag: string; url: string; apkUrl: string | null; notes: string } | null>(null);
   const [updateStatus, setUpdateStatus] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
+  const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -345,7 +348,8 @@ export default function App() {
           failures: result.failures,
           provider: aiProviderLabel,
           model: aiModel,
-          ms: Date.now() - startedAt
+          ms: Date.now() - startedAt,
+          files: result.files
         }
       ]);
     } catch (err) {
@@ -462,6 +466,18 @@ export default function App() {
     } catch (err) {
       setBackupNote(err instanceof Error ? err.message : "Falha ao importar.");
     }
+  }
+
+  function downloadFile(file: { path: string; content: string }) {
+    try {
+      const blob = new Blob([file.content], { type: "text/plain;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = fileName(file.path);
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch { /* noop */ }
   }
 
   function downloadCurrentConversation() {
@@ -772,6 +788,38 @@ export default function App() {
                         </div>
 
                         <CollapsibleMessage text={message.content} />
+
+                        {message.files && message.files.length > 0 && (
+                          <div className="file-cards">
+                            {message.files.map(file => (
+                              <div key={file.path} className="file-card">
+                                <span className="file-card-icon">
+                                  {file.kind === "html" ? <Globe size={16} /> : <FileCode2 size={16} />}
+                                </span>
+                                <span className="file-card-body">
+                                  <b>{fileName(file.path)}</b>
+                                  <small>{fileLabel(file.path)} · {formatBytes(file.content.length)}</small>
+                                </span>
+                                <span className="file-card-actions">
+                                  <button className="small" onClick={() => setPreviewFile({ path: file.path, content: file.content })}>
+                                    Abrir
+                                  </button>
+                                  <button className="tiny" title="Baixar" aria-label="Baixar arquivo" onClick={() => downloadFile(file)}>
+                                    <Download size={11} />
+                                  </button>
+                                  <button
+                                    className="tiny"
+                                    title="Copiar"
+                                    aria-label="Copiar arquivo"
+                                    onClick={() => { void navigator.clipboard.writeText(file.content).catch(() => undefined); }}
+                                  >
+                                    <Copy size={11} />
+                                  </button>
+                                </span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
 
                         {message.role === "assistant" && (message.provider || message.model) && (
                           <small className="message-info">
@@ -1090,6 +1138,8 @@ export default function App() {
           </ErrorBoundary>
         )}
       </main>
+
+      {previewFile && <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />}
     </div>
   );
 }

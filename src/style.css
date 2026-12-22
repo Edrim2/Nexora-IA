@@ -553,3 +553,19 @@ button:disabled{opacity:.6}
 
 .role-models{position:relative}
 .role-models-body{display:flex;flex-direction:column;gap:7px;margin-top:8px;padding:10px;border:1px solid #1e252d;border-radius:9px;background:#0b0f13;min-width:240px}
+
+/* ================= arquivos no chat ================= */
+.file-cards{display:flex;flex-direction:column;gap:6px;margin-top:9px}
+.file-card{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid #1e2a30;border-radius:10px;background:linear-gradient(180deg,#0d1317,#0a0f12)}
+.file-card-icon{width:30px;height:30px;display:grid;place-items:center;border-radius:8px;background:#12181c;border:1px solid #223038;color:#f2d28a;flex-shrink:0}
+.file-card-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}
+.file-card-body b{font-size:10.5px;color:#edf2f6;overflow-wrap:anywhere}
+.file-card-body small{font-size:9px;color:#7f8a95}
+.file-card-actions{display:inline-flex;align-items:center;gap:4px;flex-shrink:0}
+.file-preview{width:min(920px,100%);max-height:calc(100vh - 40px);display:flex;flex-direction:column;gap:10px;padding:12px;border:1px solid #274a63;border-radius:14px;background:#0b1014;box-shadow:0 30px 80px #000a}
+.file-preview-head{display:flex;align-items-center;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.file-preview-title{min-width:0;display:flex;flex-direction:column;gap:2px}
+.file-preview-title b{font-size:12px;color:#f0f5f7;overflow-wrap:anywhere}
+.file-preview-title small{font-size:9px;color:#7f8a95;overflow-wrap:anywhere}
+.file-preview-frame{width:100%;height:min(64vh,560px);border:1px solid #1e2a30;border-radius:10px;background:#fff}
+.file-preview-code{max-height:min(64vh,560px);margin:0}

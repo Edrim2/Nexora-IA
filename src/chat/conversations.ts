@@ -17,11 +17,19 @@ export interface KeyValueStore {
   removeItem(key: string): void;
 }
 
+export interface StoredFile {
+  path: string;
+  content: string;
+  kind: string;
+}
+
 export interface StoredMessage {
   role: "user" | "assistant";
   content: string;
   sources?: string[];
   failures?: string[];
+  /** Arquivos criados/alterados pela missão (limitados ao salvar). */
+  files?: StoredFile[];
   /** Provedor/modelo que respondeu e tempo (só em respostas da IA). */
   provider?: string;
   model?: string;
@@ -56,6 +64,25 @@ export function titleFrom(messages: readonly StoredMessage[]): string {
   return clean.length > 48 ? `${clean.slice(0, 48)}…` : clean || "Nova conversa";
 }
 
+const MAX_FILES = 8;
+const MAX_FILE_CONTENT = 60_000;
+
+function sanitizeFiles(value: unknown): StoredFile[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const files = value
+    .filter((item): item is StoredFile =>
+      !!item && typeof item === "object" &&
+      typeof (item as StoredFile).path === "string" &&
+      typeof (item as StoredFile).content === "string")
+    .slice(0, MAX_FILES)
+    .map(item => ({
+      path: capText(item.path, 300),
+      kind: capText(String(item.kind ?? ""), 20),
+      content: capText(item.content, MAX_FILE_CONTENT)
+    }));
+  return files.length > 0 ? files : undefined;
+}
+
 function isStoredMessage(value: unknown): value is StoredMessage {
   if (typeof value !== "object" || value === null) return false;
   const v = value as Record<string, unknown>;
@@ -87,7 +114,8 @@ export function loadConversations(store: KeyValueStore = defaultStore()): Conver
             failures: (m.failures ?? []).slice(0, MAX_SOURCES).map(s => capText(s, 500)),
             provider: typeof m.provider === "string" ? capText(m.provider, 80) : undefined,
             model: typeof m.model === "string" ? capText(m.model, 120) : undefined,
-            ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined
+            ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined,
+            files: sanitizeFiles(m.files)
           }))
       }))
       .sort((a, b) => b.updatedAt - a.updatedAt)
@@ -235,7 +263,8 @@ export function importConversations(json: string, existing: readonly Conversatio
           failures: Array.isArray(m.failures) ? m.failures.slice(0, MAX_SOURCES) : undefined,
           provider: typeof m.provider === "string" ? m.provider.slice(0, 80) : undefined,
           model: typeof m.model === "string" ? m.model.slice(0, 120) : undefined,
-          ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined
+          ms: typeof m.ms === "number" && Number.isFinite(m.ms) ? m.ms : undefined,
+          files: sanitizeFiles(m.files)
         }))
     }));
 

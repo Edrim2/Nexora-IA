@@ -33,6 +33,8 @@ import {
   type MissionEvent
 } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
+import { compactMissionLog, filesFromMissionSteps } from "../runtime/missionFiles.ts";
+import { fileKind } from "../runtime/fileKind.ts";
 import { loadWorkspaceSession, saveWorkspaceSession } from "../runtime/workspaceSession.ts";
 import { publishWorkspaceChanges } from "../runtime/publishWorkspace.ts";
 import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
@@ -63,12 +65,20 @@ export interface ChatTurnOptions {
   onProgress?: (event: MissionEvent) => void;
 }
 
+export interface ChatTurnFile {
+  path: string;
+  content: string;
+  kind: string;
+}
+
 export interface ChatTurnResult {
   text: string;
   /** Endereços lidos com sucesso e usados como fonte nesta resposta. */
   sources: string[];
   /** Endereços que o app tentou abrir e não conseguiu, com o motivo. */
   failures: string[];
+  /** Arquivos criados/alterados pela missão (viram cartões no chat). */
+  files?: ChatTurnFile[];
   kind: "answer" | "memory-saved" | "memory-cleared";
 }
 
@@ -444,6 +454,7 @@ export async function runChatTurn(
   if (intent.autonomous) {
     const goal = intent.goal;
     const lines: string[] = [];
+    const missionEvents: MissionEvent[] = [];
     try {
       let files: Record<string, string> | undefined;
       const preImported = new Set<string>();
@@ -489,9 +500,7 @@ export async function runChatTurn(
         },
         onEvent: event => {
           options.onProgress?.(event);
-          if (event.type === "command") lines.push(`$ ${event.text}`);
-          if (event.type === "output") lines.push(event.text);
-          if (event.type === "error") lines.push(`[erro] ${event.text}`);
+          missionEvents.push(event);
         },
         ai: {
           generate: async (prompt, missionOptions) => {
@@ -523,8 +532,27 @@ export async function runChatTurn(
             })
       });
 
+      // Log compacto: erros sempre, comandos resumidos (sem despejar toda a saída).
+      const log = compactMissionLog(missionEvents);
       lines.push(`[terminal] ${result.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${result.summary}`);
-      return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };
+      for (const error of log.errors) lines.push(`[erro] ${error}`);
+      for (const command of log.commands.slice(-15)) lines.push(`$ ${command}`);
+
+      // Arquivos entregues pela missão viram cartões no chat.
+      const createdFiles: ChatTurnFile[] = [];
+      for (const filePath of filesFromMissionSteps(result.steps)) {
+        try {
+          const content = devCoreWorkspace
+            ? await devCoreWorkspace.read(filePath)
+            : await linuxVm.readWorkspaceFile(filePath);
+          if (content.length > 200_000) continue;
+          createdFiles.push({ path: filePath, content, kind: fileKind(filePath) });
+        } catch {
+          // arquivo removido ou binário
+        }
+      }
+
+      return { text: lines.join("\n"), sources: [], failures: [], files: createdFiles, kind: "answer" };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       lines.push(`[erro] ${msg}`);

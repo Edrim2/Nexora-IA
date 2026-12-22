@@ -14,12 +14,43 @@ export interface AutonomousIntent {
 const EXPLICIT = /^\/(agente|auto|missao|missão)\s+([\s\S]+)/i;
 const REPO_URL = /https?:\/\/github\.com\/([^/\s]+)\/([^/\s#?]+)/i;
 const ACTION_VERB = /\b(clone|clonar|execute|executar|rode|rodar|crie|criar|edite|editar|corrija|corrigir|implemente|implementar|instale|instalar|teste|testar|build|compile|compilar)\b/i;
+const CREATE_VERB = /\b(crie|criar|faça|faca|construa|construir|implemente|implementar|desenvolva|desenvolver|monte|montar)\b/i;
+const BUILD_OBJECT = /\b(jogo|game|app|aplicativo|site|website|p[áa]gina|landing|projeto|sistema|ferramenta|script|calculadora|dashboard|clone|portf[óo]lio)\b/i;
+
+/** Pedido de "crie algo" (jogo, app, site...) - mesmo sem repositório. */
+export function looksLikeBuildRequest(message: string): boolean {
+  const text = message.trim();
+  return text.length >= 12 && CREATE_VERB.test(text) && BUILD_OBJECT.test(text);
+}
+
+/** Nome de pasta seguro a partir do objetivo. */
+export function slugifyGoal(goal: string): string {
+  return goal
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40) || "projeto";
+}
 
 export function detectAutonomousIntent(message: string, autonomyEnabled: boolean): AutonomousIntent {
   const text = message.trim();
+
+  // /criar <objetivo> força uma missão de construção no workspace.
+  const build = text.match(/^\/criar\s+([\s\S]+)/i);
+  if (build) {
+    return { autonomous: true, explicit: true, goal: build[1].trim() };
+  }
+
   const explicit = text.match(EXPLICIT);
   if (explicit) {
     return { autonomous: true, explicit: true, goal: explicit[2].trim() };
+  }
+
+  // "crie um jogo completo" com autonomia ligada: constrói no workspace.
+  if (autonomyEnabled && looksLikeBuildRequest(text)) {
+    return { autonomous: true, explicit: false, goal: text };
   }
 
   const hasRepo = REPO_URL.test(text);
