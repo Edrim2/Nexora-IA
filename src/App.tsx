@@ -74,6 +74,7 @@ export default function App() {
   const [updateStatus, setUpdateStatus] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
+  const [previewFiles, setPreviewFiles] = useState<Array<{ path: string; content: string }>>([]);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
@@ -801,7 +802,13 @@ export default function App() {
                                   <small>{fileLabel(file.path)} · {formatBytes(file.content.length)}</small>
                                 </span>
                                 <span className="file-card-actions">
-                                  <button className="small" onClick={() => setPreviewFile({ path: file.path, content: file.content })}>
+                                  <button
+                                    className="small"
+                                    onClick={() => {
+                                      setPreviewFile({ path: file.path, content: file.content });
+                                      setPreviewFiles(message.files ?? []);
+                                    }}
+                                  >
                                     Abrir
                                   </button>
                                   <button className="tiny" title="Baixar" aria-label="Baixar arquivo" onClick={() => downloadFile(file)}>
@@ -1139,7 +1146,13 @@ export default function App() {
         )}
       </main>
 
-      {previewFile && <FilePreview file={previewFile} onClose={() => setPreviewFile(null)} />}
+      {previewFile && (
+        <FilePreview
+          file={previewFile}
+          files={previewFiles}
+          onClose={() => { setPreviewFile(null); setPreviewFiles([]); }}
+        />
+      )}
     </div>
   );
 }

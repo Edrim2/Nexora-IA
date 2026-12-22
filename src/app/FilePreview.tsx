@@ -1,6 +1,8 @@
+import { useMemo } from "react";
 import { Copy, Download, X } from "lucide-react";
 
 import { fileExtension, fileLabel, formatBytes, isRunnableHtml } from "../runtime/fileKind.ts";
+import { inlineHtmlAssets } from "../runtime/htmlPreview.ts";
 
 export interface PreviewFile {
   path: string;
@@ -8,8 +10,26 @@ export interface PreviewFile {
 }
 
 /** Visualizador de arquivo: HTML roda no app (iframe sandbox), o resto vira código. */
-export default function FilePreview({ file, onClose }: { file: PreviewFile; onClose: () => void }) {
+export default function FilePreview({
+  file,
+  files = [],
+  onClose
+}: {
+  file: PreviewFile;
+  /** Arquivos irmãos da mesma entrega (CSS/JS referenciados pelo HTML). */
+  files?: PreviewFile[];
+  onClose: () => void;
+}) {
   const runnable = isRunnableHtml(file.path);
+
+  // Embute style.css/script.js para o jogo rodar de verdade no iframe.
+  const rendered = useMemo(() => {
+    if (!runnable) return file.content;
+    const map: Record<string, string> = {};
+    for (const item of files) map[item.path] = item.content;
+    map[file.path] = file.content;
+    return inlineHtmlAssets(file.content, file.path, map);
+  }, [file, files, runnable]);
 
   function download() {
     try {
@@ -54,7 +74,7 @@ export default function FilePreview({ file, onClose }: { file: PreviewFile; onCl
             className="file-preview-frame"
             title={file.path}
             sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
-            srcDoc={file.content}
+            srcDoc={rendered}
           />
         ) : (
           <pre className="lab-console file-preview-code">{file.content || "(arquivo vazio)"}</pre>

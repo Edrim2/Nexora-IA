@@ -87,6 +87,50 @@ export interface TeamMissionResult {
 }
 
 const MAX_PLAN_TASKS = 8;
+
+function uniqueTaskId(tasks: readonly TeamTask[], base: string): string {
+  const ids = new Set(tasks.map(task => task.id));
+  if (!ids.has(base)) return base;
+  let index = 2;
+  while (ids.has(`${base}${index}`)) index++;
+  return `${base}${index}`;
+}
+
+/**
+ * Completa o plano para não terminar sem revisão e, se houver verificador,
+ * sem testar. Tarefas adicionadas pelo app, não pela IA.
+ */
+export function withQualityTasks(tasks: readonly TeamTask[], hasVerify: boolean): TeamTask[] {
+  const next = [...tasks];
+  const coderTasks = next.filter(task => task.role === "coder");
+  if (coderTasks.length === 0) return next;
+  const lastCoder = coderTasks[coderTasks.length - 1];
+
+  if (hasVerify && !next.some(task => task.role === "tester")) {
+    next.push({
+      id: uniqueTaskId(next, "test-auto"),
+      role: "tester",
+      title: "Verificação automática",
+      files: [],
+      dependsOn: [lastCoder.id],
+      accept: "A verificação deve passar."
+    });
+  }
+
+  if (!next.some(task => task.role === "reviewer")) {
+    const last = next[next.length - 1];
+    next.push({
+      id: uniqueTaskId(next, "review-auto"),
+      role: "reviewer",
+      title: "Revisão final automática",
+      files: [],
+      dependsOn: [last.id],
+      accept: "Sem problemas reais no diff."
+    });
+  }
+
+  return next;
+}
 const MAX_FILE_CONTEXT = 10000;
 const MAX_TRANSCRIPT = 6000;
 const MAX_DIFF = 12000;
@@ -201,7 +245,9 @@ const WORKER_PROTOCOL = [
   "Você trabalha em um workspace real e responde SOMENTE com ações em JSON, uma ou mais por resposta.",
   'Ferramentas: {"tool":"read","path":"..."} · {"tool":"write","path":"...","content":"..."} · {"tool":"edit","path":"...","search":"trecho único","replace":"novo"} · {"tool":"run","command":"..."} · {"tool":"done","summary":"..."} · {"tool":"blocked","reason":"..."}',
   "Use caminhos relativos ao workspace. edit exige que o trecho exista uma única vez.",
-  "Prefira ler antes de editar. Não use heredoc nem editores interativos.",
+  "Sempre leia o arquivo antes de editá-lo e inclua contexto suficiente para o trecho ser único.",
+  'Exemplo: [{"tool":"read","path":"src/a.ts"},{"tool":"edit","path":"src/a.ts","search":"const a = 1","replace":"const a = 2"},{"tool":"done","summary":"ajustei a constante"}]',
+  "Não use heredoc nem editores interativos.",
   "Quando a tarefa estiver completa, responda com done e um resumo curto."
 ].join(" ");
 
@@ -366,7 +412,8 @@ const PLAN_SYSTEM = [
   `No máximo ${MAX_PLAN_TASKS} tarefas. Cada tarefa deve ser pequena, verificável e com arquivos claros.`,
   "Roles: coder (escreve código), tester (roda verificação), reviewer (revisa o diff).",
   "Se o app oferecer o papel opencode, ele delega a tarefa ao agente OpenCode (use para tarefas de código grandes e independentes de arquivo).",
-  "Coloque no máximo um tester e coloque-o depois das tarefas de código."
+  "Coloque no máximo um tester e coloque-o depois das tarefas de código.",
+  "Cada tarefa precisa de um critério de aceite claro (accept) e arquivos que ela é dona (files) quando mexer em código."
 ].join(" ");
 
 export async function runTeamMission(options: TeamMissionOptions): Promise<TeamMissionResult> {
@@ -407,8 +454,18 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
     emit({ type: "plan", text: plan.map(task => `${task.id} (${task.role}) ${task.title}`).join("\\n") });
   }
 
+  // Garante revisão (e verificação, quando possível) mesmo se a IA omitir.
+  const completedPlan = withQualityTasks(plan, Boolean(options.verify));
+  if (completedPlan.length !== plan.length) {
+    emit({
+      type: "plan",
+      text: "Tarefas automáticas adicionadas: " +
+        completedPlan.slice(plan.length).map(task => `${task.id} (${task.role})`).join(", ")
+    });
+  }
+
   // 2. Execução
-  const tasks = [...plan];
+  const tasks = [...completedPlan];
   const outcomes = new Map<string, TeamTaskOutcome>();
   const completed = new Set<string>();
   const diffs = new Map<string, { before: string | null; after: string }>();

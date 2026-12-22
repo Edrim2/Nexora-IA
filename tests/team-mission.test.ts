@@ -4,9 +4,11 @@ import assert from "node:assert/strict";
 import {
   parseTeamPlan,
   runTeamMission,
+  withQualityTasks,
   type TeamAi,
   type TeamFileWorkspace,
-  type TeamMissionEvent
+  type TeamMissionEvent,
+  type TeamTask
 } from "../src/runtime/teamMission.ts";
 import type { MissionTerminal } from "../src/runtime/MissionRunner.ts";
 
@@ -228,4 +230,44 @@ test("runTeamMission sem delegate marca a tarefa opencode como falha", async () 
   });
   assert.equal(result.outcomes[0].status, "failed");
   assert.match(result.outcomes[0].summary, /não está habilitado/);
+});
+
+test("withQualityTasks garante teste e revisão sem duplicar", () => {
+  const tasks: TeamTask[] = [{ id: "t1", role: "coder", title: "a", files: [], dependsOn: [], accept: "" }];
+
+  const complete = withQualityTasks(tasks, true);
+  assert.deepEqual(complete.map(task => task.role), ["coder", "tester", "reviewer"]);
+  assert.deepEqual(complete[1].dependsOn, ["t1"]);
+  assert.deepEqual(complete[2].dependsOn, [complete[1].id]);
+
+  assert.deepEqual(withQualityTasks(tasks, false).map(task => task.role), ["coder", "reviewer"]);
+
+  const already = withQualityTasks([
+    ...tasks,
+    { id: "t2", role: "tester", title: "b", files: [], dependsOn: ["t1"], accept: "" },
+    { id: "t3", role: "reviewer", title: "c", files: [], dependsOn: ["t2"], accept: "" }
+  ], true);
+  assert.equal(already.length, 3);
+});
+
+test("runTeamMission adiciona revisão automática quando o plano não tem", async () => {
+  let reviewerCalls = 0;
+  const result = await runTeamMission({
+    goal: "plano sem revisor",
+    ai: teamAi({
+      plan: JSON.stringify({ tasks: [{ id: "t1", role: "coder", title: "criar", files: ["a.ts"] }] }),
+      worker: JSON.stringify([
+        { tool: "write", path: "a.ts", content: "x" },
+        { tool: "done", summary: "ok" }
+      ]),
+      onPrompt: (_prompt, system) => { if (system.includes("revisora")) reviewerCalls++; }
+    }),
+    terminal: terminal(),
+    files: memoryWorkspace(),
+    verify: async () => ({ ok: true, output: "ok" })
+  });
+
+  assert.ok(result.plan.some(task => task.role === "reviewer"));
+  assert.ok(result.plan.some(task => task.role === "tester"));
+  assert.equal(reviewerCalls, 1);
 });
