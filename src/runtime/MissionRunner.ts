@@ -227,6 +227,16 @@ export function commandsRelated(a: string, b: string): boolean {
   return filesA.some(file => filesB.includes(file));
 }
 
+/** Um erro só deixa de valer se um passo seguinte relacionado deu certo. */
+export function hasUnresolvedErrors(steps: readonly MissionStep[]): boolean {
+  return steps.some((step, index) => {
+    if (!step.error) return false;
+    return !steps.slice(index + 1).some(next =>
+      !next.error && commandsRelated(step.command, next.command)
+    );
+  });
+}
+
 export async function runMission(options: MissionOptions): Promise<MissionResult> {
   const goal = options.goal.trim();
   const steps: MissionStep[] = [...(options.resume?.steps ?? [])];
@@ -469,8 +479,9 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     last ? `Último passo: ${last.command} → ${(last.output || last.error || "").slice(0, 200)}` : "Nenhum passo executado.");
 
   return {
-    // O objetivo é o estado final: erro no meio resolvido depois não invalida a missão.
-    ok: steps.length === 0 || !steps[steps.length - 1].error,
+    // Erro no meio resolvido por um passo relacionado não invalida a missão;
+    // erro não resolvido (mesmo que o último passo tenha passado) invalida.
+    ok: !hasUnresolvedErrors(steps),
     goal,
     steps,
     summary

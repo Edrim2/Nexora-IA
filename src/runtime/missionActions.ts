@@ -23,6 +23,17 @@ const MAX_CONTENT = 200_000;
 const MAX_COMMAND = 4000;
 const MAX_TOTAL_CONTENT = 400_000;
 
+/**
+ * Aceita o caminho absoluto do workspace da VM (`/workspace/src/a.ts`) e
+ * devolve relativo (`src/a.ts`). Outros absolutos continuam inválidos.
+ */
+export function normalizeActionPath(path: string): string {
+  const clean = (path ?? "").trim();
+  if (clean === "/workspace") return "";
+  if (clean.startsWith("/workspace/")) return clean.slice("/workspace/".length);
+  return clean;
+}
+
 /** Caminho relativo e seguro dentro do workspace (sem `..`, absoluto, etc.). */
 export function isSafeRepoPath(path: string): boolean {
   if (typeof path !== "string") return false;
@@ -77,7 +88,7 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
   const record = raw as Record<string, unknown>;
   const tool = typeof record.tool === "string" ? record.tool : "";
 
-  const path = typeof record.path === "string" ? record.path.trim() : "";
+  const path = typeof record.path === "string" ? normalizeActionPath(record.path) : "";
   const requirePath = () => isSafeRepoPath(path)
     ? null
     : `Caminho inválido (use relativo, sem ..): "${path}"`;

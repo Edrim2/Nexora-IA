@@ -5,6 +5,7 @@ import {
   applyEdit,
   extractJsonObjects,
   isSafeRepoPath,
+  normalizeActionPath,
   parseMissionActions
 } from "../src/runtime/missionActions.ts";
 
@@ -58,4 +59,19 @@ test("applyEdit exige ocorrência única", () => {
   assert.deepEqual(applyEdit("a = 1;", "1", "2"), { ok: true, content: "a = 2;" });
   assert.match((applyEdit("a = 1;", "9", "2") as { error: string }).error, /não encontrado/);
   assert.match((applyEdit("x x", "x", "y") as { error: string }).error, /mais de uma vez/);
+});
+
+test("normalizeActionPath aceita /workspace e mantém outros absolutos inválidos", () => {
+  assert.equal(normalizeActionPath("/workspace/src/a.ts"), "src/a.ts");
+  assert.equal(normalizeActionPath("/workspace"), "");
+  assert.equal(normalizeActionPath("src/a.ts"), "src/a.ts");
+
+  const parsed = parseMissionActions(JSON.stringify([
+    { tool: "write", path: "/workspace/jogo/index.html", content: "x" }
+  ]));
+  assert.equal(parsed.actions.length, 1);
+  assert.equal((parsed.actions[0] as { path: string }).path, "jogo/index.html");
+
+  const unsafe = parseMissionActions(JSON.stringify([{ tool: "write", path: "/etc/passwd", content: "x" }]));
+  assert.equal(unsafe.actions.length, 0);
 });

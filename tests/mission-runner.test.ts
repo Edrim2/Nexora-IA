@@ -354,3 +354,23 @@ test("runMission aprende com erro corrigido e injeta a dica no próximo prompt",
   assert.match(ai.prompts[1], /legacy-peer-deps/);
   assert.equal(result.ok, true);
 });
+
+test("ok é falso quando um erro não foi resolvido por um passo relacionado", async () => {
+  const ai = fakeAi(["echo index", "echo css", "DONE"]);
+  const terminal = {
+    async run(command: string) {
+      return command === "echo index" ? "falhou\n[exit 1]" : "ok";
+    }
+  };
+
+  const result = await runMission({
+    goal: "erro não resolvido",
+    ai,
+    terminal,
+    autonomy: { ...DEFAULT_AUTONOMY, maxSteps: 4 },
+    plan: false
+  });
+
+  assert.equal(result.steps[0].error !== undefined, true);
+  assert.equal(result.ok, false);
+});

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { inlineHtmlAssets, resolveRelative } from "../src/runtime/htmlPreview.ts";
+import { htmlAssetStatus, inlineHtmlAssets, resolveRelative } from "../src/runtime/htmlPreview.ts";
 
 const files: Record<string, string> = {
   "projeto/index.html": "<h1>oi</h1>",
@@ -51,4 +51,13 @@ test("inlineHtmlAssets lida com subpastas e script já inline", () => {
   const result = inlineHtmlAssets(html, "projeto/index.html", files);
   assert.match(result, /console\.log\('extra'\)/);
   assert.match(result, /console\.log\("inline"\)/);
+});
+
+test("htmlAssetStatus separa arquivos encontrados e ausentes", () => {
+  const html = '<link rel="stylesheet" href="style.css"><script src="faltando.js"></script><script src="script.js"></script>';
+  const status = htmlAssetStatus(html, "projeto/index.html", files);
+  assert.deepEqual(status.embedded.sort(), ["script.js", "style.css"]);
+  assert.deepEqual(status.missing, ["faltando.js"]);
+
+  assert.deepEqual(htmlAssetStatus(html, "projeto/index.html", {}).missing.sort(), ["faltando.js", "script.js", "style.css"]);
 });

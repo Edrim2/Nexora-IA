@@ -47,3 +47,35 @@ export function inlineHtmlAssets(
 
   return result;
 }
+
+export interface HtmlAssetStatus {
+  embedded: string[];
+  missing: string[];
+}
+
+/** Quais referências locais existem (serão embutidas) e quais faltaram. */
+export function htmlAssetStatus(
+  html: string,
+  htmlPath: string,
+  files: Record<string, string>
+): HtmlAssetStatus {
+  const embedded: string[] = [];
+  const missing: string[] = [];
+
+  for (const match of html.matchAll(LINK)) {
+    const [tag, , href] = match;
+    if (!/stylesheet/i.test(tag) && !/\.css($|\?)/i.test(href)) continue;
+    const target = resolveRelative(htmlPath, href);
+    if (!target) continue;
+    (files[target] === undefined ? missing : embedded).push(href);
+  }
+
+  for (const match of html.matchAll(SCRIPT)) {
+    const [, , src] = match;
+    const target = resolveRelative(htmlPath, src);
+    if (!target) continue;
+    (files[target] === undefined ? missing : embedded).push(src);
+  }
+
+  return { embedded: [...new Set(embedded)], missing: [...new Set(missing)] };
+}

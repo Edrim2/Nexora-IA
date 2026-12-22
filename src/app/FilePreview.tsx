@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { Copy, Download, X } from "lucide-react";
 
 import { fileExtension, fileLabel, formatBytes, isRunnableHtml } from "../runtime/fileKind.ts";
-import { inlineHtmlAssets } from "../runtime/htmlPreview.ts";
+import { htmlAssetStatus, inlineHtmlAssets } from "../runtime/htmlPreview.ts";
 
 export interface PreviewFile {
   path: string;
@@ -23,13 +23,22 @@ export default function FilePreview({
   const runnable = isRunnableHtml(file.path);
 
   // Embute style.css/script.js para o jogo rodar de verdade no iframe.
-  const rendered = useMemo(() => {
-    if (!runnable) return file.content;
-    const map: Record<string, string> = {};
-    for (const item of files) map[item.path] = item.content;
-    map[file.path] = file.content;
-    return inlineHtmlAssets(file.content, file.path, map);
-  }, [file, files, runnable]);
+  const map = useMemo(() => {
+    const value: Record<string, string> = {};
+    for (const item of files) value[item.path] = item.content;
+    value[file.path] = file.content;
+    return value;
+  }, [file, files]);
+
+  const rendered = useMemo(
+    () => (runnable ? inlineHtmlAssets(file.content, file.path, map) : file.content),
+    [file, runnable, map]
+  );
+
+  const assets = useMemo(
+    () => (runnable ? htmlAssetStatus(file.content, file.path, map) : { embedded: [], missing: [] }),
+    [file, runnable, map]
+  );
 
   function download() {
     try {
@@ -81,9 +90,15 @@ export default function FilePreview({
         )}
 
         {runnable && (
-          <p className="muted small">
-            Rodando em sandbox dentro do app ({fileExtension(file.path)}). Feche para voltar ao chat.
-          </p>
+          <div className="muted small preview-status">
+            <span>Rodando em sandbox dentro do app ({fileExtension(file.path)}).</span>
+            {assets.embedded.length > 0 && <span>Incluído: {assets.embedded.join(", ")}.</span>}
+            {assets.missing.length > 0 && (
+              <span className="warn-note">
+                Não encontrado: {assets.missing.join(", ")} - o arquivo não foi entregue pela missão.
+              </span>
+            )}
+          </div>
         )}
       </div>
     </div>
