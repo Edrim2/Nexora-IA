@@ -33,6 +33,12 @@ import {
   type MissionEvent
 } from "../runtime/MissionRunner.ts";
 import { loadAutonomy } from "../runtime/autonomy.ts";
+import { loadWorkspaceSession, saveWorkspaceSession } from "../runtime/workspaceSession.ts";
+import { publishWorkspaceChanges } from "../runtime/publishWorkspace.ts";
+import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
+import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
+import { appFetch } from "../app/capacitorFetch.ts";
+import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../devintelligence/index.ts";
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
 
 export interface ChatAttachment {
@@ -94,6 +100,9 @@ export async function runChatTurn(
         "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] [--branch N] [--verificar] — roda tarefas de estudo e monta um dataset.",
         "/dataset — mostra o tamanho e a taxa de sucesso do dataset acumulado.",
         "/status — mostra o provedor, modelo, autonomia e memórias ativas.",
+        "/importar <owner/repo> [branch] — traz o repositório para o workspace do chat.",
+        "/verificar — roda os testes/checagens do projeto atual.",
+        "/enviar [mensagem] — envia as alterações ao GitHub e abre um PR.",
         "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
@@ -182,6 +191,91 @@ export async function runChatTurn(
     } catch (error) {
       return {
         text: `[erro] ${error instanceof Error ? error.message : "Falha ao gerar splits."}`,
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+  }
+
+  // ------------------------------------------- workspace do chat (sem Terminal)
+
+  const importarMatch = message.match(/^\/importar\s+([^\s]+)(?:\s+([^\s]+))?\s*$/i);
+  if (importarMatch) {
+    const target = parseRepoRef(importarMatch[1]);
+    if (!target) {
+      return { text: "Use /importar owner/repo [branch]", sources: [], failures: [], kind: "answer" };
+    }
+    try {
+      const importedRepo = await importRepoToVm(
+        target.owner, target.repo, loadAiSettings().githubToken,
+        { ref: importarMatch[2] || undefined, maxFiles: 250 }
+      );
+      saveWorkspaceSession({
+        owner: target.owner,
+        repo: target.repo,
+        branch: importedRepo.branch,
+        baseFiles: importedRepo.files
+      });
+      return {
+        text: [
+          `${target.owner}/${target.repo} importado (branch ${importedRepo.branch}, ${Object.keys(importedRepo.files).length} arquivos).`,
+          "Sessão salva: /verificar, /enviar e as missões já usam esse repositório."
+        ].join("\n"),
+        sources: [], failures: [], kind: "answer"
+      };
+    } catch (error) {
+      return {
+        text: `[erro] ${error instanceof Error ? error.message : String(error)}`,
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+  }
+
+  if (/^\/verificar(\s|$)/i.test(message)) {
+    try {
+      const result = await verifyWorkspace(await resolveDevCoreUrl());
+      return { text: result.text, sources: [], failures: [], kind: "answer" };
+    } catch (error) {
+      return {
+        text: `[erro] ${error instanceof Error ? error.message : String(error)}`,
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+  }
+
+  const enviarMatch = message.match(/^\/enviar(?:\s+([\s\S]+))?$/i);
+  if (enviarMatch) {
+    const session = loadWorkspaceSession();
+    if (!session) {
+      return { text: "Importe um repositório antes: /importar owner/repo", sources: [], failures: [], kind: "answer" };
+    }
+    const token = loadAiSettings().githubToken;
+    if (!token) {
+      return { text: "Configure o token do GitHub em Configurações → IA.", sources: [], failures: [], kind: "answer" };
+    }
+    try {
+      const current = await linuxVm.pullFromVm();
+      const connector = new GitHubConnector({ tokenProvider: () => token });
+      const description = (enviarMatch[1] ?? "").trim() || "alterações feitas pelo chat";
+      const result = await publishWorkspaceChanges({
+        connector,
+        owner: session.owner,
+        repo: session.repo,
+        baseBranch: session.branch,
+        baseFiles: session.baseFiles,
+        currentFiles: current,
+        message: `NEXORA: ${description.slice(0, 60)}`,
+        prTitle: `NEXORA: ${description.slice(0, 70)}`,
+        prBody: `Alterações feitas no chat da NEXORA.\n\n${description}`
+      });
+      return {
+        text: result.pullRequest
+          ? `Pull Request #${result.pullRequest.number} aberto: ${result.pullRequest.htmlUrl}`
+          : `Commit enviado (${result.sha.slice(0, 7)}); o PR não foi criado.`,
+        sources: [], failures: [], kind: "answer"
+      };
+    } catch (error) {
+      return {
+        text: `[erro] ${error instanceof Error ? error.message : String(error)}`,
         sources: [], failures: [], kind: "answer"
       };
     }
@@ -359,15 +453,25 @@ export async function runChatTurn(
         const result = await importRepoToVm(repo.owner, repo.repo, settings.githubToken, { maxFiles: 200 });
         files = result.files;
         preImported.add(`${repo.owner}/${repo.repo}`);
+        saveWorkspaceSession({ owner: repo.owner, repo: repo.repo, branch: result.branch, baseFiles: files });
         lines.push(`[terminal] Repositório importado: ${Object.keys(files).length} arquivo(s) em /workspace.`);
       }
       await linuxVm.boot();
       const lessonScope = repo ? repoKey(repo.owner, repo.repo) : "geral";
 
+      // Usa o Dev Core (toolchain real) automaticamente quando disponível.
+      const devCoreTarget = await resolveDevCoreUrl();
+      const devCoreWorkspace = devCoreTarget ? new DevCoreWorkspace(devCoreTarget, appFetch) : null;
+      if (devCoreWorkspace && files) {
+        for (const [filePath, content] of Object.entries(files)) {
+          try { await devCoreWorkspace.write(filePath, content); } catch { /* segue */ }
+        }
+      }
+
       const result = await runMission({
         goal,
         autonomy: loadAutonomy(),
-        files,
+        files: devCoreTarget ? undefined : files,
         context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
         shouldStop: () => options.signal?.aborted === true,
         lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
@@ -379,7 +483,7 @@ export async function runChatTurn(
             source: "chat"
           }));
         },
-        workspace: {
+        workspace: devCoreWorkspace ?? {
           read: path => linuxVm.readWorkspaceFile(path),
           write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
         },
@@ -405,13 +509,18 @@ export async function runChatTurn(
             return response.text;
           }
         },
-        terminal: createVmMissionTerminal({
-          importRepo: async (owner, repoName) => {
-            const result = await importRepoToVm(owner, repoName, settings.githubToken);
-            return `Repositório ${owner}/${repoName} importado para /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos).`;
-          },
-          initialImported: preImported
-        })
+        terminal: devCoreTarget
+          ? createRunnerTerminal(
+              new LocalAgentBridgeRunner(devCoreTarget, DEV_MISSION_POLICY, appFetch),
+              { cwd: ".", authorized: true }
+            )
+          : createVmMissionTerminal({
+              importRepo: async (owner, repoName) => {
+                const result = await importRepoToVm(owner, repoName, settings.githubToken);
+                return `Repositório ${owner}/${repoName} importado para /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos).`;
+              },
+              initialImported: preImported
+            })
       });
 
       lines.push(`[terminal] ${result.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${result.summary}`);
@@ -465,4 +574,25 @@ export async function runChatTurn(
   );
 
   return { text: normalizeAssistantText(result.text), sources, failures, kind: "answer" };
+}
+
+
+/**
+ * URL do Dev Core: a salva pelo usuário ou, se houver, o servidor local padrão.
+ * Assim o chat usa a toolchain real sem precisar abrir o Terminal.
+ */
+export async function resolveDevCoreUrl(): Promise<string> {
+  const saved = (() => {
+    try { return localStorage.getItem("nexora.devcore.url") ?? ""; } catch { return ""; }
+  })().trim();
+  if (saved) return saved;
+
+  const local = "http://127.0.0.1:9932";
+  try {
+    const response = await appFetch(`${local}/health`);
+    if (response.ok) return local;
+  } catch {
+    // sem Dev Core local
+  }
+  return "";
 }

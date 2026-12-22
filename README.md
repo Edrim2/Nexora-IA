@@ -233,6 +233,7 @@ Implementação:
 - Botão **Tentar de novo** depois de erro e log ao vivo quando uma missão roda no terminal.
 - `/ajuda` lista todos os comandos.
 - **Backup das conversas**: os botões ao lado de "Recentes" exportam todas as conversas em JSON e restauram um backup (mescla sem duplicar).
+- **Tudo pelo chat**: `/importar owner/repo [branch]`, `/verificar`, `/enviar [mensagem]`, `/dataset`, `/splits`, `/status`, além de `/sh`, `/agente` e `/estudar`.
 
 ### Laboratório de código (depuração assistida)
 
