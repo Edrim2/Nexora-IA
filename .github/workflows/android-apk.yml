@@ -73,6 +73,10 @@ jobs:
       - name: Run agent tests
         run: npx tsx --test agent/test/*.test.ts
 
+      # 8.1 Smoke test da interface (jsdom)
+      - name: UI smoke test
+        run: npm run test:ui
+
       # 9. Compilar aplicativo web
       - name: Build web application
         run: npm run build

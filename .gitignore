@@ -175,3 +175,6 @@ server/.dev.vars
 server/.wrangler/
 server/.env
 server/dist-node/
+
+# UI smoke bundle
+scripts/ui-smoke/dist/

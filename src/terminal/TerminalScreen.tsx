@@ -96,6 +96,8 @@ export default function TerminalScreen() {
   const [reviewBusy, setReviewBusy] = useState(false);
   const [reviewMsg, setReviewMsg] = useState("");
   const [mergeConfirm, setMergeConfirm] = useState<number | null>(null);
+  const [issueBusy, setIssueBusy] = useState(false);
+  const [issueMsg, setIssueMsg] = useState("");
   const [pushReview, setPushReview] = useState<{ text: string; ok: boolean } | null>(null);
 
   // Missão
@@ -362,6 +364,36 @@ export default function TerminalScreen() {
       setPushMsg(error instanceof Error ? error.message : "Falha ao listar issues.");
     } finally {
       setGithubBusy(false);
+    }
+  }
+
+  async function createIssueFromFailure() {
+    if (!imported || !mission || issueBusy) return;
+    setIssueBusy(true);
+    setIssueMsg("");
+    try {
+      const body = [
+        "Missão da NEXORA falhou.",
+        "",
+        `Objetivo: ${mission.goal}`,
+        `Resumo: ${mission.summary}`,
+        "",
+        "Passos:",
+        ...mission.steps.map(step =>
+          `- \`${step.command}\` → ${(step.output || step.error || "").slice(0, 300)}`
+        )
+      ].join("\n");
+
+      const issue = await github.createIssue(imported.owner, imported.repo, {
+        title: `NEXORA: falha em "${mission.goal.slice(0, 60)}"`,
+        body: body.slice(0, 60000)
+      });
+      setIssueMsg(`Issue #${issue.number} criada: ${issue.htmlUrl}`);
+      recordAudit("pull-request", `issue #${issue.number} criada`);
+    } catch (error) {
+      setIssueMsg(error instanceof Error ? error.message : "Falha ao criar a issue.");
+    } finally {
+      setIssueBusy(false);
     }
   }
 
@@ -1034,7 +1066,13 @@ export default function TerminalScreen() {
                   <button className="small" onClick={downloadMissionReport}>
                     <Download size={12} /> Relatório da missão
                   </button>
+                  {!mission.ok && imported && (
+                    <button className="small" onClick={() => void createIssueFromFailure()} disabled={issueBusy}>
+                      <GitBranch size={12} /> {issueBusy ? "Criando issue..." : "Criar issue com o erro"}
+                    </button>
+                  )}
                 </div>
+                {issueMsg && <p className="muted small">{issueMsg}</p>}
               </>
             )}
 

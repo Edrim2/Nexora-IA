@@ -8,6 +8,11 @@ on:
         description: "Versão exibida nas notas (ex.: V1.0.3)"
         required: false
         default: ""
+      prerelease:
+        description: "Publicar como pré-release (canal beta)"
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: write
@@ -180,6 +185,7 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_REF_NAME" \
               --title "NEXORA AI $TAG" \
+              ${{ inputs.prerelease && '--prerelease' || '' }} \
               --notes "Release assinada gerada pelo workflow (AAB para a Play Store e APK para teste)."
             echo "Release $TAG criada."
           fi
