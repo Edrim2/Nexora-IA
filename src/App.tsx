@@ -74,6 +74,7 @@ export default function App() {
   const [updateStatus, setUpdateStatus] = useState("");
   const [storageWarning, setStorageWarning] = useState("");
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
+  const [streamingText, setStreamingText] = useState("");
   const [previewFiles, setPreviewFiles] = useState<Array<{ path: string; content: string }>>([]);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
@@ -317,6 +318,7 @@ export default function App() {
     } catch { /* noop */ }
     setError("");
     setMissionLog([]);
+    setStreamingText("");
     setLiveEvents([]);
     setPermissionRequest(null);
     setLoading(true);
@@ -331,6 +333,7 @@ export default function App() {
           attachments: files,
           onProgress: event => setMissionLog(previous => [...previous, event]),
           onEngineEvent: (event: GenerateEvent) => setLiveEvents(previous => [...previous.slice(-11), event.text]),
+          onToken: (delta: string) => setStreamingText(previous => previous + delta),
           requestPermission: (request: PermissionRequestView) => new Promise<PermissionDecision>(resolve => {
             permissionResolver.current = resolve;
             setPermissionRequest(request);
@@ -369,6 +372,7 @@ export default function App() {
     } finally {
       if (abortRef.current === controller) {
         abortRef.current = null;
+        setStreamingText("");
         setLoading(false);
       }
     }
@@ -859,11 +863,18 @@ export default function App() {
 
                       <div className="message-bubble">
                         <div className="message-meta">NEXORA</div>
-                        <div className="typing-indicator">
-                          <span />
-                          <span />
-                          <span />
-                        </div>
+                        {streamingText ? (
+                          <div className="message-text streaming-text">
+                            {streamingText}
+                            <span className="stream-caret" aria-hidden="true" />
+                          </div>
+                        ) : (
+                          <div className="typing-indicator">
+                            <span />
+                            <span />
+                            <span />
+                          </div>
+                        )}
                         {missionLog.length > 0 && (
                           <div className="mission-log">
                             {missionLog.map((event, index) => (

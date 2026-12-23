@@ -69,6 +69,7 @@ export interface GenerateOptionsInput {
   requestId?: string;
   model?: string;
   onEvent?: (event: GenerateEvent) => void;
+  onToken?: (delta: string) => void;
   requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
 }
 
@@ -126,6 +127,7 @@ export class NexoraCore {
       requestId: options.requestId,
       model: options.model,
       onEvent: options.onEvent,
+      onToken: options.onToken,
       requestPermission: options.requestPermission
     };
 

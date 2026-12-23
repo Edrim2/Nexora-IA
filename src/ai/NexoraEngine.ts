@@ -5,6 +5,7 @@ import type {
   GenerateResult
 } from "./types.ts";
 import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
+import { streamChatCompletion } from "./streaming.ts";
 
 /**
  * NEXORA ENGINE — provedor de IA próprio da NEXORA.
@@ -169,18 +170,42 @@ export class NexoraEngine implements AIEngine {
     messages.push(...(options.history ?? []));
     messages.push({ role: "user", content: clean });
 
+    const requestPayload = {
+      model,
+      messages,
+      max_tokens: options.maxTokens ?? 512,
+      temperature: options.temperature ?? 0.7
+    };
+    const url = `${this.baseUrl}/chat/completions`;
+
+    // Streaming quando o ambiente permite (web / servidor com CORS).
+    if (options.onToken) {
+      try {
+        const streamed = await streamChatCompletion({
+          url,
+          headers: this.headers(),
+          payload: requestPayload,
+          onToken: options.onToken,
+          signal: options.signal
+        });
+        if (streamed.text.trim()) {
+          return {
+            text: streamed.text.trim(),
+            provider: NEXORA_PROVIDER_ID,
+            model: streamed.model ?? model
+          };
+        }
+      } catch {
+        // Cai no modo normal (ex.: CORS no WebView do Android).
+      }
+    }
+
     let response: AiFetchResponse;
     try {
-      response = await aiFetch(`${this.baseUrl}/chat/completions`, {
+      response = await aiFetch(url, {
         method: "POST",
         headers: this.headers(),
-        body: JSON.stringify({
-          model,
-          messages,
-          max_tokens: options.maxTokens ?? 512,
-          temperature: options.temperature ?? 0.7,
-          stream: false
-        }),
+        body: JSON.stringify({ ...requestPayload, stream: false }),
         signal: options.signal
       });
     } catch (error) {

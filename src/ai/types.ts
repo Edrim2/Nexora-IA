@@ -38,6 +38,8 @@ export interface GenerateOptions {
   model?: string;
   /** Recebe atualizações ao vivo quando o provedor é um agente. */
   onEvent?: (event: GenerateEvent) => void;
+  /** Recebe o texto em pedaços (streaming) quando o provedor permite. */
+  onToken?: (delta: string) => void;
   /** Decide permissões pedidas pelo agente; sem ele, só avisa. */
   requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
 }

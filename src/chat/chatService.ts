@@ -65,6 +65,8 @@ export interface ChatTurnOptions {
   onEngineEvent?: (event: GenerateEvent) => void;
   /** Decide permissões pedidas pelo agente. */
   requestPermission?: (request: PermissionRequestView) => Promise<PermissionDecision>;
+  /** Recebe o texto em pedaços (streaming). */
+  onToken?: (delta: string) => void;
   /** Recebe os passos da missão autônoma em tempo real. */
   onProgress?: (event: MissionEvent) => void;
 }
@@ -658,6 +660,7 @@ export async function runChatTurn(
       maxTokens: options.maxTokens,
       systemPrompt: buildSystemPrompt(loadFacts(options.store)),
       onEvent: options.onEngineEvent,
+      onToken: options.onToken,
       requestPermission: options.requestPermission
     },
     // Provedor escolhido nas Configurações (padrão: NEXORA próprio) com fallback real.

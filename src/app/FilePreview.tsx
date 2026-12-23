@@ -1,8 +1,9 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Copy, Download, X } from "lucide-react";
 
 import { fileExtension, fileLabel, formatBytes, isRunnableHtml } from "../runtime/fileKind.ts";
 import { htmlAssetStatus, inlineHtmlAssets } from "../runtime/htmlPreview.ts";
+import { describeProbe, injectProbe, parseProbeMessage, type ProbeResult } from "../runtime/gameProbe.ts";
 
 export interface PreviewFile {
   path: string;
@@ -39,6 +40,20 @@ export default function FilePreview({
     () => (runnable ? htmlAssetStatus(file.content, file.path, map) : { embedded: [], missing: [] }),
     [file, runnable, map]
   );
+
+  // Sonda de execução: erros do jogo e quadros desenhados.
+  const [probe, setProbe] = useState<ProbeResult | null>(null);
+  useEffect(() => { setProbe(null); }, [file.path]);
+
+  useEffect(() => {
+    if (!runnable) return;
+    const handler = (event: MessageEvent) => {
+      const result = parseProbeMessage(event.data);
+      if (result) setProbe(result);
+    };
+    window.addEventListener("message", handler);
+    return () => window.removeEventListener("message", handler);
+  }, [runnable]);
 
   function download() {
     try {
@@ -83,7 +98,7 @@ export default function FilePreview({
             className="file-preview-frame"
             title={file.path}
             sandbox="allow-scripts allow-forms allow-modals allow-pointer-lock"
-            srcDoc={rendered}
+            srcDoc={runnable ? injectProbe(rendered) : rendered}
           />
         ) : (
           <pre className="lab-console file-preview-code">{file.content || "(arquivo vazio)"}</pre>
@@ -91,6 +106,7 @@ export default function FilePreview({
 
         {runnable && (
           <div className="muted small preview-status">
+            <span className={probe?.errors.length ? "warn-note" : "ok-note"}>{describeProbe(probe)}</span>
             <span>Rodando em sandbox dentro do app ({fileExtension(file.path)}).</span>
             {assets.embedded.length > 0 && <span>Incluído: {assets.embedded.join(", ")}.</span>}
             {assets.missing.length > 0 && (

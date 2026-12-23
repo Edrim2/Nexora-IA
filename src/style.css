@@ -569,3 +569,5 @@ button:disabled{opacity:.6}
 .file-preview-title small{font-size:9px;color:#7f8a95;overflow-wrap:anywhere}
 .file-preview-frame{width:100%;height:min(64vh,560px);border:1px solid #1e2a30;border-radius:10px;background:#fff}
 .file-preview-code{max-height:min(64vh,560px);margin:0}
+.streaming-text{min-height:18px}
+.stream-caret{display:inline-block;width:6px;height:12px;margin-left:2px;vertical-align:text-bottom;background:#7cf7d4;animation:nexora-pulse 1s infinite}

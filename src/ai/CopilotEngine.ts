@@ -5,6 +5,7 @@ import type {
   GenerateResult
 } from "./types.ts";
 import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
+import { streamChatCompletion } from "./streaming.ts";
 
 /**
  * CopilotEngine — provedor GitHub Copilot (API OpenAI-compatible).
@@ -287,16 +288,36 @@ export class CopilotEngine implements AIEngine {
     messages.push({ role: "user", content: message });
 
     const model = (options.model ?? "").trim() || this.model;
-    const body = JSON.stringify({
+    const payload = {
       model,
       messages,
       max_tokens: options.maxTokens ?? 512,
       temperature: options.temperature ?? 0.7
-    });
+    };
+    const body = JSON.stringify(payload);
 
     const cached = this.cachedSession();
     let baseUrl = cached?.baseUrl ?? this.defaultBaseUrl;
     let token = cached?.token ?? this.token;
+
+    // Streaming quando o ambiente permite.
+    if (options.onToken) {
+      try {
+        const streamed = await streamChatCompletion({
+          url: `${trimSlash(baseUrl)}/chat/completions`,
+          headers: apiHeaders(token),
+          payload,
+          onToken: options.onToken,
+          signal: options.signal
+        });
+        if (streamed.text.trim()) {
+          return { text: streamed.text.trim(), provider: "cloud", model: streamed.model ?? model };
+        }
+      } catch {
+        // Cai no modo normal (ex.: CORS no WebView do Android).
+      }
+    }
+
     let response = await this.postCompletion(baseUrl, token, body, options.signal);
 
     if (response.status === 401 || response.status === 403) {
