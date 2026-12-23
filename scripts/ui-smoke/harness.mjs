@@ -36,6 +36,13 @@ window.fetch = async (url, init) => {
 
 window.process = { env: { NODE_ENV: "production" } };
 window.Element.prototype.scrollIntoView = () => {};
+// jsdom não implementa matchMedia (usado pelo xterm no terminal).
+window.matchMedia = window.matchMedia ?? (query => ({
+  matches: false, media: String(query), onchange: null,
+  addListener: () => {}, removeListener: () => {},
+  addEventListener: () => {}, removeEventListener: () => {},
+  dispatchEvent: () => false
+}));
 window.eval(readFileSync(new URL("./dist/bundle.js", import.meta.url), "utf8"));
 await new Promise(r => setTimeout(r, 300));
 
