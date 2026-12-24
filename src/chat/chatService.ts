@@ -47,6 +47,7 @@ import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
 import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
 import { buildMissionContext } from "../runtime/missionContext.ts";
+import { formatExamples, formatRecipes, promoteRecipe, retrieveSimilarExamples } from "../runtime/experience.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -156,7 +157,9 @@ export async function runChatTurn(
   if (/^\/status(\s|$)/i.test(message)) {
     const settings = loadAiSettings();
     const autonomy = loadAutonomy();
-    const lessons = loadLessons().length;
+    const allLessons = loadLessons();
+    const lessons = allLessons.length;
+    const recipes = allLessons.filter(lesson => lesson.source === "missao-verificada").length;
     const dataset = datasetSummary(loadStudyDataset());
     return {
       text: [
@@ -164,7 +167,7 @@ export async function runChatTurn(
         `OpenCode: ${settings.opencodeBaseUrl}${settings.opencodeUsername ? ` (usuário ${settings.opencodeUsername})` : ""}`,
         `Terminal autônomo: ${settings.terminalAutonomy ? "sim" : "não"} · até ${autonomy.maxSteps} passos`,
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
-        `Lições aprendidas: ${lessons}`,
+        `Lições aprendidas: ${lessons} (${recipes} receita(s) verificada(s))`,
         `Dataset: ${dataset.total} registro(s) · ${dataset.rate}% de sucesso`
       ].join("\n"),
       sources: [], failures: [], kind: "answer"
@@ -506,7 +509,11 @@ export async function runChatTurn(
               goal: currentGoal,
               files: contextFiles,
               maxChars: budgets.contextChars,
-              extra: formatLessons(lessonsForScope(loadLessons(), lessonScope))
+              extra: [
+                formatLessons(lessonsForScope(loadLessons(), lessonScope)),
+                formatRecipes(lessonsForScope(loadLessons(), lessonScope, 12)),
+                formatExamples(retrieveSimilarExamples(goal, loadStudyDataset(), 3))
+              ].filter(Boolean).join("\n\n")
             }),
             planMaxTokens: budgets.planMaxTokens,
             codeMaxTokens: budgets.codeMaxTokens,
@@ -587,6 +594,38 @@ export async function runChatTurn(
       });
 
       const result = verified.result;
+
+      // Toda missão verificada vira experiência: receita reutilizável e registro
+      // no dataset (com evidência e verificação), alimentando o treino futuro.
+      try {
+        if (verified.ok) {
+          saveLessons(promoteRecipe(loadLessons(), {
+            scope: lessonScope,
+            goal,
+            summary: result.summary,
+            files: delivered.map(file => file.path),
+            verification: verified.verification
+          }));
+        }
+        const evidence = result.steps
+          .map(step => `$ ${step.command}\n${step.output || step.error || ""}`)
+          .join("\n\n")
+          .slice(0, 2000);
+        const record = {
+          at: Date.now(),
+          index: 0,
+          file: delivered[0]?.path ?? "workspace",
+          task: goal.slice(0, 300),
+          ok: verified.ok,
+          summary: verified.summary.slice(0, 400),
+          steps: result.steps.length,
+          evidence,
+          verification: verified.verification.slice(0, 2000)
+        };
+        saveStudyDataset(mergeDataset(loadStudyDataset(), [record]));
+      } catch {
+        // Memória local cheia não derruba a entrega.
+      }
 
       // Log compacto: erros sempre, comandos resumidos (sem despejar toda a saída).
       const log = compactMissionLog(missionEvents);
