@@ -26,9 +26,12 @@ export const NEXORA_BASE_PROMPT = [
   "O app tem um Terminal Linux embutido. Quando o usuário pedir para executar um comando no terminal, oriente usar /sh comando no chat ou a aba Terminal. Para tarefas autônomas, use /agente objetivo (a IA executa comandos no terminal sozinha). Ao mostrar URLs em comandos, nunca coloque < > em volta delas."
 ].join(" ");
 
-/** Monta o prompt de sistema com as memórias salvas pelo usuário. */
-export function buildSystemPrompt(facts: readonly string[]): string {
-  if (facts.length === 0) return NEXORA_BASE_PROMPT;
-  const list = facts.map((fact, index) => `${index + 1}. ${fact}`).join(" ");
-  return `${NEXORA_BASE_PROMPT} Memórias que o usuário pediu para você guardar: ${list}`;
+/** Monta o prompt de sistema com as memórias e skills ativas. */
+export function buildSystemPrompt(facts: readonly string[], skills = ""): string {
+  const parts = [NEXORA_BASE_PROMPT];
+  if (facts.length > 0) {
+    parts.push(`Memórias que o usuário pediu para você guardar: ${facts.map((fact, index) => `${index + 1}. ${fact}`).join(" ")}`);
+  }
+  if (skills.trim()) parts.push(skills.trim());
+  return parts.join(" ");
 }

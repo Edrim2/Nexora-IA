@@ -48,6 +48,10 @@ import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, sa
 import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
 import { buildMissionContext } from "../runtime/missionContext.ts";
 import { formatExamples, formatRecipes, promoteRecipe, retrieveSimilarExamples } from "../runtime/experience.ts";
+import {
+  activeSkillContext, formatSkillList, loadSkills, parseSkillCommand,
+  parseSkillMarkdown, saveSkills, upsertSkill
+} from "../runtime/skills.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -125,6 +129,7 @@ export async function runChatTurn(
         "/importar <owner/repo> [branch] — traz o repositório para o workspace do chat.",
         "/verificar — roda os testes/checagens do projeto atual.",
         "/enviar [mensagem] — envia as alterações ao GitHub e abre um PR.",
+        "/skill [owner/repo | on nome | off nome | remover nome] — instala e gerencia skills (SKILL.md) pelo chat.",
         "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
@@ -132,6 +137,73 @@ export async function runChatTurn(
         "Com o Dev Core ativo, a verificação roda de verdade e o resultado aparece na resposta; sem ele, a VM embutida é usada."
       ].join("\n"),
       sources: [], failures: [], kind: "answer"
+    };
+  }
+
+  // Skills instaláveis por link de repositório (instruções de prompt, não código).
+  const skillCommand = parseSkillCommand(message);
+  if (skillCommand) {
+    const skills = loadSkills();
+    if (skillCommand.action === "list") {
+      return { text: formatSkillList(skills), sources: [], failures: [], kind: "answer" };
+    }
+    if (skillCommand.action === "remove" || skillCommand.action === "enable" || skillCommand.action === "disable") {
+      const target = (skillCommand.name ?? "").toLowerCase();
+      const found = skills.some(skill => skill.name === target);
+      if (!found) {
+        return { text: `Skill "${target}" não encontrada. Use /skill para ver a lista.`, sources: [], failures: [], kind: "answer" };
+      }
+      const next = skillCommand.action === "remove"
+        ? skills.filter(skill => skill.name !== target)
+        : skills.map(skill => skill.name === target ? { ...skill, enabled: skillCommand.action === "enable" } : skill);
+      saveSkills(next);
+      const verb = skillCommand.action === "remove" ? "removida" : skillCommand.action === "enable" ? "ativada" : "desativada";
+      return { text: `Skill "${target}" ${verb}.`, sources: [], failures: [], kind: "answer" };
+    }
+    if (!skillCommand.repo) {
+      return {
+        text: "Use /skill owner/repo ou /skill https://github.com/owner/repo para instalar o SKILL.md.",
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+    const { owner, repo, branch } = skillCommand.repo;
+    const candidates = [branch ?? "main", "master"].filter((value, index, list) => list.indexOf(value) === index);
+    const files = ["SKILL.md", "skill.md", "README.md"];
+    let text = "";
+    let usedUrl = "";
+    for (const ref of candidates) {
+      for (const file of files) {
+        const url = `https://raw.githubusercontent.com/${owner}/${repo}/${ref}/${file}`;
+        try {
+          const response = await appFetch(url);
+          if (!response.ok) continue;
+          const body = response.text;
+          if (body.trim().length > 20 && !/^<!DOCTYPE html/i.test(body.trim())) {
+            text = body;
+            usedUrl = url;
+            break;
+          }
+        } catch {
+          // tenta próximo caminho
+        }
+      }
+      if (text) break;
+    }
+    if (!text) {
+      return {
+        text: `Não consegui baixar SKILL.md de ${owner}/${repo}. Verifique se o repositório é público e tem SKILL.md ou README.md.`,
+        sources: [], failures: [], kind: "answer"
+      };
+    }
+    const skill = parseSkillMarkdown(text, `${owner}/${repo}`, usedUrl);
+    saveSkills(upsertSkill(skills, skill));
+    return {
+      text: [
+        `Skill "${skill.name}" instalada${skill.description ? `: ${skill.description}` : "."}`,
+        skill.keywords.length > 0 ? `Ativa quando o pedido menciona: ${skill.keywords.join(", ")}.` : "Ativa em todos os pedidos.",
+        "Use /skill para listar, /skill off nome para desativar e /skill remover nome para apagar."
+      ].join("\n"),
+      sources: [usedUrl], failures: [], kind: "answer"
     };
   }
 
@@ -176,6 +248,7 @@ export async function runChatTurn(
         `Terminal autônomo: ${settings.terminalAutonomy ? "sim" : "não"} · até ${autonomy.maxSteps} passos`,
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
         `Lições aprendidas: ${lessons} (${recipes} receita(s) verificada(s))`,
+        `Skills instaladas: ${loadSkills().length}`,
         `Dataset: ${dataset.total} registro(s) · ${dataset.rate}% de sucesso`
       ].join("\n"),
       sources: [], failures: [], kind: "answer"
@@ -520,7 +593,8 @@ export async function runChatTurn(
               extra: [
                 formatLessons(lessonsForScope(loadLessons(), lessonScope)),
                 formatRecipes(lessonsForScope(loadLessons(), lessonScope, 12)),
-                formatExamples(retrieveSimilarExamples(goal, loadStudyDataset(), 3))
+                formatExamples(retrieveSimilarExamples(goal, loadStudyDataset(), 3)),
+                activeSkillContext(goal, loadSkills())
               ].filter(Boolean).join("\n\n")
             }),
             planMaxTokens: budgets.planMaxTokens,
@@ -689,7 +763,7 @@ export async function runChatTurn(
       history: options.history.map(({ role, content }) => ({ role, content })),
       signal: options.signal,
       maxTokens: options.maxTokens,
-      systemPrompt: buildSystemPrompt(loadFacts(options.store)),
+      systemPrompt: buildSystemPrompt(loadFacts(options.store), activeSkillContext(message, loadSkills())),
       onEvent: options.onEngineEvent,
       onToken: options.onToken,
       requestPermission: options.requestPermission
