@@ -126,16 +126,102 @@ test("gateway valida mensagens e parâmetros antes de chamar o upstream", async 
   }), baseEnv);
   assert.equal(invalidTokens.status, 400);
 
-  const stream = await routeRequest(request("/v1/chat/completions", {
+  const invalidStreamTokens = await routeRequest(request("/v1/chat/completions", {
     method: "POST",
     headers,
     body: JSON.stringify({
       model: "nexora-1",
       messages: [{ role: "user", content: "oi" }],
-      stream: true
+      stream: true,
+      max_tokens: 99999
     })
   }), baseEnv);
-  assert.equal(stream.status, 400);
+  assert.equal(invalidStreamTokens.status, 400);
+});
+
+test("gateway faz streaming SSE no formato OpenAI e respeita o alias nexora-1", async () => {
+  const originalFetch = globalThis.fetch;
+  let sentBody = "";
+
+  globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+    sentBody = String(init?.body ?? "");
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"Olá"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":" mundo"}}]}',
+      '',
+      'data: [DONE]',
+      ''
+    ].join("\n");
+    return {
+      ok: true,
+      status: 200,
+      body: new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode(sse));
+          controller.close();
+        }
+      })
+    } as unknown as Response;
+  }) as typeof fetch;
+
+  try {
+    const response = await routeRequest(request("/v1/chat/completions", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: "Bearer nxr_secret"
+      },
+      body: JSON.stringify({
+        model: "nexora-1",
+        messages: [{ role: "user", content: "oi" }],
+        stream: true
+      })
+    }), baseEnv);
+
+    assert.equal(response.status, 200);
+    assert.match(response.headers.get("Content-Type") ?? "", /text\/event-stream/);
+    const text = await response.text();
+    const lines = text.split("\n").filter(line => line.startsWith("data: "));
+    assert.equal(lines.length, 4);
+    assert.deepEqual(
+      lines.slice(0, 2).map(line => JSON.parse(line.slice(6)).choices[0].delta.content),
+      ["Olá", " mundo"]
+    );
+    assert.equal(JSON.parse(lines[2].slice(6)).choices[0].finish_reason, "stop");
+    assert.equal(lines[3], "data: [DONE]");
+    assert.equal(JSON.parse(sentBody).model, "meta-llama/Llama-3.1-8B-Instruct");
+    assert.equal(JSON.parse(sentBody).stream, true);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("gateway sem upstream recusa streaming com 503 (não simula)", async () => {
+  const response = await routeRequest(request("/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: "Bearer nxr_secret"
+    },
+    body: JSON.stringify({
+      model: "nexora-1",
+      messages: [{ role: "user", content: "oi" }],
+      stream: true
+    })
+  }), { ...baseEnv, CLOUD_API_URL: "", CLOUD_MODEL: "", NEXORA_UPSTREAM_MODEL: "" });
+  assert.equal(response.status, 503);
+});
+
+test("/v1/models anuncia capacidades do modelo próprio", async () => {
+  const response = await routeRequest(request("/v1/models", {
+    headers: { Authorization: "Bearer nxr_secret" }
+  }), baseEnv);
+  assert.equal(response.status, 200);
+  const body = await response.json() as { data: Array<Record<string, unknown>> };
+  assert.deepEqual(body.data[0].capabilities, ["chat", "code", "stream"]);
+  assert.equal(body.data[0].owned_by, "nexora");
+  assert.equal(body.data[0].upstream, "meta-llama/Llama-3.1-8B-Instruct");
 });
 
 test("gateway sem upstream configurado responde 503 e não simula", async () => {

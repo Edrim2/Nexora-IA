@@ -37,7 +37,9 @@ const env: CoreEnv = {
   CLOUD_MODEL: process.env.CLOUD_MODEL,
   NEXORA_API_KEY: process.env.NEXORA_API_KEY,
   NEXORA_MODEL: process.env.NEXORA_MODEL,
-  NEXORA_UPSTREAM_MODEL: process.env.NEXORA_UPSTREAM_MODEL
+  NEXORA_UPSTREAM_MODEL: process.env.NEXORA_UPSTREAM_MODEL,
+  ALLOWED_ORIGINS: process.env.ALLOWED_ORIGINS,
+  RATE_LIMIT: process.env.RATE_LIMIT
 };
 
 const server = createServer(async (req, res) => {

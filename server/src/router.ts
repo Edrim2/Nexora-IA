@@ -1,6 +1,7 @@
 
 import {
   generateCloudResponse,
+  generateCloudStream,
   generateWorkersAiResponse,
   hasUpstream,
   WORKERS_AI_DEFAULT_MODEL,
@@ -32,22 +33,30 @@ const MAX_TOKENS = 4096;
 const MIN_TOKENS = 1;
 const MAX_TEMPERATURE = 2;
 
-function corsHeaders(): Record<string, string> {
-  return {
-    "Access-Control-Allow-Origin": "*",
+function corsHeaders(request: Request, env: CoreEnv): Record<string, string> {
+  const headers: Record<string, string> = {
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, Authorization"
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Vary": "Origin"
   };
+  const allowed = (env.ALLOWED_ORIGINS ?? "").split(",").map(item => item.trim()).filter(Boolean);
+  const origin = request.headers.get("Origin");
+  if (allowed.length === 0) {
+    headers["Access-Control-Allow-Origin"] = "*";
+  } else if (origin && allowed.includes(origin)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+  }
+  return headers;
 }
 
-function json(data: unknown, init: ResponseInit = {}): Response {
+function json(data: unknown, request: Request, env: CoreEnv, init: ResponseInit = {}): Response {
   const headers = new Headers(init.headers);
-  for (const [key, value] of Object.entries(corsHeaders())) headers.set(key, value);
+  for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
   return Response.json(data, { ...init, headers });
 }
 
-function errorJson(message: string, status: number): Response {
-  return json({ error: { message } }, { status });
+function errorJson(request: Request, env: CoreEnv, message: string, status: number): Response {
+  return json({ error: { message } }, request, env, { status });
 }
 
 function publicModel(env: CoreEnv): string {
@@ -57,6 +66,92 @@ function publicModel(env: CoreEnv): string {
 function upstreamModel(env: CoreEnv): string | null {
   const value = (env.NEXORA_UPSTREAM_MODEL ?? env.CLOUD_MODEL ?? "").trim();
   return value || null;
+}
+
+/** Chunk SSE no formato OpenAI (compatível com o streaming do app). */
+export function sseChunk(
+  id: string,
+  created: number,
+  model: string,
+  content: string,
+  finishReason: "stop" | null = null
+): string {
+  return `data: ${JSON.stringify({
+    id,
+    object: "chat.completion.chunk",
+    created,
+    model,
+    choices: [{
+      index: 0,
+      delta: content ? { role: "assistant", content } : {},
+      finish_reason: finishReason
+    }]
+  })}\n\n`;
+}
+
+function sseResponse(request: Request, env: CoreEnv, body: ReadableStream<Uint8Array>): Response {
+  const headers = new Headers({
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-cache"
+  });
+  for (const [key, value] of Object.entries(corsHeaders(request, env))) headers.set(key, value);
+  return new Response(body, { status: 200, headers });
+}
+
+interface StreamParams {
+  messages: CoreMessage[];
+  requestedModel: string;
+  alias: string;
+  configuredUpstream: string | null;
+  maxTokens: number;
+  temperature: number;
+}
+
+async function streamCompletion(request: Request, env: CoreEnv, params: StreamParams): Promise<Response> {
+  const encoder = new TextEncoder();
+  const id = `chatcmpl-${crypto.randomUUID()}`;
+  const created = Math.floor(Date.now() / 1000);
+  const modelForUpstream = params.requestedModel === params.alias
+    ? params.configuredUpstream ?? params.requestedModel
+    : params.requestedModel;
+  const workersAiModel = params.requestedModel === params.alias && !params.configuredUpstream
+    ? WORKERS_AI_DEFAULT_MODEL
+    : modelForUpstream;
+  const useWorkersAi = env.AI && !(env.CLOUD_API_URL && env.CLOUD_API_KEY && params.configuredUpstream);
+
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      try {
+        if (useWorkersAi) {
+          const result = await generateWorkersAiResponse(params.messages, env.AI!, {
+            model: workersAiModel,
+            maxTokens: params.maxTokens,
+            temperature: params.temperature
+          });
+          controller.enqueue(encoder.encode(sseChunk(id, created, params.requestedModel, result.text, "stop")));
+        } else {
+          await generateCloudStream(params.messages, env, {
+            model: modelForUpstream,
+            maxTokens: params.maxTokens,
+            temperature: params.temperature,
+            signal: request.signal,
+            onDelta: delta => {
+              controller.enqueue(encoder.encode(sseChunk(id, created, params.requestedModel, delta)));
+            }
+          });
+          controller.enqueue(encoder.encode(sseChunk(id, created, params.requestedModel, "", "stop")));
+        }
+        controller.enqueue(encoder.encode("data: [DONE]\n\n"));
+        controller.close();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Erro desconhecido.";
+        controller.enqueue(encoder.encode(`data: ${JSON.stringify({ error: { message } })}\n\n`));
+        controller.close();
+      }
+    }
+  });
+
+  return sseResponse(request, env, body);
 }
 
 function secureEquals(a: string, b: string): boolean {
@@ -71,17 +166,17 @@ function secureEquals(a: string, b: string): boolean {
 function authorizeV1(request: Request, env: CoreEnv): Response | null {
   const expected = (env.NEXORA_API_KEY ?? "").trim();
   if (!expected) {
-    return errorJson("NEXORA_API_KEY não configurada no servidor.", 503);
+    return errorJson(request, env, "NEXORA_API_KEY não configurada no servidor.", 503);
   }
 
   const header = request.headers.get("Authorization") ?? "";
   if (!header.startsWith("Bearer ")) {
-    return errorJson("Chave de API ausente.", 401);
+    return errorJson(request, env, "Chave de API ausente.", 401);
   }
 
   const token = header.slice(7).trim();
   if (!token || !secureEquals(token, expected)) {
-    return errorJson("Chave de API inválida.", 401);
+    return errorJson(request, env, "Chave de API inválida.", 401);
   }
 
   return null;
@@ -100,7 +195,7 @@ async function applyRateLimit(request: Request, env: CoreEnv): Promise<Response 
   try {
     const result = await checkRateLimit(env.DB, ip, limit, 60);
     if (result.allowed) return null;
-    return errorJson(`Limite de requisições atingido. Tente de novo em ${result.retryAfter}s.`, 429);
+    return errorJson(request, env, `Limite de requisições atingido. Tente de novo em ${result.retryAfter}s.`, 429);
   } catch {
     // Banco com problema não deve derrubar o gateway.
     return null;
@@ -137,13 +232,15 @@ export async function routeRequest(
   env: CoreEnv
 ): Promise<Response> {
   const url = new URL(request.url);
+  const reply = (data: unknown, init?: ResponseInit) => json(data, request, env, init);
+  const fail = (message: string, status: number) => errorJson(request, env, message, status);
 
   if (request.method === "OPTIONS") {
-    return new Response(null, { status: 204, headers: corsHeaders() });
+    return new Response(null, { status: 204, headers: corsHeaders(request, env) });
   }
 
   if (url.pathname === "/api/health" && request.method === "GET") {
-    return json({
+    return reply({
       name: "NEXORA CORE",
       status: "online",
       version: env.CORE_VERSION ?? "0.1.0",
@@ -168,14 +265,17 @@ export async function routeRequest(
     const limited = await applyRateLimit(request, env);
     if (limited) return limited;
 
-    return json({
+    return reply({
       object: "list",
       data: [
         {
           id: publicModel(env),
           object: "model",
           created: 0,
-          owned_by: "nexora"
+          owned_by: "nexora",
+          capabilities: ["chat", "code", "stream"],
+          context_window: 32768,
+          upstream: upstreamModel(env) ?? (env.AI ? WORKERS_AI_DEFAULT_MODEL : null)
         }
       ]
     });
@@ -191,16 +291,12 @@ export async function routeRequest(
     try {
       body = await request.json() as ChatCompletionBody;
     } catch {
-      return errorJson("Formato JSON inválido.", 400);
+      return fail("Formato JSON inválido.", 400);
     }
 
     const messages = validateMessages(body.messages);
     if (!messages) {
-      return errorJson("Histórico de mensagens inválido.", 400);
-    }
-
-    if (body.stream === true) {
-      return errorJson("Streaming ainda não suportado pelo provedor NEXORA.", 400);
+      return fail("Histórico de mensagens inválido.", 400);
     }
 
     const requestedModel = typeof body.model === "string" && body.model.trim()
@@ -215,7 +311,7 @@ export async function routeRequest(
         body.max_tokens < MIN_TOKENS ||
         body.max_tokens > MAX_TOKENS
       ) {
-        return errorJson(`max_tokens deve ser inteiro entre ${MIN_TOKENS} e ${MAX_TOKENS}.`, 400);
+        return fail(`max_tokens deve ser inteiro entre ${MIN_TOKENS} e ${MAX_TOKENS}.`, 400);
       }
       maxTokens = body.max_tokens;
     }
@@ -228,7 +324,7 @@ export async function routeRequest(
         body.temperature < 0 ||
         body.temperature > MAX_TEMPERATURE
       ) {
-        return errorJson(`temperature deve estar entre 0 e ${MAX_TEMPERATURE}.`, 400);
+        return fail(`temperature deve estar entre 0 e ${MAX_TEMPERATURE}.`, 400);
       }
       temperature = body.temperature;
     }
@@ -239,6 +335,13 @@ export async function routeRequest(
     const modelForUpstream = requestedModel === alias
       ? configuredUpstream ?? requestedModel
       : requestedModel;
+
+    if (body.stream === true) {
+      if (!hasUpstream(env)) return fail("Provedor de IA não configurado.", 503);
+      return streamCompletion(request, env, {
+        messages, requestedModel, alias, configuredUpstream, maxTokens, temperature
+      });
+    }
 
     try {
       // No Workers AI, o alias sem upstream definido usa o modelo padrão da Cloudflare.
@@ -258,7 +361,7 @@ export async function routeRequest(
             signal: request.signal
           });
 
-      return json({
+      return reply({
         id: `chatcmpl-${crypto.randomUUID()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
@@ -284,7 +387,7 @@ export async function routeRequest(
         ? 503
         : 502;
 
-      return errorJson(message, status);
+      return fail(message, status);
     }
   }
 
@@ -296,7 +399,7 @@ export async function routeRequest(
     try {
       body = await request.json() as { messages?: CoreMessage[] };
     } catch {
-      return json(
+      return reply(
         { error: "Formato JSON inválido." },
         { status: 400 }
       );
@@ -307,7 +410,7 @@ export async function routeRequest(
       body.messages.length === 0 ||
       body.messages.length > 30
     ) {
-      return json(
+      return reply(
         { error: "Histórico de mensagens inválido." },
         { status: 400 }
       );
@@ -321,7 +424,7 @@ export async function routeRequest(
     );
 
     if (!valid) {
-      return json(
+      return reply(
         { error: "Uma ou mais mensagens são inválidas." },
         { status: 400 }
       );
@@ -337,7 +440,7 @@ export async function routeRequest(
             env
           );
 
-      return json({
+      return reply({
         text: result.text,
         model: result.model
       });
@@ -350,14 +453,14 @@ export async function routeRequest(
         ? 503
         : 502;
 
-      return json(
+      return reply(
         { error: message },
         { status }
       );
     }
   }
 
-  return json(
+  return reply(
     { error: "Endpoint não encontrado." },
     { status: 404 }
   );
