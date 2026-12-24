@@ -1,6 +1,7 @@
 import type { AutonomyConfig } from "./autonomy.ts";
 import { applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
 import { errorSignature } from "./lessons.ts";
+import { compressToolOutput } from "./outputCompressor.ts";
 
 /**
  * NEXORA MISSIONS — a NEXORA agindo como o programador.
@@ -339,7 +340,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       ? `\n\nDicas de experiências anteriores:\n${hints.slice(-4).join("\n")}`
       : "";
     const prompt = (lastOutput
-      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${lastOutput.slice(-(options.outputMaxChars ?? 12000))}\n\nQual é o próximo passo?`
+      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${compressToolOutput(lastOutput, options.outputMaxChars ?? 12000)}\n\nQual é o próximo passo?`
       : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`) + hintBlock;
 
     let answer = "";

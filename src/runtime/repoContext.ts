@@ -5,7 +5,7 @@
  * e os arquivos mais relevantes para o objetivo, dentro de um orçamento de
  * caracteres. Puro e testável (sem navegador).
  */
-import { buildRepoIndex, formatRepoIndex } from "./repoIndex.ts";
+import { buildRepoMap } from "./repoMap.ts";
 import { smartClip } from "./textClip.ts";
 
 export interface RepoContextOptions {
@@ -85,8 +85,8 @@ export function buildRepoContext(
   parts.push(tree.join("\n"));
   if (paths.length > tree.length) parts.push(`… e mais ${paths.length - tree.length} arquivo(s).`);
 
-  const index = formatRepoIndex(buildRepoIndex(files));
-  if (index.includes(":")) parts.push("", index);
+  const map = buildRepoMap(files, goal);
+  if (map) parts.push("", map);
 
   if (ranked.length > 0) {
     parts.push("\nArquivos mais relevantes para o objetivo:");
