@@ -74,6 +74,8 @@ export interface MissionOptions {
   resume?: MissionResume;
   /** Recebe o estado depois de cada passo (para retomada exata). */
   checkpoint?: (state: MissionCheckpoint) => void;
+  /** Layout do workspace: `/workspace` na VM embutida ou caminhos relativos no Dev Core. */
+  workspaceLayout?: "vm" | "dev-core";
   /** Verificação rápida após edições (ex.: testes via Dev Core), devolvendo saída real. */
   verifyEdit?: (changedPath: string) => Promise<string>;
   /** Orçamentos configuráveis (padrão: plano 800, código 4096, contexto 24k, saída 12k). */
@@ -122,16 +124,20 @@ const BLOCKED_PATTERNS: RegExp[] = [
   /\b(curl|wget)\b[^|\n]*\|\s*(sh|bash)\b/i
 ];
 
-/** Remove `<...>` em volta de URLs (a IA às vezes escreve `git clone <https://...>`). */
+/** Remove `<...>` em volta de URLs e artefatos de ferramentas do OpenCode. */
 export function normalizeMissionCommand(command: string): string {
   return command
     .replace(/<\s*(https?:\/\/[^>\s]+)\s*>/g, "$1")
+    .replace(/<\/?DSML[^>]*>/gi, "")
     .replace(/^\s*\$\s*/, "")
     .trim();
 }
 
 /** Comandos interativos/heredoc que travariam o terminal serial. */
 export function unsupportedCommandReason(command: string): string | null {
+  if (/<\/?DSML/i.test(command)) {
+    return "Artefato de ferramenta do agente na resposta; envie apenas o comando.";
+  }
   if (/<<-?\s*['"]?[A-Za-z_][\w]*/.test(command)) {
     return "Heredoc (<<EOF) não é suportado no terminal serial. Escreva arquivos com printf 'conteúdo' > caminho ou use sed.";
   }
@@ -238,6 +244,34 @@ const MISSION_SYSTEM_PROMPT = [
   "Para criar/editar arquivos use uma linha só, por exemplo: printf '%s\\n' 'linha 1' 'linha 2' > arquivo.ts",
   "Para várias linhas: printf '%s\\n' 'a' 'b' 'c' > arquivo.txt",
   "Para editar: sed -i 's/antigo/novo/g' arquivo.txt",
+  "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
+  "Se um comando falhar, leia o erro e tente outra abordagem."
+].join(" ");
+
+/** Mesmo contrato, mas para o Dev Core (Node/Ubuntu real, caminhos relativos à raiz). */
+const DEV_CORE_SYSTEM_PROMPT = [
+  "Você é a NEXORA operando um ambiente de desenvolvimento real (Dev Core) como uma programadora autônoma.",
+  "Você recebe um objetivo e a saída do último comando e responde com UM único próximo passo.",
+  "Responda SEMPRE em um destes formatos, sem markdown:",
+  "- um único comando shell (ex.: ls)",
+  "- DONE (quando o objetivo foi concluído)",
+  "- FINAL: resumo curto do que foi feito (quando concluir e quiser explicar)",
+  "Os arquivos do projeto ficam na RAIZ DO WORKSPACE: use caminhos RELATIVOS (index.html, src/a.ts).",
+  "NUNCA use /workspace nem caminhos absolutos: eles não existem aqui e serão rejeitados.",
+  "Não use encadeamento com ';' ou '|' nem redirecionamento para /dev: um comando por vez.",
+  "Toolchain real disponível: node, npm, python3, git, testes e compiladores.",
+  "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
+  "Pedidos grandes (ex.: clone de jogo famoso): entregue uma versão jogável e completa dentro de um escopo honesto, com todos os arquivos necessários, e diga no resumo o que ficou de fora.",
+  "NUNCA responda blocked apenas porque o pedido é grande ou ambicioso: isso não é impedimento técnico. Entregue a melhor versão jogável possível.",
+  "Adapte as mecânicas ao gênero pedido, sem inventar sistemas de outros gêneros:",
+  "ex.: 'FPS estilo CS2' → menu, WASD, mira/tiro, inimigos, pontuação;",
+  "'Minecraft' → grade de blocos, mineração/colocação, inventário, gravidade (SEM arma a menos que seja pedido);",
+  "'plataforma' → gravidade, salto, plataformas, moedas e pontuação.",
+  "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
+  "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
+  "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
+  "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
+  "Para criar/editar arquivos prefira as ferramentas JSON (write/patch/edit) ou printf em uma linha.",
   "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
   "Se um comando falhar, leia o erro e tente outra abordagem."
 ].join(" ");
@@ -355,7 +389,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     let answer = "";
     try {
       answer = await options.ai.generate(prompt, {
-        systemPrompt: options.workspace ? `${MISSION_SYSTEM_PROMPT} ${FILE_TOOLS_PROMPT}` : MISSION_SYSTEM_PROMPT,
+        systemPrompt: `${options.workspaceLayout === "dev-core" ? DEV_CORE_SYSTEM_PROMPT : MISSION_SYSTEM_PROMPT}${options.workspace ? ` ${FILE_TOOLS_PROMPT}` : ""}`,
         maxTokens: options.codeMaxTokens ?? (options.workspace ? 4096 : 300),
         role: "coder"
       });

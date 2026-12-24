@@ -413,10 +413,29 @@ function formatHistory(history: readonly ChatMessage[]): string {
   return `Histórico recente:\n${lines.join("\n")}`;
 }
 
-/** Mensagens geradas depois do último prompt do usuário. */
-function messagesAfterPrompt(messages: readonly SessionMessageInfo[]): SessionMessageInfo[] {
-  const lastUser = messages.map(message => message.type).lastIndexOf("user");
+/** Ordena cronologicamente: o servidor V2 devolve as mensagens mais novas primeiro. */
+export function chronologicalMessages(messages: readonly SessionMessageInfo[]): SessionMessageInfo[] {
+  const withTime = messages.every(message =>
+    typeof message.time?.created === "number" && Number.isFinite(message.time.created)
+  );
+  if (withTime) {
+    return [...messages].sort((a, b) =>
+      (a.time?.created as number) - (b.time?.created as number)
+    );
+  }
+  const types = messages.map(message => message.type);
+  const firstAssistant = types.indexOf("assistant");
+  const lastUser = types.lastIndexOf("user");
+  return firstAssistant !== -1 && firstAssistant < lastUser
+    ? [...messages].reverse()
+    : [...messages];
+}
+
+/** Mensagens geradas depois do último prompt do usuário (em ordem cronológica). */
+export function messagesAfterPrompt(messages: readonly SessionMessageInfo[]): SessionMessageInfo[] {
+  const ordered = chronologicalMessages(messages);
+  const lastUser = ordered.map(message => message.type).lastIndexOf("user");
   return lastUser === -1
-    ? messages.filter(message => message.type !== "user")
-    : messages.slice(lastUser + 1);
+    ? ordered.filter(message => message.type !== "user")
+    : ordered.slice(lastUser + 1);
 }

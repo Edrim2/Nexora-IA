@@ -273,3 +273,26 @@ test("OpenCodeEngine lista modelos do servidor", async () => {
     restore();
   }
 });
+
+test("OpenCodeEngine aceita mensagens em ordem decrescente (servidor V2 real)", async () => {
+  const descending = {
+    data: [
+      { type: "idle", outcome: "succeeded", time: { created: 4 } },
+      { type: "assistant", id: "m2", content: [{ type: "text", text: "resposta nova-primeiro" }], time: { created: 3 } },
+      { type: "user", text: "olá", time: { created: 2 } }
+    ]
+  };
+  const { restore } = mockFetch(call => {
+    if (call.url.endsWith("/api/session")) return { json: { data: { id: "ses1" } } };
+    if (call.url.endsWith("/prompt")) return { json: {} };
+    if (call.url.endsWith("/permission")) return { json: { data: [] } };
+    if (call.url.endsWith("/message")) return { json: descending };
+    throw new Error(`rota inesperada: ${call.url}`);
+  });
+  try {
+    const result = await engine({ pollIntervalMs: 1 }).generate("olá", { history: [] });
+    assert.equal(result.text, "resposta nova-primeiro");
+  } finally {
+    restore();
+  }
+});

@@ -621,6 +621,7 @@ export async function runChatTurn(
             goal: currentGoal,
             autonomy: loadAutonomy(),
             files: round === 0 && !devCoreTarget ? files : undefined,
+            workspaceLayout: devCoreTarget ? "dev-core" : "vm",
             context: buildMissionContext({
               goal: currentGoal,
               files: contextFiles,

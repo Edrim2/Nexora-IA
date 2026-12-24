@@ -35,17 +35,18 @@ test("formatBytes mostra B, KB e MB", () => {
   assert.equal(formatBytes(2 * 1024 * 1024), "2.00 MB");
 });
 
-test("filesFromMissionSteps pega write/edit e redirecionamentos", () => {
+test("filesFromMissionSteps pega write/edit/patch e redirecionamentos", () => {
   const paths = filesFromMissionSteps([
     { command: "write src/index.html (1200 chars)" },
     { command: "edit src/game.js" },
+    { command: "patch src/engine.ts" },
     { command: "printf 'oi' > src/style.css" },
     { command: "echo x >> README.md" },
     { command: "sed -i 's/a/b/g' src/main.ts" },
     { command: "ls -la" }
   ]);
   assert.deepEqual(paths.sort(), [
-    "README.md", "src/game.js", "src/index.html", "src/main.ts", "src/style.css"
+    "README.md", "src/engine.ts", "src/game.js", "src/index.html", "src/main.ts", "src/style.css"
   ]);
 });
 

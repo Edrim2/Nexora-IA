@@ -1,6 +1,6 @@
 /**
  * Extrai os caminhos de arquivos criados/editados a partir dos passos de uma
- * missão (ferramentas `write`/`edit` e redirecionamentos `> arquivo` do shell).
+ * missão (ferramentas `write`/`edit`/`patch` e redirecionamentos `> arquivo`).
  * Puro e testável.
  */
 export interface MissionStepLike {
@@ -17,8 +17,8 @@ export function filesFromMissionSteps(steps: readonly MissionStepLike[], max = 2
   for (const step of steps) {
     const command = step.command ?? "";
 
-    // Ferramentas estruturadas: "write src/a.ts (123 chars)" / "edit src/a.ts"
-    const tool = command.match(/^(?:write|edit)\s+(\S+)/i);
+    // Ferramentas estruturadas: "write src/a.ts (123 chars)" / "edit/patch src/a.ts"
+    const tool = command.match(/^(?:write|edit|patch)\s+(\S+)/i);
     if (tool) {
       found.add(tool[1]);
       continue;
