@@ -54,7 +54,9 @@ test("skills persistem, filtram por keywords e entram no system prompt", () => {
   );
   const geral = parseSkillMarkdown("Sempre responda com testes.", "geral", "url-geral");
   saveSkills(upsertSkill(upsertSkill([], fps), geral), store);
-  assert.equal(loadSkills(store).length, 2);
+  const loaded = loadSkills(store);
+  assert.ok(loaded.some(skill => skill.name === "fps"));
+  assert.ok(loaded.some(skill => skill.name === "geral"));
 
   const context = activeSkillContext("crie um jogo fps", loadSkills(store));
   assert.match(context, /skill: fps/);

@@ -53,6 +53,7 @@ import {
   activeSkillContext, formatSkillList, loadSkills, parseSkillCommand,
   parseSkillMarkdown, saveSkills, upsertSkill
 } from "../runtime/skills.ts";
+import { isBuiltinSkill } from "../runtime/builtinSkills.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -126,6 +127,7 @@ export async function runChatTurn(
         "/missao <objetivo> — igual ao agente, com relatório de passos.",
         "/estudar <owner/repo> [--tarefas N] [--orcamento 2h] [--continuar] [--branch N] [--verificar] — roda tarefas de estudo e monta um dataset.",
         "/dataset — mostra o tamanho e a taxa de sucesso do dataset acumulado.",
+        "/devcore [url] — diagnostica ou aponta o Dev Core (toolchain real) usado nas missões.",
         "/status — mostra o provedor, modelo, autonomia e memórias ativas.",
         "/importar <owner/repo> [branch] — traz o repositório para o workspace do chat.",
         "/verificar — roda os testes/checagens do projeto atual.",
@@ -154,11 +156,15 @@ export async function runChatTurn(
       if (!found) {
         return { text: `Skill "${target}" não encontrada. Use /skill para ver a lista.`, sources: [], failures: [], kind: "answer" };
       }
-      const next = skillCommand.action === "remove"
+      const next = skillCommand.action === "remove" && !isBuiltinSkill(target)
         ? skills.filter(skill => skill.name !== target)
-        : skills.map(skill => skill.name === target ? { ...skill, enabled: skillCommand.action === "enable" } : skill);
+        : skills.map(skill => skill.name === target
+          ? { ...skill, enabled: skillCommand.action === "enable" }
+          : skill);
       saveSkills(next);
-      const verb = skillCommand.action === "remove" ? "removida" : skillCommand.action === "enable" ? "ativada" : "desativada";
+      const verb = skillCommand.action === "remove"
+        ? (isBuiltinSkill(target) ? "desativada (skill interna)" : "removida")
+        : skillCommand.action === "enable" ? "ativada" : "desativada";
       return { text: `Skill "${target}" ${verb}.`, sources: [], failures: [], kind: "answer" };
     }
     if (!skillCommand.repo) {
@@ -230,6 +236,33 @@ export async function runChatTurn(
       const msg = error instanceof Error ? error.message : String(error);
       return { text: `$ ${cmd}\n[erro] ${msg}`, sources: [], failures: [], kind: "answer" };
     }
+  }
+
+  const devCoreMatch = message.match(/^\/devcore(?:\s+(\S+))?\s*$/i);
+  if (devCoreMatch) {
+    if (devCoreMatch[1]) {
+      const target = /^(auto|reset|padrão|padrao)$/i.test(devCoreMatch[1]) ? "" : devCoreMatch[1].trim().replace(/\/+$/, "");
+      try {
+        if (target && !/^https?:\/\//i.test(target)) {
+          return { text: "Use uma URL http:// ou https:// (ex.: http://127.0.0.1:9932), ou /devcore auto.", sources: [], failures: [], kind: "answer" };
+        }
+        localStorage.setItem("nexora.devcore.url", target);
+      } catch {
+        return { text: "Não foi possível salvar a URL do Dev Core.", sources: [], failures: [], kind: "answer" };
+      }
+    }
+    const status = await probeToolchain();
+    const lines = [describeToolchain(status)];
+    if (status.mode !== "dev-core") {
+      lines.push(
+        "",
+        "Para toolchain real no próprio celular (sem root), rode uma vez no Termux:",
+        "scripts/android-devcore-termux.sh",
+        "Ou aponte para um Dev Core rodando no seu PC/VPS: /devcore http://IP:9932",
+        "Para voltar a detectar automaticamente: /devcore auto"
+      );
+    }
+    return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };
   }
 
   if (/^\/status(\s|$)/i.test(message)) {

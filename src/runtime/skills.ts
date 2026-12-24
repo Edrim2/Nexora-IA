@@ -6,6 +6,7 @@
  * nunca código executado. Isso mantém a NEXORA segura e sem copiar código AGPL.
  */
 import type { MemoryStorage } from "./repoMemory.ts";
+import { BUILTIN_SKILLS } from "./builtinSkills.ts";
 
 export interface Skill {
   name: string;
@@ -98,25 +99,41 @@ export function parseSkillMarkdown(
 }
 
 export function loadSkills(storage: MemoryStorage | null = defaultStorage()): Skill[] {
-  if (!storage) return [];
-  try {
-    const raw = storage.getItem(SKILLS_KEY);
-    const parsed = raw ? JSON.parse(raw) as unknown : [];
-    if (!Array.isArray(parsed)) return [];
-    return parsed.filter((item): item is Skill =>
-      !!item && typeof item === "object" &&
-      typeof (item as Skill).name === "string" &&
-      typeof (item as Skill).content === "string"
-    ).slice(0, MAX_SKILLS);
-  } catch {
-    return [];
+  let installed: Skill[] = [];
+  if (storage) {
+    try {
+      const raw = storage.getItem(SKILLS_KEY);
+      const parsed = raw ? JSON.parse(raw) as unknown : [];
+      if (Array.isArray(parsed)) {
+        installed = parsed.filter((item): item is Skill =>
+          !!item && typeof item === "object" &&
+          typeof (item as Skill).name === "string" &&
+          typeof (item as Skill).content === "string"
+        );
+      }
+    } catch {
+      installed = [];
+    }
   }
+
+  const builtins = BUILTIN_SKILLS.map(skill => {
+    const override = installed.find(item => item.name === skill.name);
+    return override ? { ...skill, enabled: override.enabled } : skill;
+  });
+  const external = installed.filter(item => !BUILTIN_SKILLS.some(skill => skill.name === item.name));
+  return [...external, ...builtins].slice(0, MAX_SKILLS);
 }
 
 export function saveSkills(list: readonly Skill[], storage: MemoryStorage | null = defaultStorage()): void {
   if (!storage) return;
   try {
-    storage.setItem(SKILLS_KEY, JSON.stringify(list.slice(0, MAX_SKILLS)));
+    // Skills internas não precisam ser gravadas; só o override de enabled.
+    const persisted = list
+      .filter(item => BUILTIN_SKILLS.some(skill => skill.name === item.name)
+        ? item.enabled === false
+        : true)
+      .slice(0, MAX_SKILLS);
+    storage.setItem(SKILLS_KEY, JSON.stringify(persisted));
   } catch {
     /* armazenamento cheio: não derruba o chat */
   }
@@ -131,7 +148,7 @@ export function formatSkillList(list: readonly Skill[]): string {
     return "Nenhuma skill instalada. Use /skill owner/repo para instalar um SKILL.md.";
   }
   return list.map(skill =>
-    `- ${skill.name}${skill.enabled ? "" : " (desativada)"}: ${skill.description || skill.source}`
+    `- ${skill.name}${skill.enabled ? "" : " (desativada)"}${skill.source.startsWith("interna://") ? " [interna]" : ""}: ${skill.description || skill.source}`
   ).join("\n");
 }
 
