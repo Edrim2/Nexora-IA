@@ -1,0 +1,58 @@
+name: macOS DMG (universal)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "electron/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "assets/**"
+      - ".github/workflows/macos.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # Universal = Intel + Apple Silicon no mesmo instalador (config no package.json).
+      # CSC_IDENTITY_AUTO_DISCOVERY=false: build sem assinatura por enquanto
+      # (alpha público). O aviso do Gatekeeper é esperado — ver docs/publicacao.md.
+      - name: Build macOS universal (unsigned)
+        run: npx electron-builder --mac --universal --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          cd dist-electron
+          shasum -a 256 *.dmg *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-AI-macOS
+          path: |
+            dist-electron/*.dmg
+            dist-electron/*.zip
+            dist-electron/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30

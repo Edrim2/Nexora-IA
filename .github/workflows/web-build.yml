@@ -1,0 +1,44 @@
+name: Web build
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/web-build.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build-web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Read version
+        id: version
+        run: echo "version=$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - run: npm ci
+
+      - run: npm run build
+
+      # O artefato é a pasta dist/ (assets relativos graças ao base './' do Vite):
+      # dá pra hospedar em qualquer servidor estático, sem etapa extra.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-AI-Web-v${{ steps.version.outputs.version }}
+          path: dist
+          if-no-files-found: error
+          retention-days: 30

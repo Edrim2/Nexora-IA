@@ -3,7 +3,9 @@ export interface RuntimeConfig {
   version: string;
 }
 
+import { APP_VERSION } from "../version";
+
 export const DEFAULT_RUNTIME_CONFIG: RuntimeConfig = {
   appName: "NEXORA",
-  version: "0.1.0"
+  version: APP_VERSION
 };

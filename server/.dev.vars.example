@@ -1,0 +1,7 @@
+# Copie para server/.dev.vars (local, nunca commite) ou configure como
+# secrets no Cloudflare: wrangler secret put <NOME>
+CLOUD_API_URL=
+CLOUD_API_KEY=
+CLOUD_MODEL=
+# Opcional: exige este Bearer no POST /api/devices/register
+CORE_ADMIN_TOKEN=
