@@ -46,6 +46,7 @@ import { appFetch } from "../app/capacitorFetch.ts";
 import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../devintelligence/index.ts";
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
 import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
+import { describeToolchain, probeToolchain, resolveDevCoreUrl } from "../runtime/toolchainProbe.ts";
 import { buildMissionContext } from "../runtime/missionContext.ts";
 import { formatExamples, formatRecipes, promoteRecipe, retrieveSimilarExamples } from "../runtime/experience.ts";
 import {
@@ -233,7 +234,7 @@ export async function runChatTurn(
 
   if (/^\/status(\s|$)/i.test(message)) {
     const settings = loadAiSettings();
-    const devCore = await resolveDevCoreUrl();
+    const toolchain = await probeToolchain();
     const autonomy = loadAutonomy();
     const allLessons = loadLessons();
     const lessons = allLessons.length;
@@ -243,7 +244,7 @@ export async function runChatTurn(
       text: [
         `Provedor: ${settings.provider} · modelo: ${getModelForProvider(settings)}`,
         `Papéis: planejador ${settings.roles.planModel || "padrão"} · executor ${settings.roles.coderModel || "padrão"} · revisor ${settings.roles.reviewerModel || "padrão"}`,
-        `Dev Core: ${devCore ? `ativo (${devCore}, toolchain real)` : "ausente (VM embutida)"}`,
+        describeToolchain(toolchain),
         `OpenCode: ${settings.opencodeBaseUrl}${settings.opencodeUsername ? ` (usuário ${settings.opencodeUsername})` : ""}`,
         `Terminal autônomo: ${settings.terminalAutonomy ? "sim" : "não"} · até ${autonomy.maxSteps} passos`,
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
@@ -774,22 +775,5 @@ export async function runChatTurn(
 }
 
 
-/**
- * URL do Dev Core: a salva pelo usuário ou, se houver, o servidor local padrão.
- * Assim o chat usa a toolchain real sem precisar abrir o Terminal.
- */
-export async function resolveDevCoreUrl(): Promise<string> {
-  const saved = (() => {
-    try { return localStorage.getItem("nexora.devcore.url") ?? ""; } catch { return ""; }
-  })().trim();
-  if (saved) return saved;
-
-  const local = "http://127.0.0.1:9932";
-  try {
-    const response = await appFetch(`${local}/health`);
-    if (response.ok) return local;
-  } catch {
-    // sem Dev Core local
-  }
-  return "";
-}
+/** Reexportado para compatibilidade com quem importa do chatService. */
+export { resolveDevCoreUrl } from "../runtime/toolchainProbe.ts";
