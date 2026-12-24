@@ -8,6 +8,7 @@ import { COPILOT_DEFAULT_MODEL } from "./CopilotEngine.ts";
 import { OPENCODE_DEFAULT_BASE_URL } from "./OpenCodeEngine.ts";
 import { NexoraCore } from "../core/NexoraCore.ts";
 import { reportStorageError } from "../app/storageEvents.ts";
+import { normalizeTokenBudgets, TOKEN_BUDGET_DEFAULTS, type TokenBudgets } from "../runtime/tokenBudget.ts";
 import type { GenerateOptions, GenerateResult } from "./types.ts";
 
 export type AiProviderId = "nexora" | "copilot" | "custom" | "opencode";
@@ -61,6 +62,8 @@ export interface AiSettings {
   githubToken: string;
   /** Permite a IA executar comandos no terminal Linux sem confirmação manual. */
   terminalAutonomy: boolean;
+  /** Orçamento de raciocínio (planos, código, revisão, contexto). */
+  budgets: TokenBudgets;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -79,7 +82,8 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   opencodeDirectory: "",
   opencodeModel: "",
   githubToken: "",
-  terminalAutonomy: true
+  terminalAutonomy: true,
+  budgets: { ...TOKEN_BUDGET_DEFAULTS }
 };
 
 function clean(value: unknown, fallback: string): string {
@@ -135,7 +139,12 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
     githubToken: clean(input.githubToken, ""),
     terminalAutonomy: typeof input.terminalAutonomy === "boolean"
       ? input.terminalAutonomy
-      : DEFAULT_AI_SETTINGS.terminalAutonomy
+      : DEFAULT_AI_SETTINGS.terminalAutonomy,
+    budgets: normalizeTokenBudgets(
+      input.budgets && typeof input.budgets === "object"
+        ? input.budgets as Partial<Record<keyof TokenBudgets, unknown>>
+        : {}
+    )
   };
 }
 
@@ -190,9 +199,11 @@ export function loadAiSettings(): AiSettings {
 }
 
 export function saveAiSettings(input: Partial<Record<keyof AiSettings, unknown>>): AiSettings {
+  const current = loadAiSettings();
   const normalized = normalizeAiSettings({
-    ...loadAiSettings(),
-    ...input
+    ...current,
+    ...input,
+    budgets: { ...current.budgets, ...(input.budgets as Partial<Record<keyof TokenBudgets, unknown>> ?? {}) }
   });
 
   if (storageAvailable()) {

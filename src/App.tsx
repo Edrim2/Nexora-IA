@@ -4,7 +4,7 @@ import {
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
 } from "lucide-react";
 
-import { getAiCore, getModelForProvider, type AiProviderId } from "./ai/aiSettings.ts";
+import { getAiCore, getModelForProvider, loadAiSettings, type AiProviderId } from "./ai/aiSettings.ts";
 import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
 import {
@@ -297,7 +297,9 @@ export default function App() {
 
     const history = trimHistoryWithSummary([...(historyOverride ?? messages)]);
     // O limite de tokens é decidido pelo app a partir do tamanho real da conversa.
-    const autoMaxTokens = estimateMaxTokens(history, content);
+    const autoMaxTokens = estimateMaxTokens(history, content, {
+      reserve: loadAiSettings().budgets.chatReserveTokens
+    });
 
     const shown = files.length > 0
       ? `${content}\n\n${files.map(file => `📎 ${file.name}`).join("\n")}`

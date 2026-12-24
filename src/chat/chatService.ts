@@ -45,6 +45,7 @@ import { appFetch } from "../app/capacitorFetch.ts";
 import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../devintelligence/index.ts";
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
 import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
+import { buildMissionContext } from "../runtime/missionContext.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -379,7 +380,7 @@ export async function runChatTurn(
                     {
                       history: options.history.map(({ role, content }) => ({ role, content })),
                       signal: options.signal,
-                      maxTokens: missionOptions?.maxTokens ?? 600,
+                      maxTokens: missionOptions?.maxTokens ?? studySettings.budgets.codeMaxTokens,
                       temperature: 0.2,
                       systemPrompt: missionOptions?.systemPrompt
                     },
@@ -486,6 +487,11 @@ export async function runChatTurn(
 
       let lastResult: MissionResult | null = null;
       let delivered: VerifiedFile[] = [];
+      const budgets = settings.budgets;
+      const workspaceFiles = devCoreWorkspace
+        ? await devCoreWorkspace.pullFiles()
+        : await linuxVm.pullFromVm().catch(() => files ?? {});
+      const contextFiles = Object.keys(workspaceFiles).length > 0 ? workspaceFiles : files ?? {};
 
       // Motor único de missão verificada: execução, assets, estática,
       // verificação real (Dev Core), revisão por IA e auto-correção.
@@ -500,7 +506,16 @@ export async function runChatTurn(
             goal: currentGoal,
             autonomy: loadAutonomy(),
             files: round === 0 && !devCoreTarget ? files : undefined,
-            context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
+            context: buildMissionContext({
+              goal: currentGoal,
+              files: contextFiles,
+              maxChars: budgets.contextChars,
+              extra: formatLessons(lessonsForScope(loadLessons(), lessonScope))
+            }),
+            planMaxTokens: budgets.planMaxTokens,
+            codeMaxTokens: budgets.codeMaxTokens,
+            contextMaxChars: budgets.contextChars,
+            outputMaxChars: budgets.outputChars,
             shouldStop: () => options.signal?.aborted === true,
             lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
             onLesson: lesson => {
@@ -526,7 +541,7 @@ export async function runChatTurn(
                   {
                     history: options.history.map(({ role, content }) => ({ role, content })),
                     signal: options.signal,
-                    maxTokens: missionOptions?.maxTokens ?? 260,
+                    maxTokens: missionOptions?.maxTokens ?? budgets.codeMaxTokens,
                     temperature: 0.2,
                     systemPrompt: missionOptions?.systemPrompt
                   },
@@ -576,7 +591,7 @@ export async function runChatTurn(
             buildDeliveryReviewPrompt(deliveredFiles),
             {
               history: [],
-              maxTokens: 700,
+              maxTokens: budgets.reviewMaxTokens,
               temperature: 0.1,
               systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
             },

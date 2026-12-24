@@ -383,6 +383,36 @@ export default function AiSettingsTool() {
         ))}
       </datalist>
 
+      <details className="budget-panel">
+        <summary>Orçamento de raciocínio e contexto</summary>
+        <p className="muted small">
+          Quanto a NEXORA pode pensar e ver de cada vez. Valores maiores ajudam em código
+          extenso, mas consomem mais do limite do provedor.
+        </p>
+        {([
+          ["chatReserveTokens", "Reserva do chat (tokens)", 256, 2048, 64],
+          ["planMaxTokens", "Plano da missão (tokens)", 150, 2000, 50],
+          ["codeMaxTokens", "Passo de código (tokens)", 512, 4096, 256],
+          ["reviewMaxTokens", "Revisão da entrega (tokens)", 300, 3000, 100],
+          ["contextChars", "Contexto do projeto (caracteres)", 4000, 48000, 2000],
+          ["outputChars", "Saída de cada comando (caracteres)", 3000, 24000, 1000]
+        ] as const).map(([key, label, min, max, step]) => (
+          <label className="field" key={key}>
+            {label}: {draft.budgets[key]}
+            <input
+              type="range"
+              min={min}
+              max={max}
+              step={step}
+              value={draft.budgets[key]}
+              onChange={event => patch({
+                budgets: { ...draft.budgets, [key]: Number(event.target.value) }
+              })}
+            />
+          </label>
+        ))}
+      </details>
+
       <div className="row">
         <button className="primary small" onClick={save}><Save size={12} /> Salvar configurações</button>
         <button className="small" disabled={busy} onClick={listModels}><RefreshCw size={12} /> Listar modelos</button>

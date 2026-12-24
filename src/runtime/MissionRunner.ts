@@ -69,6 +69,11 @@ export interface MissionOptions {
   resume?: MissionResume;
   /** Recebe o estado depois de cada passo (para retomada exata). */
   checkpoint?: (state: MissionCheckpoint) => void;
+  /** Orçamentos configuráveis (padrão: plano 800, código 4096, contexto 24k, saída 12k). */
+  planMaxTokens?: number;
+  codeMaxTokens?: number;
+  contextMaxChars?: number;
+  outputMaxChars?: number;
   /** Portão de aprovação por comando (modo Pair). Sem ele, executa direto. */
   approveCommand?: (command: string) => Promise<boolean>;
   /** Ferramentas de arquivo (write/edit/read) além do shell. */
@@ -265,12 +270,12 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
   let plan = options.resume?.plan ?? "";
   if (!plan && options.plan !== false) {
     try {
-      const context = (options.context ?? "").slice(0, 12000);
+      const context = (options.context ?? "").slice(0, options.contextMaxChars ?? 24000);
       const answer = await options.ai.generate(
         `Objetivo: ${goal}${context ? `\n\nContexto do projeto:\n${context}` : ""}\n\nMonte um plano curto de execução (no máximo 5 passos, uma linha cada). Não execute nada.`,
         {
           systemPrompt: "Você é a NEXORA, engenheira de software planejando uma tarefa. Responda em português, direto, sem markdown.",
-          maxTokens: 300
+          maxTokens: options.planMaxTokens ?? 800
         }
       );
       plan = answer.trim().slice(0, 2000);
@@ -323,20 +328,20 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
 
     const planBlock = plan ? `\n\nPlano:\n${plan}` : "";
     const contextBlock = options.context && step === 1
-      ? `\n\nContexto do projeto:\n${options.context.slice(0, 12000)}`
+      ? `\n\nContexto do projeto:\n${options.context.slice(0, options.contextMaxChars ?? 24000)}`
       : "";
     const hintBlock = hints.length > 0
       ? `\n\nDicas de experiências anteriores:\n${hints.slice(-4).join("\n")}`
       : "";
     const prompt = (lastOutput
-      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${lastOutput.slice(-6000)}\n\nQual é o próximo passo?`
+      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${lastOutput.slice(-(options.outputMaxChars ?? 12000))}\n\nQual é o próximo passo?`
       : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`) + hintBlock;
 
     let answer = "";
     try {
       answer = await options.ai.generate(prompt, {
         systemPrompt: options.workspace ? `${MISSION_SYSTEM_PROMPT} ${FILE_TOOLS_PROMPT}` : MISSION_SYSTEM_PROMPT,
-        maxTokens: options.workspace ? 2000 : 300
+        maxTokens: options.codeMaxTokens ?? (options.workspace ? 4096 : 300)
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

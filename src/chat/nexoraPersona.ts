@@ -2,7 +2,7 @@
  * Instruções fixas da personalidade NEXORA, usadas com o provedor de IA escolhido.
  */
 
-export const CHAT_MAX_TOKENS = 512;
+export const CHAT_MAX_TOKENS = 2048;
 
 export const NEXORA_BASE_PROMPT = [
   "Você é a NEXORA, uma assistente de inteligência artificial do usuário.",
