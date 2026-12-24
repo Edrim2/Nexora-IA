@@ -13,31 +13,35 @@ function memory() {
   };
 }
 
-test("skill interna de jogos entra automaticamente em pedidos de FPS", () => {
+test("skill geral de jogos cobre vários gêneros e não impõe arma no Minecraft", () => {
   const store = memory();
   const skills = loadSkills(store);
-  assert.ok(skills.some(skill => skill.name === "jogos-fps"));
-  assert.equal(isBuiltinSkill("jogos-fps"), true);
+  assert.ok(skills.some(skill => skill.name === "jogos"));
+  assert.equal(isBuiltinSkill("jogos"), true);
 
-  const ctx = activeSkillContext("crie um FPS estilo CS2", skills);
-  assert.match(ctx, /skill: jogos-fps/);
-  assert.match(ctx, /requestAnimationFrame/);
-  assert.match(ctx, /botão Iniciar/);
+  const minecraft = activeSkillContext("crie um jogo estilo Minecraft", skills);
+  assert.match(minecraft, /skill: jogos/);
+  assert.match(minecraft, /mineração e colocação/);
+  assert.match(minecraft, /NÃO ganha arma/);
+
+  for (const genre of ["plataforma", "puzzle", "rpg", "corrida", "xadrez", "fps"]) {
+    assert.ok(activeSkillContext(`crie um jogo de ${genre}`, skills).includes("skill: jogos"), genre);
+  }
   assert.equal(activeSkillContext("explique matemática", skills), "");
+  assert.equal(BUILTIN_SKILLS.length, 1);
 });
 
 test("skill interna pode ser desativada e reativada", () => {
   const store = memory();
   const disabled = loadSkills(store).map(skill =>
-    skill.name === "jogos-fps" ? { ...skill, enabled: false } : skill
+    skill.name === "jogos" ? { ...skill, enabled: false } : skill
   );
   saveSkills(disabled, store);
   assert.equal(activeSkillContext("crie um jogo fps", loadSkills(store)), "");
 
   const enabled = loadSkills(store).map(skill =>
-    skill.name === "jogos-fps" ? { ...skill, enabled: true } : skill
+    skill.name === "jogos" ? { ...skill, enabled: true } : skill
   );
   saveSkills(enabled, store);
-  assert.match(activeSkillContext("crie um jogo fps", loadSkills(store)), /jogos-fps/);
-  assert.equal(BUILTIN_SKILLS.length, 1);
+  assert.match(activeSkillContext("crie um jogo minecraft", loadSkills(store)), /jogos/);
 });

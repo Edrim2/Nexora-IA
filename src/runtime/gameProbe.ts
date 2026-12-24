@@ -5,8 +5,8 @@
  *  - captura erros de runtime e promises rejeitadas;
  *  - conta quadros de animação (requestAnimationFrame);
  *  - amostra pixels do canvas (não está preto, quantas cores distintas);
- *  - simula clique em "Iniciar", WASD e clique/tiro, e compara os pixels
- *    antes/depois para verificar se o jogo responde aos controles.
+ *  - simula clique em "Iniciar", WASD/Espaço e clique/ação, e compara os pixels
+ *    antes/depois para verificar se o jogo responde aos controles (qualquer gênero).
  *
  * É um teste de execução e reação real (não uma IA "olhando" a tela).
  */

@@ -5,24 +5,39 @@
 import type { Skill } from "./skills.ts";
 
 const GAME_SKILL_CONTENT = [
-  "Entrega completa de jogo em HTML/CSS/JS puro, sem CDN nem dependências externas.",
-  "Arquivos: index.html referencia styles.css e game.js; TODOS os arquivos referenciados precisam existir.",
-  "index.html: <canvas id=\"game\">, HUD com id/class contendo 'score'/'pontos' e 'vida'/'hp', botão Iniciar e tela de fim com botão Reiniciar.",
-  "game.js: estado explícito (menu | playing | gameover), loop com requestAnimationFrame e delta time limitado,",
-  "controles WASD + setas para mover, mira por mouse, tiro por clique/Espaço com cooldown e munição,",
-  "inimigos com spawn, vida e colisão, pontuação que aumenta ao acertar, fim de jogo ao perder todas as vidas, reinício que zera o estado.",
-  "Declare todas as funções antes de usá-las; registre listeners de teclado/mouse no window; use preventDefault em Espaço.",
-  "Nunca use imagens de outro domínio no canvas (isso impede a leitura de pixels no teste do app).",
-  "CSS: canvas ocupa a área visível, HUD legível sobreposto, sem scroll indesejado.",
-  "Verificação: sem erro de console, canvas com mais de uma cor, tela responde a WASD e clique, HUD atualiza."
+  "REGRA 1 (gênero primeiro): identifique o gênero do pedido e implemente APENAS as mecânicas daquele gênero.",
+  "Nunca copie mecânicas de outro gênero: um jogo estilo Minecraft NÃO ganha arma, mira de tiro nem munição só porque o app tem uma skill de jogos.",
+  "REGRA 2 (entrega completa): HTML/CSS/JS puro sem CDN; todos os arquivos referenciados existem (index.html, styles.css, game.js ou equivalentes).",
+  "REGRA 3 (jogável de verdade): tela de início com botão Iniciar; estados menu | playing | gameover | won;",
+  "loop com requestAnimationFrame e delta time limitado; canvas responsivo; controles explicados na tela;",
+  "objetivo claro; HUD legível (id/class com 'score'/'pontos'/'vida'/'hp'); condição de fim e botão Reiniciar que zera o estado.",
+  "REGRA 4 (robustez): declare funções antes de usar; listeners no window; preventDefault em Espaço/setas;",
+  "sem imagens de outro domínio no canvas (impede inspeção de pixels); sem alert bloqueante; sem depender de rede.",
+  "",
+  "Mecânicas por gênero (escolha as do pedido, não as de outro):",
+  "- Sandbox/blocos (Minecraft, Terraria): grade de blocos, mineração e colocação com clique, seleção de material/inventário, gravidade e colisão, mundo gerado por seed, crafting simples quando couber. Sem arma por padrão.",
+  "- FPS/tiro (CS2, shooter): WASD, mira por mouse, tiro com cooldown e munição, inimigos, vida e dano, HUD de munição.",
+  "- Plataforma (Mario): gravidade, salto, plataformas/colisão, moedas, inimigos, checkpoints e fim de fase.",
+  "- Puzzle (Tetris, 2048, Sudoku, jogo da velha): regras discretas, validação de jogada, condição de vitória/derrota, níveis e pontuação.",
+  "- Corrida: aceleração/freio/direção, pista e colisão, voltas ou tempo, placar e recorde.",
+  "- RPG/aventura: personagem, atributos/inventário, NPCs e diálogo, progressão; combate só se o pedido pedir.",
+  "- Estratégia/tabuleiro (xadrez, damas): turnos, movimentos legais, fim de partida e oponente simples ou 2 jogadores.",
+  "- Simulação/gerenciamento: recursos, tempo, eventos e metas, sem combate a menos que seja pedido.",
+  "",
+  "Se o pedido misturar gêneros (ex.: 'Minecraft com zumbis'), combine só o que foi pedido.",
+  "Entregue a melhor versão jogável e completa do gênero escolhido; no resumo, diga com honestidade o que ficou simplificado."
 ].join("\n");
 
 export const BUILTIN_SKILLS: readonly Skill[] = [{
-  name: "jogos-fps",
-  description: "Arquitetura e checklist de jogos/AFP jogáveis em Canvas (inclui FPS)",
-  keywords: ["jogo", "jogos", "fps", "tiro", "shooter", "cs2", "game", "canvas", "inimigos"],
+  name: "jogos",
+  description: "Arquitetura e mecânicas por gênero para qualquer jogo em Canvas (sandbox, FPS, plataforma, puzzle, RPG...)",
+  keywords: [
+    "jogo", "jogos", "game", "minecraft", "terraria", "fps", "tiro", "shooter", "cs2",
+    "plataforma", "puzzle", "tetris", "2048", "xadrez", "rpg", "corrida", "simulador",
+    "roblox", "canvas", "inimigos", "blocos", "sandbox"
+  ],
   content: GAME_SKILL_CONTENT,
-  source: "interna://jogos-fps",
+  source: "interna://jogos",
   enabled: true,
   installedAt: 0
 }];
