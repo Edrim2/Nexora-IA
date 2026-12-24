@@ -36,9 +36,7 @@ import {
 import { loadAutonomy } from "../runtime/autonomy.ts";
 import { compactMissionLog, filesFromMissionSteps } from "../runtime/missionFiles.ts";
 import { fileKind } from "../runtime/fileKind.ts";
-import { missingReferencedAssets } from "../runtime/htmlPreview.ts";
-import { buildDeliveryReviewPrompt, parseDeliveryReview } from "../runtime/deliveryReview.ts";
-import { runStaticChecks } from "../devintelligence/staticChecks.ts";
+import { buildDeliveryReviewPrompt } from "../runtime/deliveryReview.ts";
 import { loadWorkspaceSession, saveWorkspaceSession } from "../runtime/workspaceSession.ts";
 import { publishWorkspaceChanges } from "../runtime/publishWorkspace.ts";
 import { DevCoreWorkspace } from "../runtime/devCoreWorkspace.ts";
@@ -46,6 +44,7 @@ import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../devintelligence/index.ts";
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
+import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
 
 export interface ChatAttachment {
   name: string;
@@ -485,139 +484,118 @@ export async function runChatTurn(
         }
       }
 
-      let currentGoal = goal;
-      let result: MissionResult | null = null;
-      const delivered = new Map<string, ChatTurnFile>();
+      let lastResult: MissionResult | null = null;
+      let delivered: VerifiedFile[] = [];
 
-      for (let round = 0; round < 3; round++) {
-        result = await runMission({
-        goal: currentGoal,
-        autonomy: loadAutonomy(),
-        files: round === 0 && !devCoreTarget ? files : undefined,
-        context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
+      // Motor único de missão verificada: execução, assets, estática,
+      // verificação real (Dev Core), revisão por IA e auto-correção.
+      const verified = await runVerifiedMission({
+        goal,
+        maxRounds: 3,
+        baseFiles: files ?? {},
         shouldStop: () => options.signal?.aborted === true,
-        lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
-        onLesson: lesson => {
-          saveLessons(addLesson(loadLessons(), {
-            scope: lessonScope,
-            errorSignature: lesson.errorSignature,
-            method: lesson.method,
-            source: "chat"
-          }));
+        onThought: text => options.onProgress?.({ type: "thought", text }),
+        runRound: async (currentGoal, round) => {
+          const result = await runMission({
+            goal: currentGoal,
+            autonomy: loadAutonomy(),
+            files: round === 0 && !devCoreTarget ? files : undefined,
+            context: formatLessons(lessonsForScope(loadLessons(), lessonScope)),
+            shouldStop: () => options.signal?.aborted === true,
+            lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
+            onLesson: lesson => {
+              saveLessons(addLesson(loadLessons(), {
+                scope: lessonScope,
+                errorSignature: lesson.errorSignature,
+                method: lesson.method,
+                source: "chat"
+              }));
+            },
+            workspace: devCoreWorkspace ?? {
+              read: path => linuxVm.readWorkspaceFile(path),
+              write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
+            },
+            onEvent: event => {
+              options.onProgress?.(event);
+              missionEvents.push(event);
+            },
+            ai: {
+              generate: async (prompt, missionOptions) => {
+                const response = await (core ?? getAiCore()).generate(
+                  prompt,
+                  {
+                    history: options.history.map(({ role, content }) => ({ role, content })),
+                    signal: options.signal,
+                    maxTokens: missionOptions?.maxTokens ?? 260,
+                    temperature: 0.2,
+                    systemPrompt: missionOptions?.systemPrompt
+                  },
+                  "auto"
+                );
+                return response.text;
+              }
+            },
+            terminal: devCoreTarget
+              ? createRunnerTerminal(
+                  new LocalAgentBridgeRunner(devCoreTarget, DEV_MISSION_POLICY, appFetch),
+                  { cwd: ".", authorized: true }
+                )
+              : createVmMissionTerminal({
+                  importRepo: async (owner, repoName) => {
+                    const result = await importRepoToVm(owner, repoName, settings.githubToken);
+                    return `Repositório ${owner}/${repoName} importado para /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos).`;
+                  },
+                  initialImported: preImported
+                })
+          });
+          lastResult = result;
+          return result;
         },
-        workspace: devCoreWorkspace ?? {
-          read: path => linuxVm.readWorkspaceFile(path),
-          write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
-        },
-        onEvent: event => {
-          options.onProgress?.(event);
-          missionEvents.push(event);
-        },
-        ai: {
-          generate: async (prompt, missionOptions) => {
-            const response = await (core ?? getAiCore()).generate(
-              prompt,
-              {
-                history: options.history.map(({ role, content }) => ({ role, content })),
-                signal: options.signal,
-                maxTokens: missionOptions?.maxTokens ?? 260,
-                temperature: 0.2,
-                systemPrompt: missionOptions?.systemPrompt
-              },
-              "auto"
-            );
-            return response.text;
-          }
-        },
-        terminal: devCoreTarget
-          ? createRunnerTerminal(
-              new LocalAgentBridgeRunner(devCoreTarget, DEV_MISSION_POLICY, appFetch),
-              { cwd: ".", authorized: true }
-            )
-          : createVmMissionTerminal({
-              importRepo: async (owner, repoName) => {
-                const result = await importRepoToVm(owner, repoName, settings.githubToken);
-                return `Repositório ${owner}/${repoName} importado para /workspace (branch ${result.branch}, ${Object.keys(result.files).length} arquivos).`;
-              },
-              initialImported: preImported
-            })
-        });
-
-        // Arquivos entregues nesta rodada viram cartões no chat.
-        for (const filePath of filesFromMissionSteps(result.steps)) {
-          try {
-            const content = devCoreWorkspace
-              ? await devCoreWorkspace.read(filePath)
-              : await linuxVm.readWorkspaceFile(filePath);
-            if (content.length > 200_000) continue;
-            delivered.set(filePath, { path: filePath, content, kind: fileKind(filePath) });
-          } catch {
-            // arquivo removido ou binário
-          }
-        }
-
-        if (options.signal?.aborted || round >= 2) break;
-
-        const deliveredList = [...delivered.values()];
-        const missing = missingReferencedAssets(deliveredList, files ?? {});
-        let issues: string[] = [];
-
-        if (missing.length > 0) {
-          issues = [`Arquivos referenciados pelo HTML e não criados: ${missing.join(", ")}.`];
-        } else if (deliveredList.length > 0) {
-          // 1) Checagens estáticas locais (delimitadores, JSON, conflito...)
-          const staticErrors = runStaticChecks(
-            Object.fromEntries(deliveredList.map(file => [file.path, file.content]))
-          )
-            .filter(finding => finding.severity === "error")
-            .slice(0, 5)
-            .map(finding => `${finding.path}:${finding.line} ${finding.message}`);
-
-          if (staticErrors.length > 0) {
-            issues = staticErrors;
-          } else {
-            // 2) Revisão da IA sobre o que foi entregue.
+        collectFiles: async () => {
+          const collected = new Map<string, VerifiedFile>();
+          for (const filePath of filesFromMissionSteps(lastResult?.steps ?? [])) {
             try {
-              const review = await (core ?? getAiCore()).generate(
-                buildDeliveryReviewPrompt(deliveredList),
-                {
-                  history: [],
-                  maxTokens: 700,
-                  temperature: 0.1,
-                  systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
-                },
-                "auto"
-              );
-              const parsed = parseDeliveryReview(review.text);
-              if (!parsed.ok) issues = parsed.issues;
+              const content = devCoreWorkspace
+                ? await devCoreWorkspace.read(filePath)
+                : await linuxVm.readWorkspaceFile(filePath);
+              if (content.length > 200_000) continue;
+              collected.set(filePath, { path: filePath, content, kind: fileKind(filePath) });
             } catch {
-              // revisão indisponível: não bloqueia a entrega
+              // arquivo removido ou binário
             }
           }
+          delivered = [...collected.values()];
+          return delivered;
+        },
+        verify: devCoreWorkspace ? async () => {
+          const checked = await verifyWorkspace(devCoreTarget, await devCoreWorkspace!.pullFiles());
+          return { ok: checked.ok, text: checked.text, checks: checked.checks };
+        } : undefined,
+        review: async deliveredFiles => {
+          const review = await (core ?? getAiCore()).generate(
+            buildDeliveryReviewPrompt(deliveredFiles),
+            {
+              history: [],
+              maxTokens: 700,
+              temperature: 0.1,
+              systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
+            },
+            "auto"
+          );
+          return review.text;
         }
+      });
 
-        if (issues.length === 0) break;
-
-        currentGoal = [
-          goal,
-          "",
-          "A entrega tem problemas apontados na revisão:",
-          ...issues.map(issue => `- ${issue}`),
-          "",
-          "Corrija tudo e entregue o projeto completo (todos os arquivos)."
-        ].join("\n");
-        options.onProgress?.({ type: "thought", text: `Auto-correção: ${issues[0]}` });
-      }
-
-      if (!result) throw new Error("A missão não executou.");
+      const result = verified.result;
 
       // Log compacto: erros sempre, comandos resumidos (sem despejar toda a saída).
       const log = compactMissionLog(missionEvents);
-      lines.push(`[terminal] ${result.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${result.summary}`);
+      lines.push(`[terminal] ${verified.ok ? "Missão concluída" : "Missão encerrada com pendências"}: ${verified.summary}`);
+      if (verified.verification) lines.push(`[verificação] ${verified.verification.slice(0, 400)}`);
       for (const error of log.errors) lines.push(`[erro] ${error}`);
       for (const command of log.commands.slice(-15)) lines.push(`$ ${command}`);
 
-      return { text: lines.join("\n"), sources: [], failures: [], files: [...delivered.values()], kind: "answer" };
+      return { text: lines.join("\n"), sources: [], failures: [], files: delivered, kind: "answer" };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       lines.push(`[erro] ${msg}`);

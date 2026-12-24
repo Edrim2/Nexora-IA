@@ -54,4 +54,19 @@ export class DevCoreWorkspace implements MissionFileWorkspace {
       ? payload.files.filter((item): item is string => typeof item === "string")
       : [];
   }
+
+  /** Puxa os arquivos de texto do Dev Core (para verificação e contexto). */
+  async pullFiles(maxFiles = 250, maxCharsPerFile = 200_000): Promise<Record<string, string>> {
+    const paths = (await this.listFiles()).slice(0, maxFiles);
+    const files: Record<string, string> = {};
+    for (const path of paths) {
+      try {
+        const content = await this.read(path);
+        if (content.length <= maxCharsPerFile) files[path] = content;
+      } catch {
+        // arquivo removido ou binário
+      }
+    }
+    return files;
+  }
 }

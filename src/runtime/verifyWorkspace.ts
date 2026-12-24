@@ -4,10 +4,14 @@ import { LocalAgentBridgeRunner } from "../devintelligence/TestRunner.ts";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
+import { DevCoreWorkspace } from "./devCoreWorkspace.ts";
 
 /**
- * Verifica o workspace atual da VM: puxa os arquivos, detecta as checagens do
+ * Verifica o workspace atual: puxa os arquivos, detecta as checagens do
  * projeto e executa (Dev Core remoto se configurado, senão o Linux embutido).
+ *
+ * Quando o Dev Core está ativo, os arquivos vêm dele - não da VM embutida -
+ * para que os testes rodem sobre o mesmo código que a missão escreveu.
  */
 export interface WorkspaceVerification {
   ok: boolean;
@@ -16,15 +20,19 @@ export interface WorkspaceVerification {
   checks: number;
 }
 
-export async function verifyWorkspace(devCoreUrl = ""): Promise<WorkspaceVerification> {
-  const files = await linuxVm.pullFromVm();
+export async function verifyWorkspace(
+  devCoreUrl = "",
+  filesOverride?: Record<string, string>
+): Promise<WorkspaceVerification> {
+  const remote = devCoreUrl.trim();
+  const files = filesOverride
+    ?? (remote ? await new DevCoreWorkspace(remote, appFetch).pullFiles() : await linuxVm.pullFromVm());
   const checks = planVerification(files);
 
   if (checks.length === 0) {
     return { ok: true, text: "Nenhuma verificação automática detectada.", files, checks: 0 };
   }
 
-  const remote = devCoreUrl.trim();
   const runner = remote
     ? new LocalAgentBridgeRunner(remote, undefined, appFetch)
     : new LinuxVmCommandRunner();
