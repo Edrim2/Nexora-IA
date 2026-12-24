@@ -208,6 +208,14 @@ migrações remotas e deploy — precisa da conta/credenciais do autor.
 
 Objetivo: transformar placeholder em recurso, do mais barato ao mais caro.
 
+Status: **item 1 (aba GitHub somente-leitura) implementado** — meus
+repositórios do token (`listMyRepos` novo), busca pública de repos, árvore
+recursiva com filtro e visualizador de arquivo com copiar; `GitHubService`
+corrigido para decodificar base64 como UTF-8 (acentos não viram mojibake).
+Testado com mock (auth/UTF-8/listagem) e busca pública real sem token;
+falta o smoke test com token real. Itens 2–4 (Studio com escrita, Pesquisa
+e agentes) seguem pendentes, nessa ordem.
+
 1. **Aba GitHub** (barata, serviço pronto): listar repos do token, abrir
    arquivo, ver árvore — tudo com `GitHubService` atual, sem escrita ainda.
 2. **Studio mínimo**: abrir/editar arquivo do GitHub e salvar com
