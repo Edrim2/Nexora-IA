@@ -34,6 +34,10 @@ export interface StoredMessage {
   provider?: string;
   model?: string;
   ms?: number;
+  /** Evidência da verificação real executada na entrega. */
+  verification?: string;
+  /** true só quando a missão passou por todos os portões. */
+  verified?: boolean;
 }
 
 export interface Conversation {

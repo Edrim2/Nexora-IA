@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { detectAutonomousIntent, extractRepo } from "../src/chat/chatIntent.ts";
 import { normalizeAssistantText } from "../src/chat/assistantText.ts";
 import { parseMessageBlocks } from "../src/app/messageBlocks.ts";
+import { NEXORA_BASE_PROMPT } from "../src/chat/nexoraPersona.ts";
 
 test("chatIntent: pergunta normal não vira missão", () => {
   const cases = [
@@ -67,4 +68,9 @@ test("messageBlocks: separa texto e código (inclusive sem fechamento)", () => {
   assert.deepEqual(unclosed[1], { type: "code", language: "py", code: "print(1)" });
 
   assert.deepEqual(parseMessageBlocks("só texto"), [{ type: "text", text: "só texto" }]);
+});
+
+test("persona proíbe declarar pronto sem evidência", () => {
+  assert.match(NEXORA_BASE_PROMPT, /sem evidência de execução ou verificação/);
+  assert.match(NEXORA_BASE_PROMPT, /não finja que executou algo/);
 });

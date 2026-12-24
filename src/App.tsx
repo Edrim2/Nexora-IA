@@ -355,7 +355,9 @@ export default function App() {
           provider: aiProviderLabel,
           model: aiModel,
           ms: Date.now() - startedAt,
-          files: result.files
+          files: result.files,
+          verification: result.verification,
+          verified: result.verified
         }
       ]);
     } catch (err) {
@@ -839,6 +841,16 @@ export default function App() {
                             {[message.provider, message.model, message.ms ? `${(message.ms / 1000).toFixed(1)}s` : ""]
                               .filter(Boolean)
                               .join(" · ")}
+                          </small>
+                        )}
+
+                        {message.verification && (
+                          <small
+                            className={message.verified ? "ok-note verification-note" : "warn-note verification-note"}
+                            style={{ display: "block", marginTop: 6 }}
+                          >
+                            {message.verified ? "Verificado" : "Pendências na verificação"}: {" "}
+                            {message.verification.slice(0, 180)}
                           </small>
                         )}
 

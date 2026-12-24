@@ -87,6 +87,10 @@ export interface ChatTurnResult {
   failures: string[];
   /** Arquivos criados/alterados pela missão (viram cartões no chat). */
   files?: ChatTurnFile[];
+  /** Evidência da verificação real, quando houve Dev Core. */
+  verification?: string;
+  /** true só quando a missão passou por todos os portões. */
+  verified?: boolean;
   kind: "answer" | "memory-saved" | "memory-cleared";
 }
 
@@ -124,7 +128,8 @@ export async function runChatTurn(
         "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
-        "Na aba Terminal você acompanha a missão em tempo real e envia as alterações ao GitHub."
+        "Você não precisa abrir o Terminal: missões, testes, correção e entrega de arquivos acontecem pelo chat.",
+        "Com o Dev Core ativo, a verificação roda de verdade e o resultado aparece na resposta; sem ele, a VM embutida é usada."
       ].join("\n"),
       sources: [], failures: [], kind: "answer"
     };
@@ -156,6 +161,7 @@ export async function runChatTurn(
 
   if (/^\/status(\s|$)/i.test(message)) {
     const settings = loadAiSettings();
+    const devCore = await resolveDevCoreUrl();
     const autonomy = loadAutonomy();
     const allLessons = loadLessons();
     const lessons = allLessons.length;
@@ -164,6 +170,8 @@ export async function runChatTurn(
     return {
       text: [
         `Provedor: ${settings.provider} · modelo: ${getModelForProvider(settings)}`,
+        `Papéis: planejador ${settings.roles.planModel || "padrão"} · executor ${settings.roles.coderModel || "padrão"} · revisor ${settings.roles.reviewerModel || "padrão"}`,
+        `Dev Core: ${devCore ? `ativo (${devCore}, toolchain real)` : "ausente (VM embutida)"}`,
         `OpenCode: ${settings.opencodeBaseUrl}${settings.opencodeUsername ? ` (usuário ${settings.opencodeUsername})` : ""}`,
         `Terminal autônomo: ${settings.terminalAutonomy ? "sim" : "não"} · até ${autonomy.maxSteps} passos`,
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
@@ -634,7 +642,13 @@ export async function runChatTurn(
       for (const error of log.errors) lines.push(`[erro] ${error}`);
       for (const command of log.commands.slice(-15)) lines.push(`$ ${command}`);
 
-      return { text: lines.join("\n"), sources: [], failures: [], files: delivered, kind: "answer" };
+      return {
+        text: lines.join("\n"),
+        sources: [], failures: [], files: delivered,
+        verification: verified.verification,
+        verified: verified.ok,
+        kind: "answer"
+      };
     } catch (error) {
       const msg = error instanceof Error ? error.message : String(error);
       lines.push(`[erro] ${msg}`);
