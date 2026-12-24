@@ -5,10 +5,16 @@
  * estruturadas em JSON. O app valida, executa e devolve o resultado real.
  * Puro e testável.
  */
+export interface DiffHunk {
+  search: string;
+  replace: string;
+}
+
 export type MissionAction =
   | { tool: "run"; command: string }
   | { tool: "write"; path: string; content: string }
   | { tool: "edit"; path: string; search: string; replace: string }
+  | { tool: "patch"; path: string; hunks: DiffHunk[] }
   | { tool: "read"; path: string }
   | { tool: "done"; summary: string }
   | { tool: "blocked"; reason: string };
@@ -81,6 +87,33 @@ export function extractJsonObjects(text: string): unknown[] {
   return objects;
 }
 
+/** Blocos no formato Aider/Cline: <<<<<<< SEARCH ... ======= ... >>>>>>> REPLACE. */
+export function parseSearchReplaceBlocks(text: string): DiffHunk[] {
+  const hunks: DiffHunk[] = [];
+  const start = /^<<<<<<< SEARCH\s*$/im;
+  const mid = /^=======\s*$/im;
+  const end = /^>>>>>>> REPLACE\s*$/im;
+  let cursor = 0;
+
+  while (cursor < text.length) {
+    const open = start.exec(text.slice(cursor));
+    if (!open) break;
+    const afterOpen = cursor + open.index + open[0].length;
+    const divider = mid.exec(text.slice(afterOpen));
+    if (!divider) break;
+    const afterDivider = afterOpen + divider.index + divider[0].length;
+    const close = end.exec(text.slice(afterDivider));
+    if (!close) break;
+
+    const search = text.slice(afterOpen, afterOpen + divider.index).replace(/^\r?\n|\r?\n$/g, "");
+    const replace = text.slice(afterDivider, afterDivider + close.index).replace(/^\r?\n|\r?\n$/g, "");
+    if (search.trim()) hunks.push({ search, replace });
+    cursor = afterDivider + close.index + close[0].length;
+  }
+
+  return hunks;
+}
+
 function validate(raw: unknown): { action?: MissionAction; error?: string } {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     return { error: "A ação precisa ser um objeto JSON." };
@@ -105,6 +138,10 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
     if (pathError) return { error: `write: ${pathError}` };
     if (typeof record.content !== "string") return { error: "write: content (string) obrigatório." };
     if (record.content.length > MAX_CONTENT) return { error: "write: conteúdo grande demais." };
+    // Se a resposta trouxer blocos SEARCH/REPLACE, aplica como patch cirúrgico
+    // em vez de sobrescrever o arquivo inteiro (evita truncar código).
+    const hunks = parseSearchReplaceBlocks(record.content);
+    if (hunks.length > 0) return { action: { tool: "patch", path, hunks } };
     return { action: { tool, path, content: record.content } };
   }
 
@@ -115,6 +152,23 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
     const replace = typeof record.replace === "string" ? record.replace : "";
     if (!search.trim()) return { error: "edit: search obrigatório." };
     return { action: { tool, path, search, replace } };
+  }
+
+  if (tool === "patch") {
+    const pathError = requirePath();
+    if (pathError) return { error: `patch: ${pathError}` };
+    const rawHunks = Array.isArray(record.hunks) ? record.hunks.slice(0, 20) : [];
+    const hunks: DiffHunk[] = [];
+    for (const hunk of rawHunks) {
+      if (!hunk || typeof hunk !== "object") return { error: "patch: cada hunk precisa de search e replace." };
+      const item = hunk as Record<string, unknown>;
+      const search = typeof item.search === "string" ? item.search : "";
+      const replace = typeof item.replace === "string" ? item.replace : "";
+      if (!search.trim()) return { error: "patch: search obrigatório em cada hunk." };
+      hunks.push({ search, replace });
+    }
+    if (hunks.length === 0) return { error: "patch: hunks obrigatório (lista de busca/substituição)." };
+    return { action: { tool: "patch", path, hunks } };
   }
 
   if (tool === "read") {
@@ -134,7 +188,7 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
     return { action: { tool, reason: reason.slice(0, 2000) } };
   }
 
-  return { error: `Ferramenta desconhecida: "${tool}". Use run, write, edit, read, done ou blocked.` };
+  return { error: `Ferramenta desconhecida: "${tool}". Use run, write, edit, patch, read, done ou blocked.` };
 }
 
 export function parseMissionActions(text: string): ParsedActions {
@@ -176,4 +230,20 @@ export function applyEdit(
     return { ok: false, error: "Texto ocorre mais de uma vez; inclua mais contexto." };
   }
   return { ok: true, content: content.slice(0, index) + replace + content.slice(index + search.length) };
+}
+
+/** Aplica vários hunks em sequência; qualquer falha aborta sem gravar o arquivo. */
+export function applyDiff(
+  content: string,
+  hunks: readonly DiffHunk[]
+): { ok: true; content: string } | { ok: false; error: string } {
+  let current = content;
+  for (const [index, hunk] of hunks.entries()) {
+    const result = applyEdit(current, hunk.search, hunk.replace);
+    if (!result.ok) {
+      return { ok: false, error: `hunk #${index + 1}: ${result.error}` };
+    }
+    current = result.content;
+  }
+  return { ok: true, content: current };
 }

@@ -1,5 +1,5 @@
 import type { AutonomyConfig } from "./autonomy.ts";
-import { applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
+import { applyDiff, applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
 import { errorSignature } from "./lessons.ts";
 import { compressToolOutput } from "./outputCompressor.ts";
 
@@ -74,6 +74,8 @@ export interface MissionOptions {
   resume?: MissionResume;
   /** Recebe o estado depois de cada passo (para retomada exata). */
   checkpoint?: (state: MissionCheckpoint) => void;
+  /** Verificação rápida após edições (ex.: testes via Dev Core), devolvendo saída real. */
+  verifyEdit?: (changedPath: string) => Promise<string>;
   /** Orçamentos configuráveis (padrão: plano 800, código 4096, contexto 24k, saída 12k). */
   planMaxTokens?: number;
   codeMaxTokens?: number;
@@ -163,6 +165,7 @@ function describeAction(action: MissionAction): string {
     case "run": return `run ${action.command}`;
     case "write": return `write ${action.path} (${action.content.length} chars)`;
     case "edit": return `edit ${action.path}`;
+    case "patch": return `patch ${action.path} (${action.hunks.length} hunk(s))`;
     case "read": return `read ${action.path}`;
     case "done": return "done";
     case "blocked": return "blocked";
@@ -200,10 +203,13 @@ const FILE_TOOLS_PROMPT = [
   "Você também tem ferramentas de arquivo e pode responder com JSON em vez de shell:",
   '{"tool":"write","path":"src/a.ts","content":"arquivo completo"},',
   '{"tool":"edit","path":"src/a.ts","search":"trecho único","replace":"novo"},',
+  '{"tool":"patch","path":"src/a.ts","hunks":[{"search":"trecho único","replace":"novo"}]},',
   '{"tool":"read","path":"src/a.ts"},',
   '{"tool":"run","command":"ls"},',
   '{"tool":"done","summary":"..."}.',
-  "Prefira write/edit para criar ou alterar arquivos (sem problema de escape); use run para comandos."
+  "Para criar arquivos novos use write. Para alterar arquivos existentes use patch (vários hunks) ou edit,",
+  "ou blocos <<<<<<< SEARCH / ======= / >>>>>>> REPLACE dentro de write - nunca reescreva um arquivo grande só para mudar uma parte.",
+  "Use run para comandos."
 ].join(" ");
 
 const MISSION_SYSTEM_PROMPT = [
@@ -411,6 +417,19 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
               const edited = applyEdit(before, action.search, action.replace);
               if (!edited.ok) error = edited.error;
               else { await options.workspace.write(action.path, edited.content); output = "edição aplicada."; }
+            } else if (action.tool === "patch") {
+              const before = await options.workspace.read(action.path);
+              const patched = applyDiff(before, action.hunks);
+              if (!patched.ok) error = patched.error;
+              else { await options.workspace.write(action.path, patched.content); output = `patch aplicado (${action.hunks.length} hunk(s)).`; }
+            }
+            if (!error && options.verifyEdit && (action.tool === "write" || action.tool === "edit" || action.tool === "patch")) {
+              try {
+                const check = compressToolOutput(await options.verifyEdit(action.path), 3000);
+                if (check.trim()) output += `\n\nVerificação após edição:\n${check}`;
+              } catch {
+                // verificação intermediária não derruba a missão
+              }
             }
           } catch (err) {
             error = err instanceof Error ? err.message : String(err);

@@ -10,7 +10,7 @@
  */
 import { unifiedDiff } from "../devintelligence/diff.ts";
 import type { MissionTerminal } from "./MissionRunner.ts";
-import { applyEdit, parseMissionActions, type MissionAction } from "./missionActions.ts";
+import { applyDiff, applyEdit, parseMissionActions, type MissionAction } from "./missionActions.ts";
 
 export type TeamRole = "coder" | "tester" | "reviewer" | "opencode";
 
@@ -350,6 +350,7 @@ function describeAction(action: MissionAction): string {
     case "run": return `run ${action.command}`;
     case "write": return `write ${action.path} (${action.content.length} chars)`;
     case "edit": return `edit ${action.path}`;
+    case "patch": return `patch ${action.path} (${action.hunks.length} hunk(s))`;
     case "read": return `read ${action.path}`;
     case "done": return `done ${action.summary}`;
     case "blocked": return `blocked ${action.reason}`;
@@ -370,6 +371,15 @@ async function previewChange(
       const before = await context.files.read(action.path);
       const edited = applyEdit(before, action.search, action.replace);
       return edited.ok ? { before, after: edited.content } : null;
+    } catch {
+      return null;
+    }
+  }
+  if (action.tool === "patch") {
+    try {
+      const before = await context.files.read(action.path);
+      const patched = applyDiff(before, action.hunks);
+      return patched.ok ? { before, after: patched.content } : null;
     } catch {
       return null;
     }
@@ -397,6 +407,13 @@ async function executeAction(context: WorkerContext, action: MissionAction): Pro
       if (!edited.ok) return `[erro] ${edited.error}`;
       await context.files.write(action.path, edited.content);
       return "edição aplicada.";
+    }
+    if (action.tool === "patch") {
+      const before = await context.files.read(action.path);
+      const patched = applyDiff(before, action.hunks);
+      if (!patched.ok) return `[erro] ${patched.error}`;
+      await context.files.write(action.path, patched.content);
+      return `patch aplicado (${action.hunks.length} hunk(s)).`;
     }
   } catch (error) {
     return `[erro] ${error instanceof Error ? error.message : String(error)}`;

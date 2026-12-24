@@ -568,6 +568,7 @@ export async function runChatTurn(
 
       let lastResult: MissionResult | null = null;
       let delivered: VerifiedFile[] = [];
+      let editCount = 0;
       const budgets = settings.budgets;
       const workspaceFiles = devCoreWorkspace
         ? await devCoreWorkspace.pullFiles()
@@ -602,6 +603,12 @@ export async function runChatTurn(
             codeMaxTokens: budgets.codeMaxTokens,
             contextMaxChars: budgets.contextChars,
             outputMaxChars: budgets.outputChars,
+            verifyEdit: devCoreWorkspace ? async () => {
+              editCount++;
+              if (editCount % 2 !== 0) return "";
+              const checked = await verifyWorkspace(devCoreTarget, await devCoreWorkspace!.pullFiles());
+              return checked.checks > 0 ? checked.text : "";
+            } : undefined,
             shouldStop: () => options.signal?.aborted === true,
             lookupLesson: signature => findLessons(loadLessons(), signature, lessonScope).map(lesson => lesson.method),
             onLesson: lesson => {
