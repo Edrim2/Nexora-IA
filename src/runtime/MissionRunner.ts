@@ -20,7 +20,11 @@ export interface MissionTerminal {
 }
 
 export interface MissionAi {
-  generate(prompt: string, options?: { systemPrompt?: string; maxTokens?: number }): Promise<string>;
+  generate(prompt: string, options?: {
+    systemPrompt?: string;
+    maxTokens?: number;
+    role?: "plan" | "coder";
+  }): Promise<string>;
 }
 
 export interface MissionRepo {
@@ -275,7 +279,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
         `Objetivo: ${goal}${context ? `\n\nContexto do projeto:\n${context}` : ""}\n\nMonte um plano curto de execução (no máximo 5 passos, uma linha cada). Não execute nada.`,
         {
           systemPrompt: "Você é a NEXORA, engenheira de software planejando uma tarefa. Responda em português, direto, sem markdown.",
-          maxTokens: options.planMaxTokens ?? 800
+          maxTokens: options.planMaxTokens ?? 800,
+          role: "plan"
         }
       );
       plan = answer.trim().slice(0, 2000);
@@ -341,7 +346,8 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     try {
       answer = await options.ai.generate(prompt, {
         systemPrompt: options.workspace ? `${MISSION_SYSTEM_PROMPT} ${FILE_TOOLS_PROMPT}` : MISSION_SYSTEM_PROMPT,
-        maxTokens: options.codeMaxTokens ?? (options.workspace ? 4096 : 300)
+        maxTokens: options.codeMaxTokens ?? (options.workspace ? 4096 : 300),
+        role: "coder"
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);

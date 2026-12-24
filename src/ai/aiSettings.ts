@@ -9,6 +9,7 @@ import { OPENCODE_DEFAULT_BASE_URL } from "./OpenCodeEngine.ts";
 import { NexoraCore } from "../core/NexoraCore.ts";
 import { reportStorageError } from "../app/storageEvents.ts";
 import { normalizeTokenBudgets, TOKEN_BUDGET_DEFAULTS, type TokenBudgets } from "../runtime/tokenBudget.ts";
+import { DEFAULT_ROLE_ROUTING, normalizeRoleRouting, type RoleRouting } from "./roleRouting.ts";
 import type { GenerateOptions, GenerateResult } from "./types.ts";
 
 export type AiProviderId = "nexora" | "copilot" | "custom" | "opencode";
@@ -64,6 +65,8 @@ export interface AiSettings {
   terminalAutonomy: boolean;
   /** Orçamento de raciocínio (planos, código, revisão, contexto). */
   budgets: TokenBudgets;
+  /** Modelo/provedor por papel (vazio = herda o padrão). */
+  roles: RoleRouting;
 }
 
 export const DEFAULT_AI_SETTINGS: AiSettings = {
@@ -83,7 +86,8 @@ export const DEFAULT_AI_SETTINGS: AiSettings = {
   opencodeModel: "",
   githubToken: "",
   terminalAutonomy: true,
-  budgets: { ...TOKEN_BUDGET_DEFAULTS }
+  budgets: { ...TOKEN_BUDGET_DEFAULTS },
+  roles: { ...DEFAULT_ROLE_ROUTING }
 };
 
 function clean(value: unknown, fallback: string): string {
@@ -144,6 +148,11 @@ export function normalizeAiSettings(input: Partial<Record<keyof AiSettings, unkn
       input.budgets && typeof input.budgets === "object"
         ? input.budgets as Partial<Record<keyof TokenBudgets, unknown>>
         : {}
+    ),
+    roles: normalizeRoleRouting(
+      input.roles && typeof input.roles === "object"
+        ? input.roles as Partial<Record<keyof RoleRouting, unknown>>
+        : {}
     )
   };
 }
@@ -203,7 +212,8 @@ export function saveAiSettings(input: Partial<Record<keyof AiSettings, unknown>>
   const normalized = normalizeAiSettings({
     ...current,
     ...input,
-    budgets: { ...current.budgets, ...(input.budgets as Partial<Record<keyof TokenBudgets, unknown>> ?? {}) }
+    budgets: { ...current.budgets, ...(input.budgets as Partial<Record<keyof TokenBudgets, unknown>> ?? {}) },
+    roles: { ...current.roles, ...(input.roles as Partial<Record<keyof RoleRouting, unknown>> ?? {}) }
   });
 
   if (storageAvailable()) {

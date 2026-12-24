@@ -3,6 +3,7 @@
  * prompt de sistema com memórias e geração pelo Core. Sem respostas simuladas.
  */
 import { getAiCore, getModelForProvider, loadAiSettings } from "../ai/aiSettings.ts";
+import { generateForRole } from "../ai/roleRouting.ts";
 import type { NexoraCore } from "../core/NexoraCore.ts";
 import type {
   ChatMessage,
@@ -336,7 +337,8 @@ export async function runChatTurn(
           listFiles: () => Object.keys(imported.files),
           readFile: path => linuxVm.readWorkspaceFile(path),
           generateTask: async (file, content, previousTasks) => {
-            const response = await (core ?? getAiCore()).generate(
+            const task = await generateForRole(
+              core ?? getAiCore(), studySettings, "plan",
               [
                 `Analise o arquivo ${file} abaixo e crie UMA tarefa curta, concreta e verificável`,
                 "que um programador executaria nele: escrever um teste, corrigir um bug,",
@@ -348,10 +350,9 @@ export async function runChatTurn(
                 "",
                 content
               ].filter(Boolean).join("\n"),
-              { history: [], maxTokens: 200, temperature: 0.4 },
-              "auto"
+              { history: [], maxTokens: 200, temperature: 0.4 }
             );
-            return response.text;
+            return task;
           },
           runTask: async (task, file) => {
             const missionResult = await runMission({
@@ -374,20 +375,15 @@ export async function runChatTurn(
                 write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
               },
               ai: {
-                generate: async (prompt, missionOptions) => {
-                  const response = await (core ?? getAiCore()).generate(
-                    prompt,
-                    {
-                      history: options.history.map(({ role, content }) => ({ role, content })),
-                      signal: options.signal,
-                      maxTokens: missionOptions?.maxTokens ?? studySettings.budgets.codeMaxTokens,
-                      temperature: 0.2,
-                      systemPrompt: missionOptions?.systemPrompt
-                    },
-                    "auto"
-                  );
-                  return response.text;
-                }
+                generate: async (prompt, missionOptions) => generateForRole(
+                  core ?? getAiCore(), studySettings, missionOptions?.role ?? "coder", prompt,
+                  {
+                    history: options.history.map(({ role, content }) => ({ role, content })),
+                    signal: options.signal,
+                    maxTokens: missionOptions?.maxTokens,
+                    systemPrompt: missionOptions?.systemPrompt
+                  }
+                )
               },
               terminal: createVmMissionTerminal({
                 importRepo: async (owner, repoName) => {
@@ -535,20 +531,15 @@ export async function runChatTurn(
               missionEvents.push(event);
             },
             ai: {
-              generate: async (prompt, missionOptions) => {
-                const response = await (core ?? getAiCore()).generate(
-                  prompt,
-                  {
-                    history: options.history.map(({ role, content }) => ({ role, content })),
-                    signal: options.signal,
-                    maxTokens: missionOptions?.maxTokens ?? budgets.codeMaxTokens,
-                    temperature: 0.2,
-                    systemPrompt: missionOptions?.systemPrompt
-                  },
-                  "auto"
-                );
-                return response.text;
-              }
+              generate: async (prompt, missionOptions) => generateForRole(
+                core ?? getAiCore(), settings, missionOptions?.role ?? "coder", prompt,
+                {
+                  history: options.history.map(({ role, content }) => ({ role, content })),
+                  signal: options.signal,
+                  maxTokens: missionOptions?.maxTokens,
+                  systemPrompt: missionOptions?.systemPrompt
+                }
+              )
             },
             terminal: devCoreTarget
               ? createRunnerTerminal(
@@ -586,19 +577,13 @@ export async function runChatTurn(
           const checked = await verifyWorkspace(devCoreTarget, await devCoreWorkspace!.pullFiles());
           return { ok: checked.ok, text: checked.text, checks: checked.checks };
         } : undefined,
-        review: async deliveredFiles => {
-          const review = await (core ?? getAiCore()).generate(
-            buildDeliveryReviewPrompt(deliveredFiles),
-            {
-              history: [],
-              maxTokens: budgets.reviewMaxTokens,
-              temperature: 0.1,
-              systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
-            },
-            "auto"
-          );
-          return review.text;
-        }
+        review: async deliveredFiles => generateForRole(
+          core ?? getAiCore(), settings, "reviewer", buildDeliveryReviewPrompt(deliveredFiles),
+          {
+            history: [],
+            systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
+          }
+        )
       });
 
       const result = verified.result;
@@ -645,8 +630,8 @@ export async function runChatTurn(
     prompt += `\n\nO app NÃO conseguiu abrir estes endereços, então você não tem o conteúdo deles: ${failures.join("; ")}. Diga isso ao usuário e não descreva o conteúdo.`;
   }
 
-  const result = await (core ?? getAiCore()).generate(
-    prompt,
+  const text = await generateForRole(
+    core ?? getAiCore(), loadAiSettings(), "chat", prompt,
     {
       history: options.history.map(({ role, content }) => ({ role, content })),
       signal: options.signal,
@@ -655,12 +640,10 @@ export async function runChatTurn(
       onEvent: options.onEngineEvent,
       onToken: options.onToken,
       requestPermission: options.requestPermission
-    },
-    // Provedor escolhido nas Configurações (padrão: NEXORA próprio) com fallback real.
-    "auto"
+    }
   );
 
-  return { text: normalizeAssistantText(result.text), sources, failures, kind: "answer" };
+  return { text: normalizeAssistantText(text), sources, failures, kind: "answer" };
 }
 
 

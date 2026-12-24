@@ -575,3 +575,5 @@ button:disabled{opacity:.6}
 .budget-panel summary{cursor:pointer;font-weight:600;color:#dff7ef}
 .budget-panel .field{margin:8px 0 4px}
 .budget-panel input[type=range]{width:100%}
+.role-block{margin:10px 0;padding:8px;border-left:2px solid #7cf7d4}
+.role-block .field{margin:6px 0}

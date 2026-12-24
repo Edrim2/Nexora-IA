@@ -384,6 +384,47 @@ export default function AiSettingsTool() {
       </datalist>
 
       <details className="budget-panel">
+        <summary>Modelos por papel (potência máxima)</summary>
+        <p className="muted small">
+          Deixe vazio para usar o provedor e modelo padrão. Dá para colocar o modelo mais forte
+          no planejador e no revisor, e um modelo rápido de código no executor.
+        </p>
+        {([
+          ["plan", "Planejador", "planProvider", "planModel"],
+          ["coder", "Executor de código", "coderProvider", "coderModel"],
+          ["reviewer", "Revisor da entrega", "reviewerProvider", "reviewerModel"]
+        ] as const).map(([role, label, providerKey, modelKey]) => (
+          <div className="role-block" key={role}>
+            <b className="small">{label}</b>
+            <label className="field">Provedor
+              <select
+                value={draft.roles[providerKey]}
+                onChange={event => patch({
+                  roles: { ...draft.roles, [providerKey]: event.target.value }
+                })}
+              >
+                <option value="">Padrão ({draft.provider})</option>
+                {AI_PROVIDER_OPTIONS.map(option => (
+                  <option key={option.id} value={option.id}>{option.label}</option>
+                ))}
+              </select>
+            </label>
+            <label className="field">Modelo
+              <input
+                value={draft.roles[modelKey]}
+                onChange={event => patch({
+                  roles: { ...draft.roles, [modelKey]: event.target.value }
+                })}
+                placeholder="Vazio = modelo do provedor"
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </label>
+          </div>
+        ))}
+      </details>
+
+      <details className="budget-panel">
         <summary>Orçamento de raciocínio e contexto</summary>
         <p className="muted small">
           Quanto a NEXORA pode pensar e ver de cada vez. Valores maiores ajudam em código
