@@ -253,6 +253,11 @@ export default function AiSettingsTool() {
               spellCheck={false}
             />
           </label>
+          <p className="muted small">
+            Para usar o nexora-1 de verdade, publique o gateway NEXORA CORE (Cloudflare Workers AI ou VPS/Docker)
+            e aponte o endpoint acima para ele. O passo a passo está em server/README.md no repositório Nexora-IA.
+            Sem gateway publicado, o provedor NEXORA não responde e você pode usar GitHub Copilot ou OpenCode.
+          </p>
         </>
       )}
 
