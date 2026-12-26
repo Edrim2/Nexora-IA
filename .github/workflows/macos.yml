@@ -24,7 +24,8 @@ permissions:
 
 jobs:
   build-mac:
-    runs-on: macos-latest
+    # Intel evita a escassez de runners arm64 (macos-latest) que impedia o job de iniciar.
+    runs-on: macos-15-intel
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
