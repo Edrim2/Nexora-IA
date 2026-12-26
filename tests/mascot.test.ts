@@ -138,9 +138,9 @@ test("mascotBounds mantém a mascote e o balão dentro da tela", () => {
     const half = mascotFigureSize(view.width) / 2;
     assert.ok(bounds.maxY + half <= view.height - 120, "não cobre o compositor");
   }
-  assert.equal(mascotFigureSize(360), 78);
-  assert.equal(mascotFigureSize(1024), 96);
-  assert.equal(mascotFigureSize(1440), 112);
+  assert.equal(mascotFigureSize(360), 56);
+  assert.equal(mascotFigureSize(1024), 64);
+  assert.equal(mascotFigureSize(1440), 72);
 });
 
 test("initialMascotPoint e clampMascotPoint respeitam os limites", () => {

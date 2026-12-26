@@ -210,11 +210,11 @@ export function saveMascotVisible(visible: boolean, store?: MascotStore | null):
   } catch { /* armazenamento cheio/bloqueado: preferência só nesta sessão */ }
 }
 
-/** Tamanho visual da mascote em px, alinhado com o CSS (112 / 96 / 78). */
+/** Tamanho visual da mascote em px (pequena, andando em cima da barrinha do chat). */
 export function mascotFigureSize(viewportWidth: number): number {
-  if (viewportWidth <= 680) return 78;
-  if (viewportWidth <= 1180) return 96;
-  return 112;
+  if (viewportWidth <= 680) return 56;
+  if (viewportWidth <= 1180) return 64;
+  return 72;
 }
 
 /** Área onde a mascote pode andar sem cobrir a barra superior, o compositor ou sair da tela. */
