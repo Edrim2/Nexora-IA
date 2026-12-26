@@ -7,6 +7,7 @@ import {
 import { getAiCore, getModelForProvider, loadAiSettings, type AiProviderId } from "./ai/aiSettings.ts";
 import { useAiSettings } from "./ai/useAiSettings.ts";
 import { runChatTurn } from "./chat/chatService.ts";
+import { suggestMemoriesFromTurn } from "./chat/autoMemory.ts";
 import {
   type Conversation, type StoredMessage, conversationToMarkdown, deleteConversation,
   exportConversations, importConversations, loadConversations, newConversationId,
@@ -374,6 +375,12 @@ export default function App() {
           verified: result.verified
         }
       ]);
+
+      // Memória automática: extrai sugestões em segundo plano (não atrasa a
+      // resposta) e deixa pendente para revisão na aba Memória.
+      if (result.kind === "answer" && !content.startsWith("/")) {
+        void suggestMemoriesFromTurn(content, result.text).catch(() => undefined);
+      }
     } catch (err) {
       if (
         controller.signal.aborted ||

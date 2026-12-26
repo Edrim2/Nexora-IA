@@ -10,11 +10,14 @@ import type { CompatibilityResult } from "../compatibility/CompatibilityTypes.ts
 import { backupLocalStorage, clearLocalStorage, listLocalStorage, prettyJson, type StorageItem } from "./localTools.ts";
 import AiSettingsTool from "./AiSettingsTool.tsx";
 import HealthTool from "./HealthTool.tsx";
+import MemoryTool from "./MemoryTool.tsx";
+import { loadPendingSuggestions } from "../storage/autoMemory.ts";
 
-type ToolTab = "ai" | "health" | "device" | "diff" | "json" | "secrets" | "storage";
+type ToolTab = "ai" | "memory" | "health" | "device" | "diff" | "json" | "secrets" | "storage";
 
 const TOOLS: { id: ToolTab; label: string }[] = [
   { id: "ai", label: "IA · Configurações" },
+  { id: "memory", label: "Memória" },
   { id: "health", label: "Conexões" },
   { id: "device", label: "Diagnóstico" },
   { id: "diff", label: "Diff" },
@@ -25,13 +28,19 @@ const TOOLS: { id: ToolTab; label: string }[] = [
 
 export default function Tools() {
   const [tab, setTab] = useState<ToolTab>("ai");
+  const [pendingMemories, setPendingMemories] = useState(() => loadPendingSuggestions().length);
 
   return (
     <div className="tools">
       <div className="studio-tabs">
-        {TOOLS.map(t => <button key={t.id} className={`studio-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>{t.label}</button>)}
+        {TOOLS.map(t => (
+          <button key={t.id} className={`studio-tab ${tab === t.id ? "active" : ""}`} onClick={() => setTab(t.id)}>
+            {t.id === "memory" && pendingMemories > 0 ? `Memória (${pendingMemories})` : t.label}
+          </button>
+        ))}
       </div>
       {tab === "ai" && <AiSettingsTool />}
+      {tab === "memory" && <MemoryTool onPendingChange={setPendingMemories} />}
       {tab === "health" && <HealthTool onOpenAi={() => setTab("ai")} />}
       {tab === "device" && <DeviceTool />}
       {tab === "diff" && <DiffTool />}

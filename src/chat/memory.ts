@@ -55,6 +55,15 @@ export function clearFacts(store: KeyValueStore = defaultStore()): void {
   store.removeItem(MEMORY_STORAGE_KEY);
 }
 
+/** Remove um fato específico da memória do chat. */
+export function removeFact(fact: string, store: KeyValueStore = defaultStore()): string[] {
+  const clean = fact.trim();
+  const next = loadFacts(store).filter(item => item !== clean);
+  if (next.length === 0) store.removeItem(MEMORY_STORAGE_KEY);
+  else store.setItem(MEMORY_STORAGE_KEY, JSON.stringify(next));
+  return next;
+}
+
 export type MemoryCommand =
   | { type: "remember"; fact: string }
   | { type: "forget" };

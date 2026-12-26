@@ -1,6 +1,6 @@
-import { conversationTitle } from "../ai/history";
-import type { ChatMessage } from "../ai/types";
-import { EMPTY_PROFILE, sanitizeProfile, type UserProfile } from "./Profile";
+import { conversationTitle } from "../ai/history.ts";
+import type { ChatMessage } from "../ai/types.ts";
+import { EMPTY_PROFILE, sanitizeProfile, type UserProfile } from "./Profile.ts";
 
 export interface StoredConversation {
   id: string;

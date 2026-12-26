@@ -14,6 +14,9 @@ import type {
 } from "../ai/types.ts";
 import { buildSystemPrompt } from "./nexoraPersona.ts";
 import { clearFacts, loadFacts, parseMemoryCommand, saveFact, type KeyValueStore } from "./memory.ts";
+import { StorageService } from "../storage/StorageService.ts";
+import { buildProfileSystemPrompt } from "../storage/Profile.ts";
+import { loadPendingSuggestions } from "../storage/autoMemory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
 import { normalizeAssistantText } from "./assistantText.ts";
 import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
@@ -276,6 +279,8 @@ export async function runChatTurn(
     const lessons = allLessons.length;
     const recipes = allLessons.filter(lesson => lesson.source === "missao-verificada").length;
     const dataset = datasetSummary(loadStudyDataset());
+    const profile = new StorageService().loadProfile();
+    const pendingMemories = loadPendingSuggestions().length;
     return {
       text: [
         `Provedor: ${settings.provider} · modelo: ${getModelForProvider(settings)}`,
@@ -286,6 +291,7 @@ export async function runChatTurn(
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
         `Lições aprendidas: ${lessons} (${recipes} receita(s) verificada(s))`,
         `Skills instaladas: ${loadSkills().length}`,
+        `Perfil: ${profile.name ? `nome ${profile.name}` : "sem nome"} · ${loadFacts(options.store).length} fato(s) do chat · ${pendingMemories} sugestão(ões) de memória pendente(s)`,
         `Dataset: ${dataset.total} registro(s) · ${dataset.rate}% de sucesso`
       ].join("\n"),
       sources: [], failures: [], kind: "answer"
@@ -814,7 +820,7 @@ export async function runChatTurn(
       signal: options.signal,
       images: turnImages.length > 0 ? turnImages : undefined,
       maxTokens: options.maxTokens,
-      systemPrompt: buildSystemPrompt(loadFacts(options.store), activeSkillContext(message, loadSkills())),
+      systemPrompt: buildChatSystemPrompt(message, loadFacts(options.store), activeSkillContext(message, loadSkills())),
       onEvent: options.onEngineEvent,
       onToken: options.onToken,
       requestPermission: options.requestPermission
@@ -824,6 +830,14 @@ export async function runChatTurn(
   return { text: normalizeAssistantText(text), sources, failures, kind: "answer" };
 }
 
+
+/** System prompt do chat: persona + fatos do chat + perfil (memória automática). */
+export function buildChatSystemPrompt(message: string, facts: readonly string[], skills = ""): string {
+  const base = buildSystemPrompt(facts, skills);
+  const profile = new StorageService().loadProfile();
+  const profilePrompt = buildProfileSystemPrompt(profile);
+  return profilePrompt ? `${base}\n\n${profilePrompt}` : base;
+}
 
 /** Reexportado para compatibilidade com quem importa do chatService. */
 export { resolveDevCoreUrl } from "../runtime/toolchainProbe.ts";
