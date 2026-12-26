@@ -69,6 +69,8 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
+  // Mascote arquivada por enquanto (código/assets guardados para reativar depois).
+  const MASCOT_ENABLED = false;
   const [mascotVisible, setMascotVisible] = useState<boolean>(() => loadMascotVisible());
   const [mascotReaction, setMascotReaction] = useState<MascotExpression | null>(null);
   const [mascotIdleForMs, setMascotIdleForMs] = useState(0);
@@ -963,6 +965,7 @@ export default function App() {
           )}
 
           <div className="top-status">
+            {MASCOT_ENABLED ? (
             <button
               type="button"
               className="mascot-toggle"
@@ -973,6 +976,7 @@ export default function App() {
             >
               {mascotVisible ? <EyeOff size={13} /> : <Eye size={13} />}
             </button>
+            ) : null}
             <i />
             <span>{aiProviderId === "opencode"
               ? "OpenCode mode"
@@ -1031,9 +1035,9 @@ export default function App() {
                       key={index}
                       className={`message-row ${message.role}`}
                     >
-                      <div className={`message-avatar${message.role === "assistant" ? " mascot-frame" : ""}`}>
+                      <div className={`message-avatar${message.role === "assistant" && MASCOT_ENABLED ? " mascot-frame" : ""}`}>
                         {message.role === "assistant"
-                          ? <MascotAvatar size={27} alt="" />
+                          ? (MASCOT_ENABLED ? <MascotAvatar size={27} alt="" /> : <Bot size={17} />)
                           : <Bot size={17} />}
                       </div>
 
@@ -1125,8 +1129,8 @@ export default function App() {
 
                   {loading && (
                     <div className="message-row assistant">
-                      <div className="message-avatar mascot-frame">
-                        <MascotAvatar size={27} alt="" />
+                      <div className={`message-avatar${MASCOT_ENABLED ? " mascot-frame" : ""}`}>
+                        {MASCOT_ENABLED ? <MascotAvatar size={27} alt="" /> : <Bot size={17} />}
                       </div>
 
                       <div className="message-bubble">
@@ -1628,6 +1632,7 @@ export default function App() {
         />
       )}
 
+      {MASCOT_ENABLED ? (
       <NexoraMascot
         state={mascotState}
         expression={mascotExpression}
@@ -1636,6 +1641,7 @@ export default function App() {
         onHide={() => setMascotVisibility(false)}
         onBoop={boopMascot}
       />
+      ) : null}
     </div>
   );
 }

@@ -59,47 +59,9 @@ assert(textarea?.disabled === false, "textarea habilitada no início");
 assert(Boolean(window.document.querySelector(".first-steps")), "checklist de primeiros passos aparece");
 assert(Boolean(window.document.querySelector(".suggestion-row .chip")), "sugestões de iniciante aparecem");
 
-// Mascote (ociosa andando pela barrinha): sem balão enquanto calma.
-const mascotFloat = window.document.querySelector(".mascot-float");
-assert(Boolean(mascotFloat), "mascote flutuante aparece");
-assert(mascotFloat?.getAttribute("data-state") === "idle", "mascote começa ociosa");
-assert(!window.document.querySelector(".mascot-bubble"), "sem balão enquanto ociosa e calma");
-assert(Boolean(window.document.querySelector(".mascot-figure img")), "imagem do mascote carregada");
-const mascotToggle = window.document.querySelector(".top-status .mascot-toggle");
-assert(Boolean(mascotToggle), "botão de esconder/mostrar mascote existe");
-
-// Clique anima (feliz) e o balão aparece; esconder pelo balão, persistir, mostrar pela barra.
-window.document.querySelector(".mascot-figure")?.click();
-await new Promise(r => setTimeout(r, 150));
-assert(Boolean(window.document.querySelector(".mascot-bubble")), "balão aparece ao interagir");
-window.document.querySelector(".mascot-hide")?.click();
-await new Promise(r => setTimeout(r, 120));
-assert(!window.document.querySelector(".mascot-float"), "mascote some ao esconder");
-assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "0", "preferência de esconder é salva");
-mascotToggle?.click();
-await new Promise(r => setTimeout(r, 120));
-const mascotShown = window.document.querySelector(".mascot-float");
-assert(Boolean(mascotShown), "mascote volta ao mostrar");
-assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "preferência de mostrar é salva");
-
-// A mascote fica sentada na barrinha do chat (sem andar) e reage ao clique.
-await new Promise(r => setTimeout(r, 4300)); // deixa a reação do clique expirar -> calma
-const mascotCalm = window.document.querySelector(".mascot-float");
-assert(Boolean(mascotCalm?.getAttribute("style")?.includes("left:")), "mascote tem posição na barrinha");
-assert(mascotCalm?.getAttribute("data-walking") === "false", "mascote fica sentada (sem andar)");
-assert(mascotCalm?.getAttribute("data-model") === "v2", "mascote usa o modelo V2 corpo inteiro");
-assert(Boolean(mascotCalm?.querySelector(".mascot-shadow")), "sombra da mascote presente");
-assert(mascotCalm?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
-window.document.querySelector(".mascot-figure")?.click();
-await new Promise(r => setTimeout(r, 150));
-const mascotHappy = window.document.querySelector(".mascot-float");
-assert(mascotHappy?.getAttribute("data-expression") === "happy", "clique deixa a mascote feliz");
-assert(mascotHappy?.getAttribute("data-expression-sprite") === "happy", "reação usa sprite V2 de corpo inteiro");
-const happyImgSrc = mascotHappy?.querySelector(".mascot-figure img")?.getAttribute("src") ?? "";
-assert(happyImgSrc.startsWith("data:image/") || happyImgSrc.includes("expr-happy"), "imagem V2 da mascote carregada na reação");
-assert(mascotHappy?.getAttribute("data-walking") === "false", "mascote continua parada durante a expressão");
-assert(Boolean(mascotHappy?.querySelector(".mascot-fx")), "expressão feliz mostra efeitos");
-assert(/Eba|feliz|Adorei/.test(window.document.querySelector(".mascot-bubble")?.textContent ?? ""), "balão muda com a expressão");
+// Mascote arquivada por enquanto (código/assets guardados para reativar depois).
+assert(!window.document.querySelector(".mascot-float"), "mascote arquivada (não renderiza)");
+assert(!window.document.querySelector(".top-status .mascot-toggle"), "toggle da mascote arquivado");
 
 // Digita como um usuário (setter nativo + evento input, o que o React escuta).
 const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
@@ -117,8 +79,8 @@ await new Promise(r => setTimeout(r, 500));
 const bubbles = [...window.document.querySelectorAll(".message-bubble")].map(el => el.textContent ?? "");
 assert(bubbles.some(text => text.includes("olá NEXORA")), "mensagem do usuário aparece");
 assert(bubbles.some(text => text.includes("Resposta de teste da NEXORA")), "resposta da IA aparece");
-assert(Boolean(window.document.querySelector(".message-avatar.mascot-frame .mascot-avatar")), "avatar do mascote nas respostas");
-assert(window.document.querySelector(".mascot-float")?.getAttribute("data-state") === "idle", "mascote volta a ociosa depois da resposta");
+assert(!window.document.querySelector(".message-avatar.mascot-frame .mascot-avatar"), "avatar da mascote arquivado nas respostas");
+assert(!window.document.querySelector(".mascot-float"), "mascote continua arquivada depois da resposta");
 // A memória automática faz uma chamada extra em segundo plano depois de cada
 // resposta (prompt de extração); ela não conta como mensagem do chat.
 const chatCalls = () => calls.filter(c =>
