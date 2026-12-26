@@ -4,6 +4,13 @@ import walkSide1Url from "../../assets/mascot/walk-side-1.png";
 import walkSide2Url from "../../assets/mascot/walk-side-2.png";
 import walkSide3Url from "../../assets/mascot/walk-side-3.png";
 import walkSide4Url from "../../assets/mascot/walk-side-4.png";
+import sit1Url from "../../assets/mascot/sit-r1-c2.png";
+import sit2Url from "../../assets/mascot/sit-r2-c2.png";
+import sit3Url from "../../assets/mascot/sit-r3-c2.png";
+import sit4Url from "../../assets/mascot/sit-r4-c2.png";
+import sit5Url from "../../assets/mascot/sit-r5-c2.png";
+import sit6Url from "../../assets/mascot/sit-r6-c2.png";
+import sit7Url from "../../assets/mascot/sit-r7-c2.png";
 import exprConfusedUrl from "../../assets/mascot/expr-confused.png";
 import exprCryingUrl from "../../assets/mascot/expr-crying.png";
 import exprExcitedUrl from "../../assets/mascot/expr-excited.png";
@@ -27,8 +34,12 @@ import {
   type MascotState
 } from "./mascot.ts";
 
-/** Modelo atual (V2, estilo 2.5D): parada usa o sprite frontal calmo do pack. */
-const IDLE_FRONT_URL = exprSmugUrl;
+/** Modelo atual (V2, estilo 2.5D): sentada na barrinha do chat. */
+const IDLE_FRONT_URL = sit1Url;
+
+/** Animação sentada (pack Sentada V2) — loop suave na barrinha. */
+const SIT_FRAMES = [sit1Url, sit2Url, sit3Url, sit4Url, sit5Url, sit6Url, sit7Url];
+const SIT_FRAME_MS = 420;
 
 /** Frames do ciclo de caminhada lateral (passada/passagem), olhando para a esquerda. */
 const WALK_SIDE_FRAMES = [walkSide1Url, walkSide2Url, walkSide3Url, walkSide4Url];
@@ -215,8 +226,11 @@ export function NexoraMascot({
   const pointRef = useRef<MascotPoint>({ x: position.x, y: position.y });
   const motionRef = useRef<Motion | null>(null);
   const timerRef = useRef<number | null>(null);
-  const walking = state === "idle" && expression === "calm" && !reducedMotion && visible;
+  // Modo sentado: fica parada na barrinha do chat (animações vêm do pack do usuário).
+  const walking = false;
+  void reducedMotion;
   const [walkFrame, setWalkFrame] = useState(0);
+  const [sitFrame, setSitFrame] = useState(0);
   // `stepping` = de fato se movendo (não é a pausa entre passos): fora do
   // passo, as pernas congelam na pose de passagem em vez de ciclar paradas.
   const [stepping, setStepping] = useState(false);
@@ -231,6 +245,16 @@ export function NexoraMascot({
     );
     return () => window.clearInterval(id);
   }, [walking, stepping]);
+
+  // Animação sentada (pack V2): loop suave enquanto está parada na barrinha.
+  useEffect(() => {
+    if (!visible || walking) return;
+    const id = window.setInterval(
+      () => setSitFrame(current => (current + 1) % SIT_FRAMES.length),
+      SIT_FRAME_MS
+    );
+    return () => window.clearInterval(id);
+  }, [visible, walking]);
 
   useEffect(() => {
     const onResize = () => {
@@ -349,7 +373,7 @@ export function NexoraMascot({
     ? WALK_SIDE_FRAMES[stepping ? walkFrame % WALK_SIDE_FRAMES.length : 1]
     : exprSprite
       ? EXPR_SRC[exprSprite]
-      : IDLE_FRONT_URL;
+      : SIT_FRAMES[sitFrame % SIT_FRAMES.length];
 
   return (
     <aside

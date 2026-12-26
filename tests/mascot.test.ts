@@ -239,7 +239,7 @@ test("pack de expressões mapeia cada reação da NEXORA para um sprite", () => 
   assert.ok(mascot.includes("data-expression-sprite={exprSprite ?? \"\"}"));
 });
 
-test("mascote V2 (corpo inteiro, 2.5D) anda só na barrinha do chat e reage sem zoom", () => {
+test("mascote V2 (corpo inteiro, 2.5D) fica sentada na barrinha do chat e reage sem zoom", () => {
   const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");

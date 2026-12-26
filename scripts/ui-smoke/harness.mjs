@@ -82,26 +82,14 @@ const mascotShown = window.document.querySelector(".mascot-float");
 assert(Boolean(mascotShown), "mascote volta ao mostrar");
 assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "preferência de mostrar é salva");
 
-// A mascote anda pela barrinha quando ociosa (frames do ciclo) e reage ao clique.
+// A mascote fica sentada na barrinha do chat (sem andar) e reage ao clique.
 await new Promise(r => setTimeout(r, 4300)); // deixa a reação do clique expirar -> calma
 const mascotCalm = window.document.querySelector(".mascot-float");
-assert(Boolean(mascotCalm?.getAttribute("style")?.includes("left:")), "mascote tem posição livre na tela");
-assert(mascotCalm?.getAttribute("data-walking") === "true", "mascote anda quando ociosa");
+assert(Boolean(mascotCalm?.getAttribute("style")?.includes("left:")), "mascote tem posição na barrinha");
+assert(mascotCalm?.getAttribute("data-walking") === "false", "mascote fica sentada (sem andar)");
 assert(mascotCalm?.getAttribute("data-model") === "v2", "mascote usa o modelo V2 corpo inteiro");
 assert(Boolean(mascotCalm?.querySelector(".mascot-shadow")), "sombra da mascote presente");
 assert(mascotCalm?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
-const walkFrameA = mascotCalm?.getAttribute("data-walk-frame");
-let walkFrameB = walkFrameA;
-let sawStepping = false;
-for (let attempt = 0; attempt < 12; attempt++) {
-  await new Promise(r => setTimeout(r, 400));
-  const el = window.document.querySelector(".mascot-float");
-  walkFrameB = el?.getAttribute("data-walk-frame");
-  if (el?.getAttribute("data-stepping") === "true") sawStepping = true;
-  if (walkFrameA !== walkFrameB) break;
-}
-assert(sawStepping, "mascote entra em passo de fato (pernas só se mexem andando)");
-assert(walkFrameA !== walkFrameB && walkFrameB !== "-1", "ciclo de caminhada avança os frames");
 window.document.querySelector(".mascot-figure")?.click();
 await new Promise(r => setTimeout(r, 150));
 const mascotHappy = window.document.querySelector(".mascot-float");
@@ -109,7 +97,7 @@ assert(mascotHappy?.getAttribute("data-expression") === "happy", "clique deixa a
 assert(mascotHappy?.getAttribute("data-expression-sprite") === "happy", "reação usa sprite V2 de corpo inteiro");
 const happyImgSrc = mascotHappy?.querySelector(".mascot-figure img")?.getAttribute("src") ?? "";
 assert(happyImgSrc.startsWith("data:image/") || happyImgSrc.includes("expr-happy"), "imagem V2 da mascote carregada na reação");
-assert(mascotHappy?.getAttribute("data-walking") === "false", "mascote para durante a expressão");
+assert(mascotHappy?.getAttribute("data-walking") === "false", "mascote continua parada durante a expressão");
 assert(Boolean(mascotHappy?.querySelector(".mascot-fx")), "expressão feliz mostra efeitos");
 assert(/Eba|feliz|Adorei/.test(window.document.querySelector(".mascot-bubble")?.textContent ?? ""), "balão muda com a expressão");
 
