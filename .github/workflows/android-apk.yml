@@ -171,9 +171,18 @@ jobs:
           TAG="${GITHUB_REF_NAME}"
           APK="android/app/build/outputs/apk/debug/app-debug.apk"
           NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
-              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          cd android/app/build/outputs/apk/debug
+          sha256sum app-debug.apk > SHA256SUMS-android.txt
+          cd "$GITHUB_WORKSPACE"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
           fi
+          for attempt in $(seq 1 20); do
+            if gh release upload "$TAG" "$APK" "android/app/build/outputs/apk/debug/SHA256SUMS-android.txt" --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Não foi possível anexar o APK à release $TAG." >&2
+          exit 1

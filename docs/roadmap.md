@@ -70,20 +70,23 @@ Objetivo: o app instalar, abrir e conversar sem erro bobo em qualquer sistema.
 Objetivo: uma **mesma versão** baixável em todas as plataformas na página de
 Releases, com instalação testada fora da máquina do autor.
 
-Status: workflows criados (`macos.yml`, `linux.yml`, `web-build.yml`,
-`android-release.yml` assinado e checksums no `windows-exe.yml`), `base: './'`
-no Vite para o app empacotado não abrir tela branca, e guia completo em
-[`publicacao.md`](publicacao.md). **Pendente**: executar os workflows no
-GitHub Actions e preencher o checklist de smoke tests por plataforma em
+Status: workflows ajustados e disparados por tag `V*` (`macos.yml`,
+`linux.yml`, `web-build.yml`, `desktop-exe.yml`, `android-apk.yml`), todos
+usando `--config electron/electron-builder.yml`, saída em `release/` e
+`SHA256SUMS-*.txt`; `base: './'` no Vite para o app empacotado não abrir tela
+branca; guia completo em [`publicacao.md`](publicacao.md). O build Windows
+passou a usar `npmRebuild: false` para contornar a falha do `@electron/rebuild`
+no runner `windows-2025-vs2026`. **Pendente**: executar os workflows no GitHub
+Actions e preencher o checklist de smoke tests por plataforma em
 `publicacao.md` (nada está marcado como testado ainda).
 
 | Plataforma | Build | O que falta hoje |
 |---|---|---|
-| Android | APK release (universal, todos os ABIs) | Assinar (keystore via secrets), `assembleRelease` no workflow |
-| Windows | Instalador NSIS + portable x64 (workflow já existe) | Ícone, teste de instalação limpa |
-| macOS | DMG + ZIP **universal** (Intel + Apple Silicon) | Workflow novo em `macos-latest` com `electron-builder --mac` |
+| Android | APK debug publicado pela tag | Smoke test no aparelho; AAB release assinado aguarda secrets |
+| Windows | Instalador NSIS + portable x64 (`desktop-exe.yml`) | Confirmar build verde no Actions e teste de instalação limpa |
+| macOS | DMG + ZIP **universal** (Intel + Apple Silicon) | Confirmar build verde no Actions e teste em máquina real |
 | Web | Pasta `dist/` estática | Testar caminhos de asset fora da raiz (`base` do Vite) |
-| Linux | AppImage + `.deb` | Workflow criado junto; estabiliza depois de Win/Mac/Android |
+| Linux | AppImage + `.deb` | Confirmar build verde no Actions e teste em distro real |
 
 Cuidados honestos de publicação:
 
@@ -208,25 +211,33 @@ migrações remotas e deploy — precisa da conta/credenciais do autor.
 
 Objetivo: transformar placeholder em recurso, do mais barato ao mais caro.
 
-Status: **item 1 (aba GitHub somente-leitura) implementado** — meus
-repositórios do token (`listMyRepos` novo), busca pública de repos, árvore
-recursiva com filtro e visualizador de arquivo com copiar; `GitHubService`
-corrigido para decodificar base64 como UTF-8 (acentos não viram mojibake).
-Testado com mock (auth/UTF-8/listagem) e busca pública real sem token;
-falta o smoke test com token real. Itens 2–4 (Studio com escrita, Pesquisa
-e agentes) seguem pendentes, nessa ordem.
+Status: **itens 1–4 implementados e testados em Node**. GitHub somente-leitura
+(`listMyRepos`, busca pública, árvore e visualizador UTF-8) na aba GitHub;
+Studio com edição de arquivo local ou remoto e "Salvar no GitHub…" com diff,
+checkbox de autorização e `push({ authorized: true })` de um arquivo só;
+Pesquisa com SearXNG configurável; chat com `/pesquisar` (e “pesquise sobre…”,
+“busque na web…”) que busca, lê as primeiras páginas, responde citando as
+fontes e mostra links clicáveis; Memória automática com sugestões revisáveis
+(aba Memória) e `/lembrar`; imagens com salvar/compartilhar/editar/reutilizar;
+**agentes com ferramentas** (`code`, `github`, `research`) na aba Agentes,
+uma ação por vez e confirmação explícita antes de executar cada ferramenta.
+Falta apenas o smoke test manual com token real do GitHub e SearXNG externo.
 
 1. **Aba GitHub** (barata, serviço pronto): listar repos do token, abrir
    arquivo, ver árvore — tudo com `GitHubService` atual, sem escrita ainda.
+   **Feito**, e evoluído com o Studio na sequência.
 2. **Studio mínimo**: abrir/editar arquivo do GitHub e salvar com
    `putFile`/`commitFiles` (já implementados no serviço). Editor local de
    arquivos fica para depois de o IPC `dialog:openFile` do Electron ser usado.
+   **Feito**: árvore remota, editor, diff e commit de um arquivo com confirmação.
 3. **Pesquisa**: só depois de escolher a fonte (busca gratuita/self-hosted,
    ex.: SearXNG) — não inventar "pesquisa com IA" sem fonte real.
+   **Feito**: SearXNG na aba Pesquisa e `/pesquisar` no chat com fontes citadas.
 4. **Agentes**: só após memória (Sprint 4) e ferramentas (esta sprint):
    agente = system prompt + lista de ferramentas chamadas pelo modelo, um de
    cada vez (`code`, `github`, `research`), sempre com confirmação do usuário
-   para ação de escrita.
+   para ação de escrita. **Feito**: aba Agentes com code, github e research,
+   confirmação por ferramenta e workspace local para o agente de código.
 5. Critério de pronto por item: funciona de ponta a ponta com token real, sem
    tela "em breve".
 

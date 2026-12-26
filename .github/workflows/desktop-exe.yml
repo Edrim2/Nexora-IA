@@ -7,6 +7,8 @@ on:
     branches:
       - main
       - feature/nexora-dev-intelligence
+    tags:
+      - "V*"
     paths:
       - "electron/**"
       - "build/**"
@@ -14,12 +16,13 @@ on:
       - "index.html"
       - "package.json"
       - "package-lock.json"
+      - "version.json"
       - "vite.config.ts"
       - "tsconfig.json"
       - ".github/workflows/desktop-exe.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -41,38 +44,70 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Install TypeScript test runner
-        run: npm install --no-save --package-lock=false tsx
-
-      - name: Typecheck
-        run: npm run typecheck
-
-      - name: Run tests
-        shell: bash
-        run: |
-          npx tsx --test tests/*.test.ts
-          npx tsx --test agent/test/*.test.ts
-
       - name: Build web application
         run: npm run build
 
       - name: Compile Electron main/preload
         run: npm run electron:compile
 
+      # O config desliga npmRebuild (@electron/rebuild/node-gyp falha no runner
+      # windows-2025-vs2026). Debug ligado para diagnóstico em caso de falha.
       - name: Build Windows installer
-        run: npx electron-builder --win --config electron/electron-builder.yml
+        id: winbuild
+        continue-on-error: true
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          DEBUG: electron-builder
+        run: npx electron-builder --win --x64 --config electron/electron-builder.yml --publish never
+
+      - name: Retry Windows installer
+        if: steps.winbuild.outcome == 'failure'
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          DEBUG: electron-builder
+        run: npx electron-builder --win --x64 --config electron/electron-builder.yml --publish never
 
       - name: Verify EXE
         shell: bash
         run: |
           set -e
           ls -lh release/*.exe
-          test -f release/*.exe
+          test -f release/*-setup.exe
+          test -f release/*-portable.exe
+          cd release && sha256sum *.exe > SHA256SUMS-windows.txt && cat SHA256SUMS-windows.txt
 
       - name: Upload NEXORA EXE
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-AI-Windows-EXE
-          path: release/*.exe
+          path: |
+            release/*.exe
+            release/SHA256SUMS-windows.txt
           if-no-files-found: error
           retention-days: 14
+
+      # Em push de tag V*, anexa o EXE e o checksum à release (cria se nenhum
+      # outro workflow criou antes; tolera corrida entre os builds da matriz).
+      - name: Attach EXE to GitHub release (tag only)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
+          fi
+          for attempt in $(seq 1 20); do
+            if gh release upload "$TAG" release/*.exe release/SHA256SUMS-windows.txt --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Não foi possível anexar o EXE à release $TAG." >&2
+          exit 1

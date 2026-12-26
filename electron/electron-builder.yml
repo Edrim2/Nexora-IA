@@ -13,18 +13,28 @@ files:
   - build/icon.png
   - package.json
   # O renderer já vem empacotado pelo Vite e o main só usa APIs do Electron/Node.
-  # Não precisamos arrastar node_modules (React/Capacitor) para dentro do EXE.
+  # Não precisamos arrastar node_modules (React/Capacitor) para dentro do pacote.
   - "!node_modules/**/*"
 
 asar: true
+
+# Nenhuma dependência nativa precisa ser recompilada (o main só usa APIs do
+# Electron/Node). Pular o @electron/rebuild evita o node-gyp falhar no runner
+# windows-2025-vs2026 por não reconhecer o Visual Studio 2026.
+npmRebuild: false
+nodeGypRebuild: false
+buildDependenciesFromSource: false
 
 win:
   target:
     - target: nsis
       arch:
         - x64
+    - target: portable
+      arch:
+        - x64
   icon: build/icon.ico
-  artifactName: ${productName}-${version}-setup.${ext}
+  artifactName: Nexora-IA-${version}-win-${arch}.${ext}
 
 nsis:
   oneClick: false
@@ -35,3 +45,48 @@ nsis:
   createStartMenuShortcut: true
   shortcutName: Nexora IA
   deleteAppDataOnUninstall: false
+  artifactName: Nexora-IA-${version}-setup.${ext}
+
+portable:
+  artifactName: Nexora-IA-${version}-portable.${ext}
+
+mac:
+  target:
+    - target: dmg
+      arch:
+        - universal
+    - target: zip
+      arch:
+        - universal
+  icon: build/icon.png
+  category: public.app-category.productivity
+  # Build público sem certificado Apple: assinatura desligada de propósito.
+  identity: null
+  hardenedRuntime: false
+  gatekeeperAssess: false
+  artifactName: Nexora-IA-${version}-mac-${arch}.${ext}
+
+dmg:
+  artifactName: Nexora-IA-${version}-mac-${arch}.${ext}
+
+linux:
+  target:
+    - target: AppImage
+      arch:
+        - x64
+    - target: deb
+      arch:
+        - x64
+  icon: build/icon.png
+  category: Utility
+  synopsis: NEXORA AI — chat, agentes e desenvolvimento no dispositivo
+  description: NEXORA AI — chat com IA, memória, pesquisa, agentes com ferramentas e desenvolvimento no dispositivo.
+  maintainer: Edrim2 <Edrim2@users.noreply.github.com>
+  vendor: Edrim2
+  artifactName: Nexora-IA-${version}-linux-${arch}.${ext}
+
+appImage:
+  artifactName: Nexora-IA-${version}-linux-${arch}.${ext}
+
+deb:
+  artifactName: Nexora-IA-${version}-linux-${arch}.${ext}

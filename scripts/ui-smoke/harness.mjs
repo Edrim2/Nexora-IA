@@ -75,7 +75,12 @@ await new Promise(r => setTimeout(r, 500));
 const bubbles = [...window.document.querySelectorAll(".message-bubble")].map(el => el.textContent ?? "");
 assert(bubbles.some(text => text.includes("olá NEXORA")), "mensagem do usuário aparece");
 assert(bubbles.some(text => text.includes("Resposta de teste da NEXORA")), "resposta da IA aparece");
-const chatCalls = () => calls.filter(c => c.url.includes("fake.example"));
+// A memória automática faz uma chamada extra em segundo plano depois de cada
+// resposta (prompt de extração); ela não conta como mensagem do chat.
+const chatCalls = () => calls.filter(c =>
+  c.url.includes("fake.example") &&
+  !String(c.body ?? "").includes("extraia NO MÁXIMO 3 memórias")
+);
 assert(chatCalls().length === 1 && chatCalls()[0].url === "https://fake.example/api/chat", `chamou o provedor configurado (${calls.map(c => c.url).join(", ")})`);
 assert(textarea.disabled === false, "textarea volta a funcionar depois da resposta");
 assert(!window.document.querySelector(".chat-error"), "sem erro visível no chat");

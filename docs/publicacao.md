@@ -3,24 +3,34 @@
 Guia de como gerar e publicar uma versão do NEXORA-IA (projeto autoral do
 Edrim2, licença MIT) para qualquer pessoa: Android, Windows, Mac, Linux e web.
 
-Status da Sprint 2: **workflows criados; falta executar no GitHub Actions e
-preencher o checklist de smoke tests abaixo.** Não marcar uma plataforma
-como "testada" sem rodar o checklist nela.
+Status da Sprint 2: **workflows prontos e disparados por tag `V*`**. O APK
+debug já é publicado na release; Windows/macOS/Linux/web anexam seus artefatos
+na mesma release. Falta rodar o checklist de smoke tests abaixo em cada
+plataforma. Não marcar uma plataforma como "testada" sem rodar o checklist nela.
 
 ## Matriz de builds
 
-| Plataforma | Workflow | Como disparar | Artefato |
-|---|---|---|---|
-| Android (debug) | `android-apk.yml` | push em `src/**`, `native/**` etc. | `NEXORA-AI-APK` (app-debug.apk) |
-| Android (release assinado) | `android-release.yml` | manual (`workflow_dispatch`) | `Nexora-AI-APK-Release-v<versao>` + `SHA256SUMS.txt` |
-| Windows | `windows-exe.yml` | push na `main` ou manual | `Nexora-AI-Windows` (instalador NSIS + portable) + somas |
-| macOS | `macos.yml` | push filtrado ou manual | `Nexora-AI-macOS` (DMG + ZIP **universal**: Intel e Apple Silicon) + somas |
-| Linux | `linux.yml` | push filtrado ou manual | `Nexora-AI-Linux` (AppImage + .deb) + somas |
-| Web | `web-build.yml` | push filtrado ou manual | `Nexora-AI-Web-v<versao>` (pasta `dist/`) |
+Todos os workflows rodam em push de tag `V*` e publicam na mesma GitHub
+Release (cada um cria a release se ainda não existir) e também aceitam
+`workflow_dispatch` manual.
+
+| Plataforma | Workflow | Artefato na release |
+|---|---|---|
+| Android (debug) | `android-apk.yml` | `app-debug.apk` + `SHA256SUMS-android.txt` |
+| Android (release assinado) | `android-release.yml` | `Nexora-AI-APK-Release-v<versao>` + `SHA256SUMS.txt` (manual; exige secrets) |
+| Windows | `desktop-exe.yml` | `Nexora-IA-<versao>-setup.exe` (NSIS) + `Nexora-IA-<versao>-portable.exe` + `SHA256SUMS-windows.txt` |
+| macOS | `macos.yml` | `Nexora-IA-<versao>-mac-universal.dmg` + `.zip` (Intel + Apple Silicon) + `SHA256SUMS-macos.txt` |
+| Linux | `linux.yml` | `Nexora-IA-<versao>-linux-x64.AppImage` + `.deb` + `SHA256SUMS-linux.txt` |
+| Web | `web-build.yml` | `Nexora-AI-<versao>-web.zip` + `SHA256SUMS-web.txt` + artefato `dist/` |
 
 Os instaladores desktop saem **sem assinatura** por enquanto (sem certificado
 pago da Apple/Microsoft). Os avisos abaixo são esperados — a release explica
 isso em vez de fingir que não acontece.
+
+Para gerar localmente na sua máquina (o build web + compilação do Electron já
+são feitos pelos scripts): `npm run electron:build` (Windows),
+`npm run electron:build:mac` (macOS) e `npm run electron:build:linux` (Linux).
+Os arquivos saem em `release/`.
 
 ## Android release: gerar a chave uma única vez
 
@@ -143,11 +153,11 @@ caminho configurado nas Configurações.
 
 ## Processo de release (resumo)
 
-1. Subir `version` no `package.json` (fonte única) e atualizar o
-   `version.json` da raiz (notas + URL da release).
-2. Disparar os workflows (Android release é manual; os outros também podem).
+1. Subir a versão nos três lugares (`package.json`, `src/runtime/updateCheck.ts`
+   e `version.json` com notas + URL da release).
+2. Enviar a branch e a tag `V<versao>` (ex.: `V1.0.32`). Os workflows Android,
+   Windows, macOS, Linux e web rodam na tag e anexam os artefatos na mesma
+   GitHub Release.
 3. Baixar os artefatos, rodar o smoke test por plataforma e preencher a
-   tabela acima.
-4. Criar a Release no GitHub com tag `v<versao>`, anexando os arquivos e os
-   `SHA256SUMS.txt`, com notas em português incluindo as instruções de
-   instalação desta página.
+   tabela acima (secrets de assinatura são opcionais e só valem para o AAB).
+4. Conferir a release e os checksums `SHA256SUMS-*.txt` anexados.

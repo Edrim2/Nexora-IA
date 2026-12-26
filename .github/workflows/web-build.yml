@@ -3,28 +3,35 @@ name: Web build
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches:
+      - main
+      - feature/nexora-dev-intelligence
+    tags:
+      - "V*"
     paths:
       - "src/**"
       - "index.html"
       - "vite.config.ts"
       - "package.json"
       - "package-lock.json"
+      - "version.json"
       - ".github/workflows/web-build.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-web:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
+          cache-dependency-path: package-lock.json
 
       - name: Read version
         id: version
@@ -42,3 +49,32 @@ jobs:
           path: dist
           if-no-files-found: error
           retention-days: 30
+
+      - name: Package web zip + checksum
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          (cd dist && zip -rq "../release/Nexora-AI-${{ steps.version.outputs.version }}-web.zip" .)
+          (cd release && sha256sum *.zip > SHA256SUMS-web.txt && cat SHA256SUMS-web.txt)
+
+      - name: Attach web build to GitHub release (tag only)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
+          fi
+          for attempt in $(seq 1 20); do
+            if gh release upload "$TAG" release/*.zip release/SHA256SUMS-web.txt --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Não foi possível anexar o build web à release $TAG." >&2
+          exit 1

@@ -1,6 +1,6 @@
-# NEXORA AI — Desktop (Windows .exe)
+# NEXORA AI — Desktop (Windows .exe, macOS e Linux)
 
-Este documento descreve o modo desktop via **Electron**. Ele **não é um porte nativo** nem um clone de outro assistente: é a mesma interface React/Vite do NEXORA AI empacotada como aplicativo Windows, com isolamento de processo e sem Node no renderer.
+Este documento descreve o modo desktop via **Electron**. Ele **não é um porte nativo** nem um clone de outro assistente: é a mesma interface React/Vite do NEXORA AI empacotada como aplicativo desktop (Windows, macOS e Linux), com isolamento de processo e sem Node no renderer.
 
 ## Requisitos
 
@@ -32,19 +32,24 @@ O comando:
 
 O renderer abre DevTools automaticamente quando não está empacotado.
 
-## Gerar o instalador Windows
+## Gerar os instaladores desktop
 
 ```bash
-npm run electron:build
+npm run electron:build        # Windows: instalador NSIS + portable (x64)
+npm run electron:build:mac    # macOS: DMG + ZIP universal (Intel + Apple Silicon)
+npm run electron:build:linux  # Linux: AppImage + .deb (x64)
 ```
 
-Saída esperada:
+Saída esperada em `release/`:
 
 ```text
-release/Nexora IA-0.1.0-setup.exe
+Nexora-IA-<versao>-setup.exe
+Nexora-IA-<versao>-portable.exe
+Nexora-IA-<versao>-mac-universal.dmg / .zip
+Nexora-IA-<versao>-linux-x64.AppImage / .deb
 ```
 
-Para gerar apenas a pasta desempacotada (mais rápido, útil para diagnóstico):
+Para gerar apenas a pasta desempacotada do Windows (mais rápido, útil para diagnóstico):
 
 ```bash
 npm run electron:build:dir
@@ -52,16 +57,31 @@ npm run electron:build:dir
 
 Saída: `release/win-unpacked/`.
 
-## Pelo GitHub Actions (recomendado se você não tem Windows)
+O config fica em `electron/electron-builder.yml` e é usado por todos os
+workflows (`--config electron/electron-builder.yml`). Ele define
+`npmRebuild: false`: o app não tem dependências nativas para recompilar e
+isso evita o `@electron/rebuild`/`node-gyp` falhar no runner
+`windows-2025-vs2026` (que ainda não é detectado pelo node-gyp embutido).
 
-Workflow: [`.github/workflows/desktop-exe.yml`](../.github/workflows/desktop-exe.yml)
+## Pelo GitHub Actions (recomendado se você não tem a plataforma)
 
-1. Envie a branch (nunca `main` sem autorização explícita).
-2. Abra **Actions → Build NEXORA AI EXE → Run workflow**.
-3. Selecione a branch correta.
-4. Baixe o artefato **`NEXORA-AI-Windows-EXE`**.
+Workflows:
 
-O workflow roda em `windows-latest`, executa typecheck, testes, build web, compilação Electron e `electron-builder --win`.
+- Windows: [`.github/workflows/desktop-exe.yml`](../.github/workflows/desktop-exe.yml)
+- macOS: [`.github/workflows/macos.yml`](../.github/workflows/macos.yml)
+- Linux: [`.github/workflows/linux.yml`](../.github/workflows/linux.yml)
+- Web: [`.github/workflows/web-build.yml`](../.github/workflows/web-build.yml)
+
+1. Envie a branch (nunca `main` sem autorização explícita) e a tag `V<versao>`.
+2. Abra **Actions → workflow desejado → Run workflow** (ou aguarde o push da tag).
+3. Baixe o artefato (`NEXORA-AI-Windows-EXE`, `Nexora-AI-macOS`,
+   `Nexora-AI-Linux`, `Nexora-AI-Web-v<versao>`) ou baixe direto da GitHub
+   Release, onde cada workflow anexa seus arquivos + `SHA256SUMS-*.txt`.
+
+O workflow do Windows roda em `windows-latest`: `npm ci`, `npm run build`,
+`npm run electron:compile` e
+`npx electron-builder --win --x64 --config electron/electron-builder.yml --publish never`
+(com uma segunda tentativa automática em caso de falha transitória).
 
 ## O que foi ajustado em relação ao rascunho inicial
 
