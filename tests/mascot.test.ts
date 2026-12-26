@@ -239,16 +239,19 @@ test("pack de expressões mapeia cada reação da NEXORA para um sprite", () => 
   assert.ok(mascot.includes("data-expression-sprite={exprSprite ?? \"\"}"));
 });
 
-test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
+test("mascote V2 (corpo inteiro, 2.5D) anda só na barrinha do chat e reage sem zoom", () => {
   const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
-  const png = readFileSync(
-    new URL("../assets/a_high_resolution_transparent_background_png_sti.png", import.meta.url)
+  const v2 = readFileSync(
+    new URL("../assets/07_grade_15_expressoes_ia_programacao_corpo_inteiro_alta_qualidade.png", import.meta.url)
   );
 
-  assert.equal(png.subarray(1, 4).toString(), "PNG");
-  assert.ok(mascot.includes("a_high_resolution_transparent_background_png_sti.png"));
+  assert.equal(v2.subarray(0, 2).toString("hex"), "ffd8", "fonte V2 é JPEG/PNG válido");
+  assert.ok(mascot.includes("data-model=\"v2\""));
+  assert.ok(mascot.includes("IDLE_FRONT_URL"));
+  assert.ok(!mascot.includes("a_high_resolution_transparent_background_png_sti.png"), "modelo antigo removido");
+  assert.ok(!mascot.includes("VIEW_SRC"), "sem troca de vistas do modelo antigo");
   assert.ok(mascot.includes("data-state={state}"));
   assert.ok(mascot.includes("data-expression={expression}"));
   assert.ok(mascot.includes("data-walking={walking ? \"true\" : \"false\"}"));
@@ -256,8 +259,6 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(mascot.includes("onClick={onBoop}"));
   assert.ok(mascot.includes("nextMascotStep"));
   assert.ok(mascot.includes("mascotExpressionSpeech"));
-  assert.ok(mascot.includes("mascotViewForDirection(step.direction)"));
-  assert.ok(mascot.includes("data-view={shownView}"));
   assert.ok(mascot.includes("mascot-shadow"));
   assert.ok(mascot.includes("WALK_SIDE_FRAMES"));
   assert.ok(mascot.includes("data-walk-frame"));
@@ -265,20 +266,12 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(mascot.includes("setStepping(true)"));
   assert.ok(mascot.includes("mascotFloorY"));
   assert.ok(mascot.includes("querySelector(\".composer\")"));
+  // Só anda em cima da barrinha: flip lateral, sem vista costas/3-4.
+  assert.ok(!mascot.includes("mascotViewForDirection"));
+  assert.ok(mascot.includes("flipRight = walking && position.flip"));
   for (const i of [1, 2, 3, 4]) {
     assert.ok(mascot.includes(`assets/mascot/walk-side-${i}.png`), `walk-side-${i}`);
   }
-
-  // Sprites direcionais do pack (frente, 3/4, lado, costas) existem e são PNG.
-  for (const view of ["front", "three-quarter", "side", "back"]) {
-    const sprite = readFileSync(new URL(`../assets/mascot/${view}.png`, import.meta.url));
-    assert.equal(sprite.subarray(1, 4).toString(), "PNG", view);
-    assert.ok(mascot.includes(`assets/mascot/${view}.png`), view);
-  }
-  assert.equal(mascotViewForDirection("left"), "side");
-  assert.equal(mascotViewForDirection("right"), "side");
-  assert.equal(mascotViewForDirection("up"), "back");
-  assert.equal(mascotViewForDirection("down"), "front");
 
   // Avatar no histórico de mensagens e no indicador de digitação/carregamento.
   assert.ok(app.includes("<MascotAvatar size={27} alt=\"\" />"));
@@ -291,13 +284,14 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(app.includes("mascotExpression === \"calm\" && mascotState === \"idle\""), "balão some quando ociosa e calma");
   assert.ok(app.includes("visible={mascotVisible && section === \"chat\"}"), "mascote só aparece/conversa na tela do chat, sobre a barrinha");
 
-  // CSS dos estados, expressões, caminhada, efeitos e opção de esconder.
+  // CSS dos estados, expressões, caminhada, efeitos e opção de esconder (sem zoom/bust).
   for (const token of [
     ".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", ".mascot-blush", ".mascot-fx",
     "data-expression=\"happy\"", "data-expression=\"curious\"", "data-expression=\"focused\"",
     "data-expression=\"excited\"", "data-expression=\"surprised\"", "data-expression=\"worried\"",
-    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse", "expr-bust", ".stepping"
+    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse", ".stepping"
   ]) {
     assert.ok(css.includes(token), token);
   }
+  assert.ok(!css.includes("expr-bust"), "sem zoom/close-up no modelo V2");
 });

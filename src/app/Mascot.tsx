@@ -1,10 +1,5 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleHelp, CloudRain, Heart, Sparkles, Star, X, Zap } from "lucide-react";
-import mascotUrl from "../../assets/a_high_resolution_transparent_background_png_sti.png";
-import backUrl from "../../assets/mascot/back.png";
-import frontUrl from "../../assets/mascot/front.png";
-import sideUrl from "../../assets/mascot/side.png";
-import threeQuarterUrl from "../../assets/mascot/three-quarter.png";
 import walkSide1Url from "../../assets/mascot/walk-side-1.png";
 import walkSide2Url from "../../assets/mascot/walk-side-2.png";
 import walkSide3Url from "../../assets/mascot/walk-side-3.png";
@@ -25,21 +20,15 @@ import {
   mascotFigureSize,
   mascotSpeech,
   mascotStateLabel,
-  mascotViewForDirection,
   nextMascotStep,
   type MascotExpression,
   type MascotFacing,
   type MascotPoint,
-  type MascotState,
-  type MascotView
+  type MascotState
 } from "./mascot.ts";
 
-const VIEW_SRC: Record<MascotView, string> = {
-  front: frontUrl,
-  "three-quarter": threeQuarterUrl,
-  side: sideUrl,
-  back: backUrl
-};
+/** Modelo atual (V2, estilo 2.5D): parada usa o sprite frontal calmo do pack. */
+const IDLE_FRONT_URL = exprSmugUrl;
 
 /** Frames do ciclo de caminhada lateral (passada/passagem), olhando para a esquerda. */
 const WALK_SIDE_FRAMES = [walkSide1Url, walkSide2Url, walkSide3Url, walkSide4Url];
@@ -56,12 +45,7 @@ const EXPR_SRC: Record<string, string> = {
   sleepy: exprSleepyUrl
 };
 
-/**
- * Bustos do pack atual ficam feios em close-up (são de outra ilustração);
- * desativados até chegar o pack de expressões de CORPO INTEIRO do usuário.
- * Ao chegar, basta ligar e trocar as fontes EXPR_SRC pelas novas.
- */
-const EXPRESSION_BUSTS_ENABLED = false;
+/** Reações de corpo inteiro (pack V2): mesma silhueta do modelo que anda, sem zoom. */
 
 /**
  * Avatar da NEXORA nas mensagens e no indicador de digitação.
@@ -78,7 +62,7 @@ export function MascotAvatar({
 }) {
   return (
     <img
-      src={mascotUrl}
+      src={exprSmugUrl}
       alt={alt}
       width={size}
       height={size}
@@ -165,7 +149,7 @@ function reducedMotionPreferred(): boolean {
  * do compositor). Sem compositor montado, encosta no fundo da tela.
  */
 function mascotFloorY(figureSize: number): number {
-  const half = figureSize * 0.51;
+  const half = figureSize * 0.9;
   try {
     const el = document.querySelector(".composer");
     if (el) {
@@ -224,7 +208,6 @@ export function NexoraMascot({
     return {
       x: start.x, y: start.y, durationMs: 0,
       facing: "left" as MascotFacing,
-      view: "front" as MascotView,
       flip: false
     };
   });
@@ -331,7 +314,6 @@ export function NexoraMascot({
           y: step.y,
           durationMs: step.durationMs,
           facing: step.facing,
-          view: mascotViewForDirection(step.direction),
           flip: step.direction === "right"
         });
         setStepping(true);
@@ -359,24 +341,23 @@ export function NexoraMascot({
   const text = speech === undefined
     ? (mascotExpressionSpeech(expression, state) || mascotSpeech(state))
     : speech.trim();
-  // Andando: sprite da direção do passo. Parada/pensando: vista frontal do pack.
-  const shownView: MascotView = walking ? position.view : "front";
-  const flipRight = walking && shownView === "side" && position.flip;
-  // Parada: reação do pack de expressões (close-up) quando a expressão tem sprite.
-  const exprSprite = walking || !EXPRESSION_BUSTS_ENABLED ? null : mascotExpressionSprite(expression);
-  const figureSrc = walking && shownView === "side"
+  // V2 corpo inteiro: andando = frames laterais (espelha para a direita);
+  // parada = reação frontal do pack V2 (mesma silhueta, sem zoom).
+  const flipRight = walking && position.flip;
+  const exprSprite = walking ? null : mascotExpressionSprite(expression);
+  const figureSrc = walking
     ? WALK_SIDE_FRAMES[stepping ? walkFrame % WALK_SIDE_FRAMES.length : 1]
     : exprSprite
       ? EXPR_SRC[exprSprite]
-      : VIEW_SRC[shownView];
+      : IDLE_FRONT_URL;
 
   return (
     <aside
-      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${stepping ? " stepping" : ""}${flipRight ? " flip-right" : ""}${exprSprite ? " expr-bust" : ""}`}
+      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${stepping ? " stepping" : ""}${flipRight ? " flip-right" : ""}`}
       data-state={state}
       data-expression={expression}
       data-expression-sprite={exprSprite ?? ""}
-      data-view={shownView}
+      data-model="v2"
       data-walk-frame={walking ? String(walkFrame) : "-1"}
       data-stepping={stepping ? "true" : "false"}
       data-walking={walking ? "true" : "false"}

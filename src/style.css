@@ -647,18 +647,15 @@ button:disabled{opacity:.6}
 
 /* Palco: a mascote anda pela tela; o ponto (left/top) é o centro do personagem. */
 .mascot-float{--mascot-size:112px;position:fixed;z-index:3;width:0;height:0;pointer-events:none;transition-property:left,top;transition-timing-function:linear;will-change:left,top}
-.mascot-bubble{position:absolute;left:0;bottom:calc(var(--mascot-size) * .51 + 9px);transform:translateX(-50%);width:max-content;max-width:min(190px,calc(100vw - 16px));pointer-events:auto;display:flex;align-items:flex-start;gap:5px;padding:7px 8px 7px 10px;border:1px solid #2c3a52;border-radius:12px;background:rgba(11,15,20,.94);color:#e8eef5;font-size:9.5px;line-height:1.45;box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(8px)}
+.mascot-bubble{position:absolute;left:0;bottom:calc(var(--mascot-size) * .9 + 9px);transform:translateX(-50%);width:max-content;max-width:min(190px,calc(100vw - 16px));pointer-events:auto;display:flex;align-items:flex-start;gap:5px;padding:7px 8px 7px 10px;border:1px solid #2c3a52;border-radius:12px;background:rgba(11,15,20,.94);color:#e8eef5;font-size:9.5px;line-height:1.45;box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(8px)}
 .mascot-bubble::after{content:"";position:absolute;left:50%;top:100%;width:10px;height:5px;margin-left:-5px;background:rgba(11,15,20,.94);clip-path:polygon(0 0,100% 0,50% 100%)}
 .mascot-bubble-text{min-width:0;overflow-wrap:anywhere}
 .mascot-hide{flex-shrink:0;width:17px;height:17px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#7f8a95}
 .mascot-hide:hover{color:#eafff9;background:#1a222d}
 
-.mascot-figure{position:absolute;left:calc(var(--mascot-size) * -.5);top:calc(var(--mascot-size) * -.51);width:var(--mascot-size);height:calc(var(--mascot-size) * 1.02);margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;display:block;filter:drop-shadow(0 10px 16px rgba(0,0,0,.45));animation:mascot-bob 3.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
+.mascot-figure{position:absolute;left:calc(var(--mascot-size) * -.5);top:calc(var(--mascot-size) * -.9);width:var(--mascot-size);height:calc(var(--mascot-size) * 1.8);margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;display:block;filter:drop-shadow(0 10px 16px rgba(0,0,0,.45));animation:mascot-bob 3.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
 .mascot-figure img{width:100%;height:100%;display:block;object-fit:contain;object-position:bottom center;user-select:none;-webkit-user-drag:none;transition:transform .28s ease;transform-origin:50% 50%}
 .mascot-float.flip-right .mascot-figure img{transform:scaleX(-1)}
-/* Reação em close-up moderado (busto do pack de expressões); sem sombra no chão. */
-.mascot-float.expr-bust .mascot-figure img{transform:scale(1.28);transform-origin:50% 42%}
-.mascot-float.expr-bust .mascot-shadow{display:none}
 .mascot-shadow{position:absolute;left:50%;bottom:-3px;width:68%;height:11px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%);pointer-events:none;opacity:.55}
 .mascot-float.stepping .mascot-shadow{animation:mascot-shadow-pulse .6s ease-in-out infinite}
 
