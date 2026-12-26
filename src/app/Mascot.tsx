@@ -5,6 +5,10 @@ import backUrl from "../../assets/mascot/back.png";
 import frontUrl from "../../assets/mascot/front.png";
 import sideUrl from "../../assets/mascot/side.png";
 import threeQuarterUrl from "../../assets/mascot/three-quarter.png";
+import walkSide1Url from "../../assets/mascot/walk-side-1.png";
+import walkSide2Url from "../../assets/mascot/walk-side-2.png";
+import walkSide3Url from "../../assets/mascot/walk-side-3.png";
+import walkSide4Url from "../../assets/mascot/walk-side-4.png";
 import {
   clampMascotPoint,
   initialMascotPoint,
@@ -28,6 +32,10 @@ const VIEW_SRC: Record<MascotView, string> = {
   side: sideUrl,
   back: backUrl
 };
+
+/** Frames do ciclo de caminhada lateral (passada/passagem), olhando para a esquerda. */
+const WALK_SIDE_FRAMES = [walkSide1Url, walkSide2Url, walkSide3Url, walkSide4Url];
+const WALK_FRAME_MS = 150;
 
 /**
  * Avatar da NEXORA nas mensagens e no indicador de digitação.
@@ -59,44 +67,45 @@ function ExpressionFx({ expression }: { expression: MascotExpression }) {
     case "happy":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Heart className="fx fx-a" size={13} fill="currentColor" />
-          <Sparkles className="fx fx-b" size={11} />
+          <Heart className="fx fx-a" size={17} fill="currentColor" />
+          <Sparkles className="fx fx-b" size={15} />
+          <Heart className="fx fx-c" size={12} fill="currentColor" />
         </span>
       );
     case "excited":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Star className="fx fx-a" size={13} fill="currentColor" />
-          <Sparkles className="fx fx-b" size={12} />
-          <Star className="fx fx-c" size={9} fill="currentColor" />
+          <Star className="fx fx-a" size={17} fill="currentColor" />
+          <Sparkles className="fx fx-b" size={16} />
+          <Star className="fx fx-c" size={13} fill="currentColor" />
         </span>
       );
     case "curious":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <CircleHelp className="fx fx-b" size={15} />
-          <Sparkles className="fx fx-c" size={9} />
+          <CircleHelp className="fx fx-b" size={19} />
+          <Sparkles className="fx fx-c" size={13} />
         </span>
       );
     case "focused":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Zap className="fx fx-a" size={13} fill="currentColor" />
-          <Zap className="fx fx-b" size={10} fill="currentColor" />
+          <Zap className="fx fx-a" size={16} fill="currentColor" />
+          <Zap className="fx fx-b" size={13} fill="currentColor" />
         </span>
       );
     case "surprised":
       return (
         <span className="mascot-fx" aria-hidden="true">
           <span className="fx fx-a mascot-fx-text">!</span>
-          <Sparkles className="fx fx-b" size={11} />
+          <Sparkles className="fx fx-b" size={15} />
         </span>
       );
     case "worried":
       return (
         <span className="mascot-fx" aria-hidden="true">
           <span className="fx fx-a mascot-fx-drop" />
-          <CloudRain className="fx fx-b" size={14} />
+          <CloudRain className="fx fx-b" size={18} />
         </span>
       );
     case "sleepy":
@@ -124,6 +133,23 @@ function reducedMotionPreferred(): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Centro Y para ela andar EM CIMA da barrinha do chat (pés na borda superior
+ * do compositor). Sem compositor montado, encosta no fundo da tela.
+ */
+function mascotFloorY(figureSize: number): number {
+  const half = figureSize * 0.51;
+  try {
+    const el = document.querySelector(".composer");
+    if (el) {
+      const top = el.getBoundingClientRect().top;
+      if (top > half + 40) return top - half + 2;
+    }
+  } catch { /* compositor indisponível: usa o fundo da tela */ }
+  const h = typeof window !== "undefined" && window.innerHeight ? window.innerHeight : 768;
+  return h - half - 4;
 }
 
 interface Motion {
@@ -168,7 +194,8 @@ export function NexoraMascot({
   const [reducedMotion] = useState(reducedMotionPreferred);
   const [view, setView] = useState(viewportSnapshot);
   const [position, setPosition] = useState(() => {
-    const start = initialMascotPoint({ ...viewportSnapshot(), figureSize: mascotFigureSize(viewportSnapshot().width) });
+    const size0 = mascotFigureSize(viewportSnapshot().width);
+    const start = initialMascotPoint({ ...viewportSnapshot(), figureSize: size0, floorY: mascotFloorY(size0) });
     return {
       x: start.x, y: start.y, durationMs: 0,
       facing: "left" as MascotFacing,
@@ -181,6 +208,17 @@ export function NexoraMascot({
   const motionRef = useRef<Motion | null>(null);
   const timerRef = useRef<number | null>(null);
   const walking = state === "idle" && expression === "calm" && !reducedMotion && visible;
+  const [walkFrame, setWalkFrame] = useState(0);
+
+  // Ciclo de caminhada: avança os frames enquanto ela anda pela barrinha.
+  useEffect(() => {
+    if (!walking) return;
+    const id = window.setInterval(
+      () => setWalkFrame(current => (current + 1) % WALK_SIDE_FRAMES.length),
+      WALK_FRAME_MS
+    );
+    return () => window.clearInterval(id);
+  }, [walking]);
 
   useEffect(() => {
     const onResize = () => {
@@ -197,10 +235,12 @@ export function NexoraMascot({
     const motion = motionRef.current;
     const raw = motion ? interpolateMotion(motion) : pointRef.current;
     motionRef.current = null;
+    const sizeNow = mascotFigureSize(view.width);
     const clamped = clampMascotPoint(raw, {
       width: view.width,
       height: view.height,
-      figureSize: mascotFigureSize(view.width)
+      figureSize: sizeNow,
+      floorY: mascotFloorY(sizeNow)
     });
     pointRef.current = clamped;
     setPosition(previous => ({
@@ -239,7 +279,7 @@ export function NexoraMascot({
         const currentView = viewportSnapshot();
         const figureSize = mascotFigureSize(currentView.width);
         const from = pointRef.current;
-        const step = nextMascotStep(from, { ...currentView, figureSize });
+        const step = nextMascotStep(from, { ...currentView, figureSize, floorY: mascotFloorY(figureSize) });
         const motion: Motion = {
           from,
           to: { x: step.x, y: step.y },
@@ -270,10 +310,16 @@ export function NexoraMascot({
 
   if (!visible) return null;
 
-  const text = speech?.trim() || mascotExpressionSpeech(expression, state) || mascotSpeech(state);
+  // Speech vazio = sem balão (ociosa/calma só anda pela barrinha).
+  const text = speech === undefined
+    ? (mascotExpressionSpeech(expression, state) || mascotSpeech(state))
+    : speech.trim();
   // Andando: sprite da direção do passo. Parada/pensando: vista frontal do pack.
   const shownView: MascotView = walking ? position.view : "front";
   const flipRight = walking && shownView === "side" && position.flip;
+  const figureSrc = walking && shownView === "side"
+    ? WALK_SIDE_FRAMES[walkFrame % WALK_SIDE_FRAMES.length]
+    : VIEW_SRC[shownView];
 
   return (
     <aside
@@ -281,6 +327,7 @@ export function NexoraMascot({
       data-state={state}
       data-expression={expression}
       data-view={shownView}
+      data-walk-frame={walking ? String(walkFrame) : "-1"}
       data-walking={walking ? "true" : "false"}
       style={{
         left: `${position.x}px`,
@@ -289,18 +336,20 @@ export function NexoraMascot({
       }}
       aria-label={`Mascote da NEXORA (${mascotExpressionLabel(expression)}, ${mascotStateLabel(state)})`}
     >
-      <div className="mascot-bubble" role="status" aria-live="polite">
-        <span className="mascot-bubble-text">{text}</span>
-        <button
-          type="button"
-          className="mascot-hide"
-          onClick={onHide}
-          aria-label="Esconder mascote"
-          title="Esconder mascote"
-        >
-          <X size={11} />
-        </button>
-      </div>
+      {text ? (
+        <div className="mascot-bubble" role="status" aria-live="polite">
+          <span className="mascot-bubble-text">{text}</span>
+          <button
+            type="button"
+            className="mascot-hide"
+            onClick={onHide}
+            aria-label="Esconder mascote"
+            title="Esconder mascote"
+          >
+            <X size={11} />
+          </button>
+        </div>
+      ) : null}
       <button
         type="button"
         className="mascot-figure"
@@ -309,7 +358,7 @@ export function NexoraMascot({
         title="Clique na mascote"
       >
         <span className="mascot-shadow" aria-hidden="true" />
-        <img src={VIEW_SRC[shownView]} alt="" draggable={false} />
+        <img src={figureSrc} alt="" draggable={false} />
         <span className="mascot-blush" aria-hidden="true" />
         <ExpressionFx expression={expression} />
       </button>

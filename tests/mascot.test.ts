@@ -193,6 +193,30 @@ test("nextMascotStep caminha dentro dos limites, vira para o lado certo e tem du
   assert.ok(step.y >= smallBounds.minY && step.y <= smallBounds.maxY);
 });
 
+test("mascotBounds com floorY fixa a mascote sobre a barrinha do chat", () => {
+  const view = { width: 1024, height: 768, floorY: 700 };
+  const bounds = mascotBounds(view);
+  assert.equal(bounds.minY, 700);
+  assert.equal(bounds.maxY, 700);
+  assert.ok(bounds.minX < bounds.maxX);
+
+  // Andando com floorY: só varia o X, direção sempre horizontal.
+  const step = nextMascotStep({ x: bounds.maxX, y: 700 }, view, () => 0);
+  assert.equal(step.y, 700);
+  assert.equal(step.direction, "left");
+
+  const clamped = clampMascotPoint({ x: 500, y: 100 }, view);
+  assert.equal(clamped.y, 700);
+});
+
+test("frames do ciclo de caminhada existem como PNG", () => {
+  for (const i of [1, 2, 3, 4]) {
+    const frame = readFileSync(new URL(`../assets/mascot/walk-side-${i}.png`, import.meta.url));
+    assert.equal(frame.subarray(1, 4).toString(), "PNG", `walk-side-${i}`);
+    assert.ok(frame.length > 10_000, `walk-side-${i} não está vazio`);
+  }
+});
+
 test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
@@ -213,6 +237,13 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(mascot.includes("mascotViewForDirection(step.direction)"));
   assert.ok(mascot.includes("data-view={shownView}"));
   assert.ok(mascot.includes("mascot-shadow"));
+  assert.ok(mascot.includes("WALK_SIDE_FRAMES"));
+  assert.ok(mascot.includes("data-walk-frame"));
+  assert.ok(mascot.includes("mascotFloorY"));
+  assert.ok(mascot.includes("querySelector(\".composer\")"));
+  for (const i of [1, 2, 3, 4]) {
+    assert.ok(mascot.includes(`assets/mascot/walk-side-${i}.png`), `walk-side-${i}`);
+  }
 
   // Sprites direcionais do pack (frente, 3/4, lado, costas) existem e são PNG.
   for (const view of ["front", "three-quarter", "side", "back"]) {
@@ -233,6 +264,7 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(app.includes("onBoop={boopMascot}"));
   assert.ok(app.includes("setMascotVisibility"));
   assert.ok(app.includes("aria-label={mascotVisible ? \"Esconder mascote\" : \"Mostrar mascote\"}"));
+  assert.ok(app.includes("mascotExpression === \"calm\" && mascotState === \"idle\""), "balão some quando ociosa e calma");
 
   // CSS dos estados, expressões, caminhada, efeitos e opção de esconder.
   for (const token of [

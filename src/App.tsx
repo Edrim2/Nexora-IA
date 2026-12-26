@@ -748,10 +748,14 @@ export default function App() {
     reaction: mascotReaction,
     idleForMs: mascotIdleForMs
   });
-  const mascotMessage = mascotExpressionSpeech(mascotExpression, mascotState) ?? mascotSpeech(mascotState, {
-    hasMessages: messages.length > 0,
-    error: Boolean(error) && !loading
-  });
+  // Balão só quando ela tem algo a dizer (pensando/respondendo/expressão);
+  // ociosa e calma ela só anda pela barrinha, sem balão.
+  const mascotMessage = mascotExpression === "calm" && mascotState === "idle"
+    ? ""
+    : mascotExpressionSpeech(mascotExpression, mascotState) ?? mascotSpeech(mascotState, {
+        hasMessages: messages.length > 0,
+        error: Boolean(error) && !loading
+      });
 
     return (
     <div className="app">

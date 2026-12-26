@@ -52,6 +52,8 @@ export interface MascotViewport {
   width: number;
   height: number;
   figureSize?: number;
+  /** Centro Y (px) quando a mascote anda sobre a barrinha do chat; sem isso, ela vagueia pela área segura. */
+  floorY?: number;
 }
 
 export interface MascotBounds {
@@ -227,6 +229,11 @@ export function mascotBounds(viewport: MascotViewport): MascotBounds {
   const bottomReserve = compact ? 138 : 150;
   const minX = Math.min(side, width / 2);
   const maxX = Math.max(minX, width - side);
+  if (typeof viewport.floorY === "number" && Number.isFinite(viewport.floorY)) {
+    // Andando sobre a barrinha: Y fixo (pés na linha do compositor), só varia o X.
+    const y = Math.min(height - 24, Math.max(24, viewport.floorY));
+    return { minX, maxX, minY: y, maxY: y };
+  }
   const maxYLimit = height - bottomReserve - half;
   const minY = Math.min(top, Math.max(24, maxYLimit));
   const maxY = Math.max(minY, maxYLimit);

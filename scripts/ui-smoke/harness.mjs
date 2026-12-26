@@ -59,16 +59,19 @@ assert(textarea?.disabled === false, "textarea habilitada no início");
 assert(Boolean(window.document.querySelector(".first-steps")), "checklist de primeiros passos aparece");
 assert(Boolean(window.document.querySelector(".suggestion-row .chip")), "sugestões de iniciante aparecem");
 
-// Mascote flutuante (ociosa) com balão curto e botão de esconder.
+// Mascote (ociosa andando pela barrinha): sem balão enquanto calma.
 const mascotFloat = window.document.querySelector(".mascot-float");
 assert(Boolean(mascotFloat), "mascote flutuante aparece");
 assert(mascotFloat?.getAttribute("data-state") === "idle", "mascote começa ociosa");
-assert(Boolean(window.document.querySelector(".mascot-bubble")?.textContent?.includes("NEXORA")), "balão de fala curto aparece");
+assert(!window.document.querySelector(".mascot-bubble"), "sem balão enquanto ociosa e calma");
 assert(Boolean(window.document.querySelector(".mascot-figure img")), "imagem do mascote carregada");
 const mascotToggle = window.document.querySelector(".top-status .mascot-toggle");
 assert(Boolean(mascotToggle), "botão de esconder/mostrar mascote existe");
 
-// Esconder pelo balão, persistir e mostrar de novo pela barra superior.
+// Clique anima (feliz) e o balão aparece; esconder pelo balão, persistir, mostrar pela barra.
+window.document.querySelector(".mascot-figure")?.click();
+await new Promise(r => setTimeout(r, 150));
+assert(Boolean(window.document.querySelector(".mascot-bubble")), "balão aparece ao interagir");
 window.document.querySelector(".mascot-hide")?.click();
 await new Promise(r => setTimeout(r, 120));
 assert(!window.document.querySelector(".mascot-float"), "mascote some ao esconder");
@@ -79,12 +82,18 @@ const mascotShown = window.document.querySelector(".mascot-float");
 assert(Boolean(mascotShown), "mascote volta ao mostrar");
 assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "preferência de mostrar é salva");
 
-// A mascote anda pela tela quando ociosa e reage ao clique com expressão.
-assert(Boolean(mascotShown?.getAttribute("style")?.includes("left:")), "mascote tem posição livre na tela");
-assert(mascotShown?.getAttribute("data-walking") === "true", "mascote anda quando ociosa");
-assert(["front", "side", "back", "three-quarter"].includes(mascotShown?.getAttribute("data-view") ?? ""), "mascote usa sprite direcional do pack");
-assert(Boolean(mascotShown?.querySelector(".mascot-shadow")), "sombra da mascote presente");
-assert(mascotShown?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
+// A mascote anda pela barrinha quando ociosa (frames do ciclo) e reage ao clique.
+await new Promise(r => setTimeout(r, 4300)); // deixa a reação do clique expirar -> calma
+const mascotCalm = window.document.querySelector(".mascot-float");
+assert(Boolean(mascotCalm?.getAttribute("style")?.includes("left:")), "mascote tem posição livre na tela");
+assert(mascotCalm?.getAttribute("data-walking") === "true", "mascote anda quando ociosa");
+assert(["front", "side", "back", "three-quarter"].includes(mascotCalm?.getAttribute("data-view") ?? ""), "mascote usa sprite direcional do pack");
+assert(Boolean(mascotCalm?.querySelector(".mascot-shadow")), "sombra da mascote presente");
+assert(mascotCalm?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
+const walkFrameA = mascotCalm?.getAttribute("data-walk-frame");
+await new Promise(r => setTimeout(r, 380));
+const walkFrameB = window.document.querySelector(".mascot-float")?.getAttribute("data-walk-frame");
+assert(walkFrameA !== walkFrameB && walkFrameB !== "-1", "ciclo de caminhada avança os frames");
 window.document.querySelector(".mascot-figure")?.click();
 await new Promise(r => setTimeout(r, 150));
 const mascotHappy = window.document.querySelector(".mascot-float");
