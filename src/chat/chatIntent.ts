@@ -78,3 +78,73 @@ export function extractRepo(message: string): { owner: string; repo: string } | 
   const repo = url[2].replace(/\.git$/i, "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
   return owner && repo ? { owner, repo } : null;
 }
+
+/**
+ * Converte linguagem natural em comando quando a intenção é clara.
+ * Facilita iniciantes que não conhecem /comandos.
+ * Só converte casos inequívocos; conversa normal não é alterada.
+ */
+export function normalizeConversationalCommand(message: string): string {
+  const text = message.trim();
+  if (!text || text.startsWith("/")) return text;
+
+  // Pesquisa na web (já coberta por parseResearchCommand, mas reforça)
+  if (/^(?:pesquisa|pesquise|buscar|busque|procura|procure)\b/i.test(text) && /\b(na web|na internet|online|no google|sobre)\b/i.test(text)) {
+    return text; // parseResearchCommand cuida
+  }
+
+  // Ler site/link (URL já é lida automaticamente; aqui só garante comando claro)
+  const url = text.match(/https?:\/\/[^\s)]+/i)?.[0];
+  if (url && /^(?:leia|ler|abre|abrir|acessa|acessar|entra|entrar|olha|olhe|veja|ver)\b/i.test(text) && /\b(site|link|pagina|página|url|isso|este|essa)\b/i.test(text)) {
+    return text; // leitura automática por URL já acontece
+  }
+
+  // Status
+  if (/^(?:qual\s+(?:é\s+)?o\s+status|me\s+mostra\s+o\s+status|status\s+do\s+sistema|como\s+t[aá]\s+o\s+sistema|que\s+modelo\s+(?:você|voce|vc)\s+t[aá]\s+usando)$/i.test(text)) {
+    return "/status";
+  }
+
+  // Verificar/testar projeto
+  if (/^(?:verifica|verificar|testa|testar|roda|rodar|checa|checar)\s+(?:o\s+)?(projeto|testes?|build|app|codigo|código)(?:\s+.*)?$/i.test(text)
+    || /^(?:roda|rode|executa|execute)\s+os\s+testes?(?:\s+.*)?$/i.test(text)) {
+    return "/verificar";
+  }
+
+  // Enviar/publicar
+  if (/^(?:envia|enviar|publica|publicar|faz|faça|fazer)\s+(?:as\s+)?(?:mudan[cç]as|altera[cç][oõ]es|commits?|push|pr|pull request)(?:\s+.*)?$/i.test(text)
+    || /^(?:abre|abrir|cria|criar)\s+(?:um\s+)?pull request(?:\s+.*)?$/i.test(text)) {
+    return "/enviar";
+  }
+
+  // Importar repo
+  const repo = extractRepo(text);
+  if (repo && /^(?:importa|importar|clona|clonar|baixa|baixar|traz|trazer|puxa|puxar)\b/i.test(text) && /\b(repo|reposit[oó]rio|projeto|github)\b/i.test(text)) {
+    return `/importar ${repo.owner}/${repo.repo}`;
+  }
+  // URL de repo sozinha ou "clona <url>"
+  if (repo && /^(?:clona|clonar|baixa|baixar|importa|importar)\s+https?:\/\//i.test(text)) {
+    return `/importar ${repo.owner}/${repo.repo}`;
+  }
+
+  // Estudar repo
+  if (repo && /^(?:estuda|estudar|analisa|analisar|aprende|aprender)\b/i.test(text) && /\b(repo|reposit[oó]rio|projeto|dataset)\b/i.test(text)) {
+    return `/estudar ${repo.owner}/${repo.repo}`;
+  }
+
+  // Terminal: "no terminal rode ..." / "executa no terminal ..."
+  const term = text.match(/^(?:no\s+terminal[,:\s]+|no\s+shell[,:\s]+)(?:roda|rode|executa|execute|faz|faça)?\s*([\s\S]+)$/i);
+  if (term?.[1]?.trim()) return `/sh ${term[1].trim()}`;
+  const term2 = text.match(/^(?:roda|rode|executa|execute)\s+(?:no\s+terminal|no\s+shell)\s+([\s\S]+)$/i);
+  if (term2?.[1]?.trim()) return `/sh ${term2[1].trim()}`;
+
+  // Comando shell explícito em linguagem natural: "executa git status"
+  const shellCmd = text.match(/^(?:executa|execute|roda|rode)\s+((?:git|npm|pnpm|yarn|node|python3?|pip|ls|cat|pwd|mkdir|rm|cp|mv|echo|curl|wget)\b[\s\S]*)$/i);
+  if (shellCmd?.[1]?.trim()) return `/sh ${shellCmd[1].trim()}`;
+
+  // Dataset
+  if (/^(?:mostra|mostrar|ver|abre|abrir)\s+(?:o\s+)?dataset$/i.test(text) || /^como\s+t[aá]\s+o\s+dataset/i.test(text)) {
+    return "/dataset";
+  }
+
+  return text;
+}

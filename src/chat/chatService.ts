@@ -21,7 +21,7 @@ import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
 import { buildResearchPrompt, parseResearchCommand, readSearxngUrl, runWebResearch, type WebResearchOutcome } from "./chatResearch.ts";
 import type { SearchProvider } from "../research/SearchProvider.ts";
 import { normalizeAssistantText } from "./assistantText.ts";
-import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
+import { detectAutonomousIntent, extractRepo, normalizeConversationalCommand } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
@@ -119,7 +119,10 @@ export async function runChatTurn(
   const message = input.trim();
   if (!message) throw new Error("Digite uma mensagem antes de enviar.");
 
-  const command = parseMemoryCommand(message);
+  // Facilita iniciantes: converte linguagem natural em comando quando for claro.
+  const routed = normalizeConversationalCommand(message);
+
+  const command = parseMemoryCommand(routed);
   if (command?.type === "remember") {
     saveFact(command.fact, options.store);
     return { text: `Anotado. Vou lembrar disso: ${command.fact}`, sources: [], failures: [], kind: "memory-saved" };
@@ -129,10 +132,11 @@ export async function runChatTurn(
     return { text: "Memória apagada.", sources: [], failures: [], kind: "memory-cleared" };
   }
 
-  if (/^\/(ajuda|help|comandos)$/i.test(message)) {
+  if (/^\/(ajuda|help|comandos)$/i.test(routed)) {
     return {
       text: [
-        "Comandos da NEXORA:",
+        "Comandos da NEXORA (você também pode falar em linguagem natural, sem decorar comandos):",
+        "Exemplos: \"pesquisa na web sobre ...\", \"clona esse repositório ...\", \"verifica o projeto\", \"roda npm test no terminal\", \"envia as mudanças\".",
         "/sh <comando> — executa um comando no terminal Linux embutido.",
         "/agente <objetivo> ou /auto <objetivo> — a NEXORA trabalha sozinha no terminal até concluir.",
         "/missao <objetivo> — igual ao agente, com relatório de passos.",
@@ -156,7 +160,7 @@ export async function runChatTurn(
   }
 
   // Skills instaláveis por link de repositório (instruções de prompt, não código).
-  const skillCommand = parseSkillCommand(message);
+  const skillCommand = parseSkillCommand(routed);
   if (skillCommand) {
     const skills = loadSkills();
     if (skillCommand.action === "list") {
@@ -227,7 +231,7 @@ export async function runChatTurn(
   }
 
   // Comando direto no terminal Linux embutido.
-  const shellMatch = message.match(/^(?:\/sh|\/terminal|!sh)\s+([\s\S]+)/i);
+  const shellMatch = routed.match(/^(?:\/sh|\/terminal|!sh)\s+([\s\S]+)/i);
   if (shellMatch) {
     const cmd = normalizeMissionCommand(shellMatch[1]);
     const unsupported = unsupportedCommandReason(cmd);
@@ -250,7 +254,7 @@ export async function runChatTurn(
     }
   }
 
-  const devCoreMatch = message.match(/^\/devcore(?:\s+(\S+))?\s*$/i);
+  const devCoreMatch = routed.match(/^\/devcore(?:\s+(\S+))?\s*$/i);
   if (devCoreMatch) {
     if (devCoreMatch[1]) {
       const target = /^(auto|reset|padrão|padrao)$/i.test(devCoreMatch[1]) ? "" : devCoreMatch[1].trim().replace(/\/+$/, "");
@@ -277,7 +281,7 @@ export async function runChatTurn(
     return { text: lines.join("\n"), sources: [], failures: [], kind: "answer" };
   }
 
-  if (/^\/status(\s|$)/i.test(message)) {
+  if (/^\/status(\s|$)/i.test(routed)) {
     const settings = loadAiSettings();
     const toolchain = await probeToolchain();
     const autonomy = loadAutonomy();
@@ -306,7 +310,7 @@ export async function runChatTurn(
   }
 
   // Dataset local: resumo e splits sem precisar de terminal.
-  if (/^\/dataset(\s|$)/i.test(message)) {
+  if (/^\/dataset(\s|$)/i.test(routed)) {
     const summary = datasetSummary(loadStudyDataset());
     return {
       text: summary.total === 0
@@ -319,7 +323,7 @@ export async function runChatTurn(
     };
   }
 
-  if (/^\/splits(\s|$)/i.test(message)) {
+  if (/^\/splits(\s|$)/i.test(routed)) {
     const jsonl = loadStudyDataset();
     const summary = datasetSummary(jsonl);
     if (summary.total === 0) {
@@ -349,7 +353,7 @@ export async function runChatTurn(
 
   // ------------------------------------------- workspace do chat (sem Terminal)
 
-  const importarMatch = message.match(/^\/importar\s+([^\s]+)(?:\s+([^\s]+))?\s*$/i);
+  const importarMatch = routed.match(/^\/importar\s+([^\s]+)(?:\s+([^\s]+))?\s*$/i);
   if (importarMatch) {
     const target = parseRepoRef(importarMatch[1]);
     if (!target) {
@@ -381,7 +385,7 @@ export async function runChatTurn(
     }
   }
 
-  if (/^\/verificar(\s|$)/i.test(message)) {
+  if (/^\/verificar(\s|$)/i.test(routed)) {
     try {
       const result = await verifyWorkspace(await resolveDevCoreUrl());
       return { text: result.text, sources: [], failures: [], kind: "answer" };
@@ -393,7 +397,7 @@ export async function runChatTurn(
     }
   }
 
-  const enviarMatch = message.match(/^\/enviar(?:\s+([\s\S]+))?$/i);
+  const enviarMatch = routed.match(/^\/enviar(?:\s+([\s\S]+))?$/i);
   if (enviarMatch) {
     const session = loadWorkspaceSession();
     if (!session) {
