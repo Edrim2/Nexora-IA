@@ -82,6 +82,8 @@ assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "prefer�
 // A mascote anda pela tela quando ociosa e reage ao clique com expressão.
 assert(Boolean(mascotShown?.getAttribute("style")?.includes("left:")), "mascote tem posição livre na tela");
 assert(mascotShown?.getAttribute("data-walking") === "true", "mascote anda quando ociosa");
+assert(["front", "side", "back", "three-quarter"].includes(mascotShown?.getAttribute("data-view") ?? ""), "mascote usa sprite direcional do pack");
+assert(Boolean(mascotShown?.querySelector(".mascot-shadow")), "sombra da mascote presente");
 assert(mascotShown?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
 window.document.querySelector(".mascot-figure")?.click();
 await new Promise(r => setTimeout(r, 150));

@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleHelp, CloudRain, Heart, Sparkles, Star, X, Zap } from "lucide-react";
 import mascotUrl from "../../assets/a_high_resolution_transparent_background_png_sti.png";
+import backUrl from "../../assets/mascot/back.png";
+import frontUrl from "../../assets/mascot/front.png";
+import sideUrl from "../../assets/mascot/side.png";
+import threeQuarterUrl from "../../assets/mascot/three-quarter.png";
 import {
   clampMascotPoint,
   initialMascotPoint,
@@ -9,12 +13,21 @@ import {
   mascotFigureSize,
   mascotSpeech,
   mascotStateLabel,
+  mascotViewForDirection,
   nextMascotStep,
   type MascotExpression,
   type MascotFacing,
   type MascotPoint,
-  type MascotState
+  type MascotState,
+  type MascotView
 } from "./mascot.ts";
+
+const VIEW_SRC: Record<MascotView, string> = {
+  front: frontUrl,
+  "three-quarter": threeQuarterUrl,
+  side: sideUrl,
+  back: backUrl
+};
 
 /**
  * Avatar da NEXORA nas mensagens e no indicador de digitação.
@@ -156,7 +169,12 @@ export function NexoraMascot({
   const [view, setView] = useState(viewportSnapshot);
   const [position, setPosition] = useState(() => {
     const start = initialMascotPoint({ ...viewportSnapshot(), figureSize: mascotFigureSize(viewportSnapshot().width) });
-    return { x: start.x, y: start.y, durationMs: 0, facing: "left" as MascotFacing };
+    return {
+      x: start.x, y: start.y, durationMs: 0,
+      facing: "left" as MascotFacing,
+      view: "front" as MascotView,
+      flip: false
+    };
   });
 
   const pointRef = useRef<MascotPoint>({ x: position.x, y: position.y });
@@ -186,10 +204,10 @@ export function NexoraMascot({
     });
     pointRef.current = clamped;
     setPosition(previous => ({
+      ...previous,
       x: clamped.x,
       y: clamped.y,
-      durationMs: 0,
-      facing: previous.facing
+      durationMs: 0
     }));
   }, [view.width, view.height]);
 
@@ -209,7 +227,7 @@ export function NexoraMascot({
         const point = interpolateMotion(motion);
         motionRef.current = null;
         pointRef.current = point;
-        setPosition({ x: point.x, y: point.y, durationMs: 0, facing: motion.facing });
+        setPosition(previous => ({ ...previous, x: point.x, y: point.y, durationMs: 0 }));
       }
       return () => { cancelled = true; clearTimer(); };
     }
@@ -235,7 +253,9 @@ export function NexoraMascot({
           x: step.x,
           y: step.y,
           durationMs: step.durationMs,
-          facing: step.facing
+          facing: step.facing,
+          view: mascotViewForDirection(step.direction),
+          flip: step.direction === "right"
         });
         scheduleStep(step.durationMs + 1500 + Math.floor(Math.random() * 1700));
       }, delay);
@@ -251,13 +271,16 @@ export function NexoraMascot({
   if (!visible) return null;
 
   const text = speech?.trim() || mascotExpressionSpeech(expression, state) || mascotSpeech(state);
-  const facing = position.facing;
+  // Andando: sprite da direção do passo. Parada/pensando: vista frontal do pack.
+  const shownView: MascotView = walking ? position.view : "front";
+  const flipRight = walking && shownView === "side" && position.flip;
 
   return (
     <aside
-      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${facing === "left" ? " facing-left" : ""}`}
+      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${flipRight ? " flip-right" : ""}`}
       data-state={state}
       data-expression={expression}
+      data-view={shownView}
       data-walking={walking ? "true" : "false"}
       style={{
         left: `${position.x}px`,
@@ -285,7 +308,8 @@ export function NexoraMascot({
         aria-label="Mascote da NEXORA — clique para interagir"
         title="Clique na mascote"
       >
-        <img src={mascotUrl} alt="" draggable={false} />
+        <span className="mascot-shadow" aria-hidden="true" />
+        <img src={VIEW_SRC[shownView]} alt="" draggable={false} />
         <span className="mascot-blush" aria-hidden="true" />
         <ExpressionFx expression={expression} />
       </button>

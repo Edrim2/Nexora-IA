@@ -18,6 +18,12 @@ export type MascotExpression =
 
 export type MascotFacing = "left" | "right";
 
+/** Direção do passo de caminhada (eixo dominante do deslocamento). */
+export type MascotDirection = "left" | "right" | "up" | "down";
+
+/** Vista do sprite conforme a direção (frente/3-4/lado/costas do pack). */
+export type MascotView = "front" | "three-quarter" | "side" | "back";
+
 export interface MascotStore {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -58,6 +64,7 @@ export interface MascotBounds {
 export interface MascotStep extends MascotPoint {
   durationMs: number;
   facing: MascotFacing;
+  direction: MascotDirection;
 }
 
 /** Ociosa quando não há turno; pensando antes do 1º token; respondendo enquanto o texto chega. */
@@ -265,5 +272,14 @@ export function nextMascotStep(
   const distance = Math.hypot(dx, dy);
   const durationMs = Math.round(Math.min(6500, Math.max(1200, (distance / 85) * 1000)));
   const facing: MascotFacing = dx < 0 ? "left" : "right";
-  return { x: target.x, y: target.y, durationMs, facing };
+  const direction: MascotDirection = Math.abs(dx) >= Math.abs(dy)
+    ? (dx < 0 ? "left" : "right")
+    : (dy < 0 ? "up" : "down");
+  return { x: target.x, y: target.y, durationMs, facing, direction };
+}
+
+/** Vista do pack para cada direção de caminhada. */
+export function mascotViewForDirection(direction: MascotDirection): MascotView {
+  if (direction === "left" || direction === "right") return "side";
+  return direction === "up" ? "back" : "front";
 }

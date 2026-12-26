@@ -17,6 +17,7 @@ import {
   mascotFigureSize,
   mascotSpeech,
   mascotStateLabel,
+  mascotViewForDirection,
   nextMascotStep,
   saveMascotVisible,
   type MascotStore
@@ -162,13 +163,27 @@ test("nextMascotStep caminha dentro dos limites, vira para o lado certo e tem du
   assert.equal(left.x, bounds.minX);
   assert.equal(left.y, bounds.minY);
   assert.equal(left.facing, "left");
+  assert.equal(left.direction, "left");
   assert.ok(left.durationMs >= 1200 && left.durationMs <= 6500);
 
   // rng quase 1 -> canto inferior direito a partir da esquerda: anda para a direita.
   const right = nextMascotStep({ x: bounds.minX, y: bounds.minY }, view, () => 0.999999);
   assert.ok(right.x <= bounds.maxX && right.x > bounds.maxX - 1);
   assert.equal(right.facing, "right");
+  assert.equal(right.direction, "right");
   assert.ok(right.durationMs >= 1200 && right.durationMs <= 6500);
+
+  // Tela alta e estreita: o deslocamento vertical domina -> sobe (vista de costas).
+  const tallView = { width: 360, height: 900 };
+  const tallBounds = mascotBounds(tallView);
+  const up = nextMascotStep({ x: tallBounds.maxX, y: tallBounds.maxY }, tallView, () => 0);
+  assert.equal(up.direction, "up");
+  assert.equal(mascotViewForDirection(up.direction), "back");
+
+  // E descendo na mesma tela -> vista frontal.
+  const down = nextMascotStep({ x: tallBounds.minX, y: tallBounds.minY }, tallView, () => 0.999999);
+  assert.equal(down.direction, "down");
+  assert.equal(mascotViewForDirection(down.direction), "front");
 
   // Em telas pequenas continua dentro da área segura.
   const smallView = { width: 360, height: 640 };
@@ -195,6 +210,20 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(mascot.includes("onClick={onBoop}"));
   assert.ok(mascot.includes("nextMascotStep"));
   assert.ok(mascot.includes("mascotExpressionSpeech"));
+  assert.ok(mascot.includes("mascotViewForDirection(step.direction)"));
+  assert.ok(mascot.includes("data-view={shownView}"));
+  assert.ok(mascot.includes("mascot-shadow"));
+
+  // Sprites direcionais do pack (frente, 3/4, lado, costas) existem e são PNG.
+  for (const view of ["front", "three-quarter", "side", "back"]) {
+    const sprite = readFileSync(new URL(`../assets/mascot/${view}.png`, import.meta.url));
+    assert.equal(sprite.subarray(1, 4).toString(), "PNG", view);
+    assert.ok(mascot.includes(`assets/mascot/${view}.png`), view);
+  }
+  assert.equal(mascotViewForDirection("left"), "side");
+  assert.equal(mascotViewForDirection("right"), "side");
+  assert.equal(mascotViewForDirection("up"), "back");
+  assert.equal(mascotViewForDirection("down"), "front");
 
   // Avatar no histórico de mensagens e no indicador de digitação/carregamento.
   assert.ok(app.includes("<MascotAvatar size={27} alt=\"\" />"));
@@ -210,7 +239,7 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
     ".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", ".mascot-blush", ".mascot-fx",
     "data-expression=\"happy\"", "data-expression=\"curious\"", "data-expression=\"focused\"",
     "data-expression=\"excited\"", "data-expression=\"surprised\"", "data-expression=\"worried\"",
-    "data-expression=\"sleepy\"", "mascot-walk", "facing-left"
+    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse"
   ]) {
     assert.ok(css.includes(token), token);
   }

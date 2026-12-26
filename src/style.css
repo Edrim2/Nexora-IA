@@ -655,7 +655,9 @@ button:disabled{opacity:.6}
 
 .mascot-figure{position:absolute;left:calc(var(--mascot-size) * -.5);top:calc(var(--mascot-size) * -.51);width:var(--mascot-size);height:calc(var(--mascot-size) * 1.02);margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;display:block;filter:drop-shadow(0 10px 16px rgba(0,0,0,.45));animation:mascot-bob 3.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
 .mascot-figure img{width:100%;height:100%;display:block;object-fit:contain;object-position:bottom center;user-select:none;-webkit-user-drag:none;transition:transform .28s ease;transform-origin:50% 50%}
-.mascot-float.facing-left .mascot-figure img{transform:scaleX(-1)}
+.mascot-float.flip-right .mascot-figure img{transform:scaleX(-1)}
+.mascot-shadow{position:absolute;left:50%;bottom:-3px;width:68%;height:11px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%);pointer-events:none;opacity:.55}
+.mascot-float.walking .mascot-shadow{animation:mascot-shadow-pulse .42s ease-in-out infinite}
 
 /* Expressões controladas pela NEXORA: corpo + efeitos ao redor (sem alterar o PNG). */
 .mascot-float[data-expression="happy"] .mascot-figure{animation:mascot-hop .85s ease-in-out infinite}
@@ -665,7 +667,7 @@ button:disabled{opacity:.6}
 .mascot-float[data-expression="surprised"] .mascot-figure{animation:mascot-surprise .7s ease-in-out infinite}
 .mascot-float[data-expression="worried"] .mascot-figure{animation:mascot-shiver .35s linear infinite}
 .mascot-float[data-expression="sleepy"] .mascot-figure{animation:mascot-sleep 3.2s ease-in-out infinite;filter:drop-shadow(0 8px 12px rgba(0,0,0,.4)) saturate(.85)}
-.mascot-float.walking .mascot-figure{animation:mascot-walk .46s ease-in-out infinite}
+.mascot-float.walking .mascot-figure{animation:mascot-walk .42s ease-in-out infinite}
 .mascot-float[data-state="thinking"] .mascot-bubble{border-color:#2a5a4e}
 .mascot-float[data-state="responding"] .mascot-bubble{border-color:#3f4f86}
 
@@ -690,13 +692,14 @@ button:disabled{opacity:.6}
 .mascot-fx-zzz{font-size:12px;letter-spacing:.5px;right:2%;top:4%}
 .mascot-fx .mascot-fx-drop{width:7px;height:10px;border-radius:50% 50% 50% 0;background:#8fd0ff;box-shadow:0 0 8px currentColor;transform:rotate(-45deg);filter:none;animation:mascot-fx-float 1.4s ease-in-out infinite}
 
-@keyframes mascot-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
-@keyframes mascot-walk{0%,100%{transform:translateY(0) rotate(-1.5deg)}50%{transform:translateY(-3px) rotate(1.5deg)}}
-@keyframes mascot-hop{0%,100%{transform:translateY(0) scale(1)}45%{transform:translateY(-9px) scale(1.02)}}
-@keyframes mascot-tilt{0%,100%{transform:rotate(-5deg)}50%{transform:rotate(4deg)}}
-@keyframes mascot-focus{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px) scale(1.02)}}
-@keyframes mascot-jump{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-12px) scale(1.04)}70%{transform:translateY(-2px) rotate(-2deg)}}
-@keyframes mascot-surprise{0%,100%{transform:translateY(0) scale(1)}25%{transform:translateY(-10px) scale(1.08)}55%{transform:translateY(0) scale(.98)}}
+@keyframes mascot-bob{0%,100%{transform:translateY(0) scaleY(1)}50%{transform:translateY(-3px) scaleY(1.015)}}
+@keyframes mascot-walk{0%,100%{transform:translateY(0) rotate(-2.5deg) scaleY(.99)}50%{transform:translateY(-5px) rotate(2.5deg) scaleY(1.01)}}
+@keyframes mascot-shadow-pulse{0%,100%{transform:translateX(-50%) scaleX(1);opacity:.65}50%{transform:translateX(-50%) scaleX(.82);opacity:.4}}
+@keyframes mascot-hop{0%,100%{transform:translateY(0) scale(1)}45%{transform:translateY(-12px) scale(1.03)}}
+@keyframes mascot-tilt{0%,100%{transform:rotate(-6deg)}50%{transform:rotate(5deg)}}
+@keyframes mascot-focus{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.03)}}
+@keyframes mascot-jump{0%,100%{transform:translateY(0) rotate(0)}35%{transform:translateY(-16px) scale(1.05)}70%{transform:translateY(-3px) rotate(-3deg)}}
+@keyframes mascot-surprise{0%,100%{transform:translateY(0) scale(1)}25%{transform:translateY(-13px) scale(1.1)}55%{transform:translateY(0) scale(.97)}}
 @keyframes mascot-shiver{0%,100%{transform:translateX(0)}25%{transform:translateX(-2px)}75%{transform:translateX(2px)}}
 @keyframes mascot-sleep{0%,100%{transform:translateY(0) rotate(-2deg) scaleY(1)}50%{transform:translateY(2px) rotate(2deg) scaleY(.97)}}
 @keyframes mascot-fx-float{0%,100%{transform:translateY(0);opacity:.55}50%{transform:translateY(-5px);opacity:1}}
