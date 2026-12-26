@@ -92,6 +92,6 @@ jobs:
           else
             gh release create "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" \
               --title "NEXORA AI $TAG" \
-              --notes "Release gerada pelo workflow (AAB/APK Android assinados e EXE Windows)." \
+              --notes "Release gerada pelo workflow (EXE Windows; AAB/APK Android quando o workflow Android conclui)." \
               || gh release upload "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
           fi

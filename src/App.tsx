@@ -28,7 +28,7 @@ import Studio from "./studio/Studio";
 import Research from "./research/Research";
 import Tools from "./tools/Tools";
 import TerminalScreen from "./terminal/TerminalScreen";
-import CodeLab from "./lab/CodeLab";
+import CodeLab from "./lab/CodeLab.tsx";
 import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";

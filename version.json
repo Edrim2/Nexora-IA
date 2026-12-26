@@ -1,5 +1,5 @@
 {
-  "version": "1.0.29",
-  "notes": "Leitura e criação de imagens no chat (anexar PNG/JPEG/WEBP/GIF para analisar e gerar imagem grátis), além do port adaptado das Sprints 1-6 sobre a branch de desenvolvimento.",
-  "url": "https://github.com/Edrim2/Nexora-IA/releases/tag/V1.0.29"
+  "version": "1.0.30",
+  "notes": "Leitura e criação de imagens no chat (anexar PNG/JPEG/WEBP/GIF para analisar e gerar imagem grátis), além do port adaptado das Sprints 1-6 sobre a branch de desenvolvimento. Corrige o typecheck no Windows (import do CodeLab com extensão explícita).",
+  "url": "https://github.com/Edrim2/Nexora-IA/releases/tag/V1.0.30"
 }
