@@ -57,6 +57,13 @@ const EXPR_SRC: Record<string, string> = {
 };
 
 /**
+ * Bustos do pack atual ficam feios em close-up (são de outra ilustração);
+ * desativados até chegar o pack de expressões de CORPO INTEIRO do usuário.
+ * Ao chegar, basta ligar e trocar as fontes EXPR_SRC pelas novas.
+ */
+const EXPRESSION_BUSTS_ENABLED = false;
+
+/**
  * Avatar da NEXORA nas mensagens e no indicador de digitação.
  * Usa o PNG original do mascote; o enquadramento é só CSS.
  */
@@ -356,7 +363,7 @@ export function NexoraMascot({
   const shownView: MascotView = walking ? position.view : "front";
   const flipRight = walking && shownView === "side" && position.flip;
   // Parada: reação do pack de expressões (close-up) quando a expressão tem sprite.
-  const exprSprite = walking ? null : mascotExpressionSprite(expression);
+  const exprSprite = walking || !EXPRESSION_BUSTS_ENABLED ? null : mascotExpressionSprite(expression);
   const figureSrc = walking && shownView === "side"
     ? WALK_SIDE_FRAMES[stepping ? walkFrame % WALK_SIDE_FRAMES.length : 1]
     : exprSprite
