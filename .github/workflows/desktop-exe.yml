@@ -7,8 +7,6 @@ on:
     branches:
       - main
       - feature/nexora-dev-intelligence
-    tags:
-      - "V*"
     paths:
       - "electron/**"
       - "build/**"
@@ -21,16 +19,13 @@ on:
       - ".github/workflows/desktop-exe.yml"
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  # Typecheck/testes são independentes de plataforma: rodam no Linux (como no
-  # workflow Android). No Windows eles quebravam por limitações do runner
-  # (symlink, npm.cmd), não pelo código do app.
-  test:
-    name: Typecheck e testes (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
+  build:
+    name: Build NEXORA AI Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 45
 
     steps:
       - name: Checkout repository
@@ -58,26 +53,6 @@ jobs:
           npx tsx --test tests/*.test.ts
           npx tsx --test agent/test/*.test.ts
 
-  build:
-    name: Build NEXORA AI Windows EXE
-    needs: test
-    runs-on: windows-latest
-    timeout-minutes: 45
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
       - name: Build web application
         run: npm run build
 
@@ -101,20 +76,3 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
           retention-days: 14
-
-      # Em push de tag V*, anexa o EXE à release (cria se o Android ainda não criou).
-      - name: Attach EXE to GitHub release (tag only)
-        if: ${{ github.ref_type == 'tag' }}
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          TAG="${GITHUB_REF_NAME}"
-          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
-          else
-            gh release create "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" \
-              --title "NEXORA AI $TAG" \
-              --notes "Release gerada pelo workflow (EXE Windows; AAB/APK Android quando o workflow Android conclui)." \
-              || gh release upload "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
-          fi

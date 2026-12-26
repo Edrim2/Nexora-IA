@@ -8,6 +8,8 @@ on:
     branches:
       - main
       - teste-NEXORA-ia
+    tags:
+      - "V*"
     paths:
       - "src/**"
       - "native/**"
@@ -23,7 +25,7 @@ on:
       - ".github/workflows/android-apk.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -157,3 +159,21 @@ jobs:
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+      # 19. Em push de tag V*, publica o APK na release do GitHub.
+      - name: Publicar APK na release (tag)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" "$APK" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA"
+          fi

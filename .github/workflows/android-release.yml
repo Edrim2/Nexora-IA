@@ -13,9 +13,6 @@ on:
         type: boolean
         required: false
         default: false
-  push:
-    tags:
-      - "V*"
 
 permissions:
   contents: write
@@ -168,15 +165,14 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-      # 20. Publicar a release no GitHub (dispatch com versão ou push de tag V*)
+      # 20. Publicar a release no GitHub (quando a versão é informada)
       - name: Publish GitHub release
-        if: ${{ github.ref_type == 'tag' || inputs.version != '' }}
+        if: ${{ inputs.version != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION_INPUT: ${{ inputs.version }}
         run: |
           VERSION="${VERSION_INPUT#v}"; VERSION="${VERSION#V}"
-          if [ -z "$VERSION" ]; then VERSION="${GITHUB_REF_NAME#v}"; VERSION="${VERSION#V}"; fi
           TAG="V${VERSION}"
           AAB="android/app/build/outputs/bundle/release/app-release.aab"
           APK="android/app/build/outputs/apk/release/app-release.apk"

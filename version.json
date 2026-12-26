@@ -1,5 +1,5 @@
 {
   "version": "1.0.31",
-  "notes": "Leitura e criação de imagens no chat (anexar PNG/JPEG/WEBP/GIF para analisar e gerar imagem grátis), port adaptado das Sprints 1-6 sobre a branch de desenvolvimento e correção do typecheck/testes no Windows (import do CodeLab com extensão; testes do EXE movidos para job Linux).",
+  "notes": "## NEXORA AI V1.0.31 · leitura e criação de imagens\n\n- **Ler imagens no chat**: anexe PNG, JPEG, WEBP ou GIF e peça a análise (modelos com visão).\n- **Criar imagens**: painel \"Criar imagem\" no compositor gera imagens grátis a partir de texto.\n- Port adaptado das Sprints 1-6 na branch de desenvolvimento e correções de compatibilidade do typecheck/testes.\n- **APK Android** (debug, assinado com a chave de debug — mesmo formato das releases anteriores).",
   "url": "https://github.com/Edrim2/Nexora-IA/releases/tag/V1.0.31"
 }
