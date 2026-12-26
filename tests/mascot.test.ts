@@ -3,11 +3,21 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import {
+  clampMascotPoint,
+  deriveMascotExpression,
   deriveMascotState,
+  inferMascotExpression,
+  initialMascotPoint,
   loadMascotVisible,
+  MASCOT_SLEEP_AFTER_MS,
   MASCOT_STORAGE_KEY,
+  mascotBounds,
+  mascotExpressionLabel,
+  mascotExpressionSpeech,
+  mascotFigureSize,
   mascotSpeech,
   mascotStateLabel,
+  nextMascotStep,
   saveMascotVisible,
   type MascotStore
 } from "../src/app/mascot.ts";
@@ -66,7 +76,109 @@ test("visibilidade começa ligada, persiste a escolha e tolera storage quebrado"
   assert.doesNotThrow(() => saveMascotVisible(false, broken));
 });
 
-test("mascote usa o PNG original e aparece como avatar no chat", () => {
+test("inferMascotExpression entende o tom das mensagens em português e inglês", () => {
+  assert.equal(inferMascotExpression("Oi, tudo bem?"), "happy");
+  assert.equal(inferMascotExpression("Muito obrigado, amei!"), "happy");
+  assert.equal(inferMascotExpression("Deu certo, consegui!"), "excited");
+  assert.equal(inferMascotExpression("Corrija um erro no meu código"), "focused");
+  assert.equal(inferMascotExpression("Crie uma imagem de um gato"), "excited");
+  assert.equal(inferMascotExpression("Não consegui, deu errado"), "worried");
+  assert.equal(inferMascotExpression("Uau, sério?"), "surprised");
+  assert.equal(inferMascotExpression("Como funciona isso?"), "curious");
+  assert.equal(inferMascotExpression("Hello, thank you!"), "happy");
+  assert.equal(inferMascotExpression("Fix this bug in the build"), "focused");
+  assert.equal(inferMascotExpression("   "), null);
+  assert.equal(inferMascotExpression("texto totalmente neutro"), null);
+});
+
+test("deriveMascotExpression prioriza erro, turno, reação e sono", () => {
+  assert.equal(deriveMascotExpression({ loading: false, error: true }), "worried");
+  assert.equal(deriveMascotExpression({ loading: true }), "curious");
+  assert.equal(deriveMascotExpression({ loading: true, streamingText: "Olá" }), "focused");
+  assert.equal(deriveMascotExpression({ loading: true, userText: "Crie uma imagem" }), "excited");
+  assert.equal(deriveMascotExpression({ loading: true, userText: "Corrija um erro no código" }), "focused");
+  assert.equal(deriveMascotExpression({ loading: true, userText: "Oi", reaction: "worried" }), "happy");
+  assert.equal(deriveMascotExpression({ loading: true, userText: "Oi", streamingText: "Olá" }), "happy");
+  assert.equal(deriveMascotExpression({ loading: false, reaction: "happy" }), "happy");
+  assert.equal(
+    deriveMascotExpression({ loading: false, idleForMs: MASCOT_SLEEP_AFTER_MS }),
+    "sleepy"
+  );
+  assert.equal(deriveMascotExpression({ loading: false, idleForMs: 1000 }), "calm");
+});
+
+test("cada expressão tem rótulo e fala curta; calma reaproveita a fala padrão", () => {
+  const expressions = ["calm", "happy", "curious", "focused", "surprised", "excited", "worried", "sleepy"] as const;
+  for (const expression of expressions) {
+    assert.ok(mascotExpressionLabel(expression).length > 2);
+    if (expression === "calm") {
+      assert.equal(mascotExpressionSpeech(expression), null);
+    } else {
+      assert.ok((mascotExpressionSpeech(expression) ?? "").length > 4);
+    }
+  }
+  assert.match(mascotExpressionSpeech("happy") ?? "", /feliz/i);
+  assert.match(mascotExpressionSpeech("focused", "responding") ?? "", /resposta/i);
+  assert.match(mascotExpressionSpeech("curious", "thinking") ?? "", /pensar/i);
+  assert.match(mascotExpressionSpeech("happy", "thinking") ?? "", /Adorei/i);
+  assert.match(mascotExpressionSpeech("excited", "responding") ?? "", /resposta/i);
+  assert.match(mascotExpressionSpeech("sleepy") ?? "", /Zzz/i);
+});
+
+test("mascotBounds mantém a mascote e o balão dentro da tela", () => {
+  for (const view of [{ width: 1024, height: 768 }, { width: 1366, height: 768 }, { width: 360, height: 640 }, { width: 640, height: 360 }]) {
+    const bounds = mascotBounds(view);
+    assert.ok(bounds.minX < bounds.maxX, `minX < maxX em ${view.width}x${view.height}`);
+    assert.ok(bounds.minY <= bounds.maxY, `minY <= maxY em ${view.width}x${view.height}`);
+    assert.ok(bounds.minX >= 70, "margem lateral para o balão");
+    assert.ok(bounds.maxX <= view.width - 70, "não sai pela direita");
+    assert.ok(bounds.minY >= 140, "fica abaixo da barra superior");
+    const half = mascotFigureSize(view.width) / 2;
+    assert.ok(bounds.maxY + half <= view.height - 120, "não cobre o compositor");
+  }
+  assert.equal(mascotFigureSize(360), 78);
+  assert.equal(mascotFigureSize(1024), 96);
+  assert.equal(mascotFigureSize(1440), 112);
+});
+
+test("initialMascotPoint e clampMascotPoint respeitam os limites", () => {
+  const view = { width: 1024, height: 768 };
+  const bounds = mascotBounds(view);
+  const start = initialMascotPoint(view);
+  assert.equal(start.x, bounds.maxX);
+  assert.equal(start.y, bounds.maxY);
+
+  assert.deepEqual(clampMascotPoint({ x: -500, y: -500 }, view), { x: bounds.minX, y: bounds.minY });
+  assert.deepEqual(clampMascotPoint({ x: 9999, y: 9999 }, view), { x: bounds.maxX, y: bounds.maxY });
+});
+
+test("nextMascotStep caminha dentro dos limites, vira para o lado certo e tem duração limitada", () => {
+  const view = { width: 1024, height: 768 };
+  const bounds = mascotBounds(view);
+  const start = { x: bounds.maxX, y: bounds.maxY };
+
+  // rng sempre 0 -> canto superior esquerdo: anda para a esquerda e demora o máximo.
+  const left = nextMascotStep(start, view, () => 0);
+  assert.equal(left.x, bounds.minX);
+  assert.equal(left.y, bounds.minY);
+  assert.equal(left.facing, "left");
+  assert.ok(left.durationMs >= 1200 && left.durationMs <= 6500);
+
+  // rng quase 1 -> canto inferior direito a partir da esquerda: anda para a direita.
+  const right = nextMascotStep({ x: bounds.minX, y: bounds.minY }, view, () => 0.999999);
+  assert.ok(right.x <= bounds.maxX && right.x > bounds.maxX - 1);
+  assert.equal(right.facing, "right");
+  assert.ok(right.durationMs >= 1200 && right.durationMs <= 6500);
+
+  // Em telas pequenas continua dentro da área segura.
+  const smallView = { width: 360, height: 640 };
+  const smallBounds = mascotBounds(smallView);
+  const step = nextMascotStep(initialMascotPoint(smallView), smallView, () => 0.5);
+  assert.ok(step.x >= smallBounds.minX && step.x <= smallBounds.maxX);
+  assert.ok(step.y >= smallBounds.minY && step.y <= smallBounds.maxY);
+});
+
+test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
   const css = readFileSync(new URL("../src/style.css", import.meta.url), "utf8");
@@ -77,18 +189,29 @@ test("mascote usa o PNG original e aparece como avatar no chat", () => {
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.ok(mascot.includes("a_high_resolution_transparent_background_png_sti.png"));
   assert.ok(mascot.includes("data-state={state}"));
+  assert.ok(mascot.includes("data-expression={expression}"));
+  assert.ok(mascot.includes("data-walking={walking ? \"true\" : \"false\"}"));
   assert.ok(mascot.includes("aria-live=\"polite\""));
+  assert.ok(mascot.includes("onClick={onBoop}"));
+  assert.ok(mascot.includes("nextMascotStep"));
+  assert.ok(mascot.includes("mascotExpressionSpeech"));
 
   // Avatar no histórico de mensagens e no indicador de digitação/carregamento.
   assert.ok(app.includes("<MascotAvatar size={27} alt=\"\" />"));
-  assert.ok(app.includes("import { MascotAvatar, NexoraMascot } from \"./app/Mascot.tsx\""));
-  assert.ok(app.includes("deriveMascotState({ loading, streamingText })"));
-  assert.ok(app.includes("<NexoraMascot"));
+  assert.ok(app.includes("expression={mascotExpression}"));
+  assert.ok(app.includes("deriveMascotExpression({"));
+  assert.ok(app.includes("inferMascotExpression(result.text)"));
+  assert.ok(app.includes("onBoop={boopMascot}"));
   assert.ok(app.includes("setMascotVisibility"));
   assert.ok(app.includes("aria-label={mascotVisible ? \"Esconder mascote\" : \"Mostrar mascote\"}"));
 
-  // CSS dos três estados + opção de esconder.
-  for (const token of [".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", "[data-state=\"thinking\"]", "[data-state=\"responding\"]"]) {
+  // CSS dos estados, expressões, caminhada, efeitos e opção de esconder.
+  for (const token of [
+    ".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", ".mascot-blush", ".mascot-fx",
+    "data-expression=\"happy\"", "data-expression=\"curious\"", "data-expression=\"focused\"",
+    "data-expression=\"excited\"", "data-expression=\"surprised\"", "data-expression=\"worried\"",
+    "data-expression=\"sleepy\"", "mascot-walk", "facing-left"
+  ]) {
     assert.ok(css.includes(token), token);
   }
 });

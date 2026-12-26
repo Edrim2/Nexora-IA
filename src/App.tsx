@@ -39,7 +39,11 @@ import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import { MascotAvatar, NexoraMascot } from "./app/Mascot.tsx";
-import { deriveMascotState, loadMascotVisible, mascotSpeech, saveMascotVisible } from "./app/mascot.ts";
+import {
+  deriveMascotExpression, deriveMascotState, inferMascotExpression, loadMascotVisible,
+  MASCOT_SLEEP_AFTER_MS, mascotExpressionSpeech, mascotSpeech, saveMascotVisible,
+  type MascotExpression
+} from "./app/mascot.ts";
 import CollapsibleMessage from "./app/CollapsibleMessage.tsx";
 import CopyButton from "./app/CopyButton.tsx";
 import FilePreview from "./app/FilePreview.tsx";
@@ -66,6 +70,10 @@ export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
   const [mascotVisible, setMascotVisible] = useState<boolean>(() => loadMascotVisible());
+  const [mascotReaction, setMascotReaction] = useState<MascotExpression | null>(null);
+  const [mascotIdleForMs, setMascotIdleForMs] = useState(0);
+  const [mascotPoke, setMascotPoke] = useState(0);
+  const mascotReactionTimer = useRef<number | null>(null);
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
@@ -126,6 +134,13 @@ export default function App() {
     () => searchConversations(conversations, convQuery),
     [conversations, convQuery]
   );
+
+  const lastUserText = useMemo(() => {
+    for (let index = messages.length - 1; index >= 0; index--) {
+      if (messages[index].role === "user") return messages[index].content;
+    }
+    return "";
+  }, [messages]);
 
   // Navegação pedida por outras telas (ex.: "Configurar token" no Terminal).
   useEffect(() => {
@@ -299,6 +314,24 @@ export default function App() {
     return () => cancelAnimationFrame(frame);
   }, [messages, loading]);
 
+  useEffect(() => () => {
+    if (mascotReactionTimer.current !== null) {
+      window.clearTimeout(mascotReactionTimer.current);
+      mascotReactionTimer.current = null;
+    }
+  }, []);
+
+  // Depois de um tempo sem conversa a mascote cochila; qualquer atividade acorda.
+  useEffect(() => {
+    setMascotIdleForMs(0);
+    if (loading || error) return;
+    const timer = window.setTimeout(
+      () => setMascotIdleForMs(MASCOT_SLEEP_AFTER_MS),
+      MASCOT_SLEEP_AFTER_MS
+    );
+    return () => window.clearTimeout(timer);
+  }, [messages.length, loading, error, mascotPoke]);
+
   async function sendMessage(
     event: React.FormEvent<HTMLFormElement>
   ) {
@@ -345,6 +378,11 @@ export default function App() {
       }
     } catch { /* noop */ }
     setError("");
+    if (mascotReactionTimer.current !== null) {
+      window.clearTimeout(mascotReactionTimer.current);
+      mascotReactionTimer.current = null;
+    }
+    setMascotReaction(null);
     setMissionLog([]);
     setStreamingText("");
     setLiveEvents([]);
@@ -387,6 +425,10 @@ export default function App() {
           verified: result.verified
         }
       ]);
+
+      // A NEXORA também controla a expressão da mascote pela resposta.
+      const mood = inferMascotExpression(result.text) ?? inferMascotExpression(content);
+      if (mood) reactMascot(mood, 6500);
 
       // Memória automática: extrai sugestões em segundo plano (não atrasa a
       // resposta) e deixa pendente para revisão na aba Memória.
@@ -681,8 +723,32 @@ export default function App() {
     saveMascotVisible(visible);
   }
 
+  function reactMascot(expression: MascotExpression, durationMs = 5500) {
+    setMascotReaction(expression);
+    if (mascotReactionTimer.current !== null) {
+      window.clearTimeout(mascotReactionTimer.current);
+    }
+    mascotReactionTimer.current = window.setTimeout(() => {
+      setMascotReaction(null);
+      mascotReactionTimer.current = null;
+    }, durationMs);
+  }
+
+  function boopMascot() {
+    setMascotPoke(previous => previous + 1);
+    reactMascot("happy", 4200);
+  }
+
   const mascotState = deriveMascotState({ loading, streamingText });
-  const mascotMessage = mascotSpeech(mascotState, {
+  const mascotExpression = deriveMascotExpression({
+    loading,
+    streamingText,
+    error: Boolean(error),
+    userText: lastUserText,
+    reaction: mascotReaction,
+    idleForMs: mascotIdleForMs
+  });
+  const mascotMessage = mascotExpressionSpeech(mascotExpression, mascotState) ?? mascotSpeech(mascotState, {
     hasMessages: messages.length > 0,
     error: Boolean(error) && !loading
   });
@@ -1560,9 +1626,11 @@ export default function App() {
 
       <NexoraMascot
         state={mascotState}
+        expression={mascotExpression}
         visible={mascotVisible}
         speech={mascotMessage}
         onHide={() => setMascotVisibility(false)}
+        onBoop={boopMascot}
       />
     </div>
   );

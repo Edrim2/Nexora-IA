@@ -75,8 +75,21 @@ assert(!window.document.querySelector(".mascot-float"), "mascote some ao esconde
 assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "0", "preferência de esconder é salva");
 mascotToggle?.click();
 await new Promise(r => setTimeout(r, 120));
-assert(Boolean(window.document.querySelector(".mascot-float")), "mascote volta ao mostrar");
+const mascotShown = window.document.querySelector(".mascot-float");
+assert(Boolean(mascotShown), "mascote volta ao mostrar");
 assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "preferência de mostrar é salva");
+
+// A mascote anda pela tela quando ociosa e reage ao clique com expressão.
+assert(Boolean(mascotShown?.getAttribute("style")?.includes("left:")), "mascote tem posição livre na tela");
+assert(mascotShown?.getAttribute("data-walking") === "true", "mascote anda quando ociosa");
+assert(mascotShown?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
+window.document.querySelector(".mascot-figure")?.click();
+await new Promise(r => setTimeout(r, 150));
+const mascotHappy = window.document.querySelector(".mascot-float");
+assert(mascotHappy?.getAttribute("data-expression") === "happy", "clique deixa a mascote feliz");
+assert(mascotHappy?.getAttribute("data-walking") === "false", "mascote para durante a expressão");
+assert(Boolean(mascotHappy?.querySelector(".mascot-fx")), "expressão feliz mostra efeitos");
+assert(/Eba|feliz|Adorei/.test(window.document.querySelector(".mascot-bubble")?.textContent ?? ""), "balão muda com a expressão");
 
 // Digita como um usuário (setter nativo + evento input, o que o React escuta).
 const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
