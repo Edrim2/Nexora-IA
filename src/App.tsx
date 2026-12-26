@@ -1205,12 +1205,12 @@ export default function App() {
                 </h1>
 
                 <p>
-                  A NEXORA está tomando forma. Um espaço para pensar,
-                  investigar e transformar ideias em projetos.
+                  Converse, programe e crie projetos com uma IA que te ajuda
+                  do começo ao fim — com clareza e no seu ritmo.
                 </p>
 
                 <div className="suggestion-row">
-                  {["Crie um site simples", "Corrija um erro no meu código", "Explique este arquivo", "Faça um jogo"].map(suggestion => (
+                  {["Crie um app completo para mim", "Corrija um bug no meu código", "Explique este código passo a passo", "Crie um site bonito e moderno"].map(suggestion => (
                     <button
                       key={suggestion}
                       className="chip"
