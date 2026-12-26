@@ -1631,7 +1631,7 @@ export default function App() {
       <NexoraMascot
         state={mascotState}
         expression={mascotExpression}
-        visible={mascotVisible}
+        visible={mascotVisible && section === "chat"}
         speech={mascotMessage}
         onHide={() => setMascotVisibility(false)}
         onBoop={boopMascot}

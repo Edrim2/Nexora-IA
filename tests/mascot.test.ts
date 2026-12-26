@@ -289,6 +289,7 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(app.includes("setMascotVisibility"));
   assert.ok(app.includes("aria-label={mascotVisible ? \"Esconder mascote\" : \"Mostrar mascote\"}"));
   assert.ok(app.includes("mascotExpression === \"calm\" && mascotState === \"idle\""), "balão some quando ociosa e calma");
+  assert.ok(app.includes("visible={mascotVisible && section === \"chat\"}"), "mascote só aparece/conversa na tela do chat, sobre a barrinha");
 
   // CSS dos estados, expressões, caminhada, efeitos e opção de esconder.
   for (const token of [

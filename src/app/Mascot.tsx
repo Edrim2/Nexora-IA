@@ -271,7 +271,7 @@ export function NexoraMascot({
       y: clamped.y,
       durationMs: 0
     }));
-  }, [view.width, view.height]);
+  }, [view.width, view.height, visible]);
 
   useEffect(() => {
     let cancelled = false;
