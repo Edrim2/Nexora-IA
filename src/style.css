@@ -637,3 +637,26 @@ button:disabled{opacity:.6}
 .role-block{margin:10px 0;padding:8px;border-left:2px solid #7cf7d4}
 .role-block .field{margin:6px 0}
 .verification-note{line-height:1.4;word-break:break-word}
+
+/* ================= mascote ================= */
+.mascot-avatar{display:block;object-fit:cover;flex-shrink:0;user-select:none;-webkit-user-drag:none}
+.message-avatar.mascot-frame{background:radial-gradient(circle at 32% 22%,#1b2540,#0b1016 74%);border-color:#3a3568;overflow:hidden}
+.message-avatar.mascot-frame .mascot-avatar{width:100%;height:100%;object-fit:cover;transform:scale(2);transform-origin:51% 18%}
+.top-status .mascot-toggle{width:24px;height:24px;display:grid;place-items:center;padding:0;border:1px solid #1d252d;border-radius:7px;background:#0b0f13;color:#8a939d;flex-shrink:0}
+.top-status .mascot-toggle:hover{color:#7cf7d4;border-color:#2a5a4e;background:#101a19}
+.mascot-float{position:fixed;right:18px;bottom:20px;z-index:3;width:190px;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+.mascot-bubble{pointer-events:auto;display:flex;align-items:flex-start;gap:5px;max-width:100%;padding:7px 8px 7px 10px;border:1px solid #2c3a52;border-radius:12px 12px 4px 12px;background:rgba(11,15,20,.92);color:#e8eef5;font-size:9.5px;line-height:1.45;box-shadow:0 10px 28px rgba(0,0,0,.42);backdrop-filter:blur(8px)}
+.mascot-bubble-text{min-width:0;overflow-wrap:anywhere}
+.mascot-hide{flex-shrink:0;width:17px;height:17px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:transparent;color:#7f8a95}
+.mascot-hide:hover{color:#eafff9;background:#1a222d}
+.mascot-figure{width:104px;height:106px;display:grid;place-items:end center;filter:drop-shadow(0 12px 18px rgba(0,0,0,.45));animation:mascot-bob 3.6s ease-in-out infinite;pointer-events:none}
+.mascot-figure img{width:100%;height:100%;display:block;object-fit:contain;object-position:bottom center;user-select:none;-webkit-user-drag:none}
+.mascot-float[data-state="thinking"] .mascot-figure{animation:mascot-think 1.8s ease-in-out infinite;filter:drop-shadow(0 0 12px rgba(124,247,212,.35)) drop-shadow(0 12px 18px rgba(0,0,0,.45))}
+.mascot-float[data-state="responding"] .mascot-figure{animation:mascot-speak 1s ease-in-out infinite;filter:drop-shadow(0 0 12px rgba(138,168,255,.42)) drop-shadow(0 12px 18px rgba(0,0,0,.45))}
+.mascot-float[data-state="thinking"] .mascot-bubble{border-color:#2a5a4e}
+.mascot-float[data-state="responding"] .mascot-bubble{border-color:#3f4f86}
+@keyframes mascot-bob{0%,100%{transform:translateY(0)}50%{transform:translateY(-4px)}}
+@keyframes mascot-think{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-3px) rotate(1deg)}}
+@keyframes mascot-speak{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-2px) scale(1.025)}}
+@media(max-width:1180px){.mascot-float{right:12px;bottom:128px;width:170px}.mascot-figure{width:92px;height:94px}}
+@media(max-width:680px){.mascot-float{right:8px;bottom:118px;width:140px}.mascot-figure{width:76px;height:78px}.mascot-bubble{font-size:8.5px;padding:5px 6px 5px 8px}}

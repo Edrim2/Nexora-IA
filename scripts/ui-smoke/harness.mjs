@@ -59,6 +59,25 @@ assert(textarea?.disabled === false, "textarea habilitada no início");
 assert(Boolean(window.document.querySelector(".first-steps")), "checklist de primeiros passos aparece");
 assert(Boolean(window.document.querySelector(".suggestion-row .chip")), "sugestões de iniciante aparecem");
 
+// Mascote flutuante (ociosa) com balão curto e botão de esconder.
+const mascotFloat = window.document.querySelector(".mascot-float");
+assert(Boolean(mascotFloat), "mascote flutuante aparece");
+assert(mascotFloat?.getAttribute("data-state") === "idle", "mascote começa ociosa");
+assert(Boolean(window.document.querySelector(".mascot-bubble")?.textContent?.includes("NEXORA")), "balão de fala curto aparece");
+assert(Boolean(window.document.querySelector(".mascot-figure img")), "imagem do mascote carregada");
+const mascotToggle = window.document.querySelector(".top-status .mascot-toggle");
+assert(Boolean(mascotToggle), "botão de esconder/mostrar mascote existe");
+
+// Esconder pelo balão, persistir e mostrar de novo pela barra superior.
+window.document.querySelector(".mascot-hide")?.click();
+await new Promise(r => setTimeout(r, 120));
+assert(!window.document.querySelector(".mascot-float"), "mascote some ao esconder");
+assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "0", "preferência de esconder é salva");
+mascotToggle?.click();
+await new Promise(r => setTimeout(r, 120));
+assert(Boolean(window.document.querySelector(".mascot-float")), "mascote volta ao mostrar");
+assert(window.localStorage.getItem("nexora.mascot.visible.v1") === "1", "preferência de mostrar é salva");
+
 // Digita como um usuário (setter nativo + evento input, o que o React escuta).
 const setter = Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value").set;
 setter.call(textarea, "olá NEXORA");
@@ -75,6 +94,8 @@ await new Promise(r => setTimeout(r, 500));
 const bubbles = [...window.document.querySelectorAll(".message-bubble")].map(el => el.textContent ?? "");
 assert(bubbles.some(text => text.includes("olá NEXORA")), "mensagem do usuário aparece");
 assert(bubbles.some(text => text.includes("Resposta de teste da NEXORA")), "resposta da IA aparece");
+assert(Boolean(window.document.querySelector(".message-avatar.mascot-frame .mascot-avatar")), "avatar do mascote nas respostas");
+assert(window.document.querySelector(".mascot-float")?.getAttribute("data-state") === "idle", "mascote volta a ociosa depois da resposta");
 // A memória automática faz uma chamada extra em segundo plano depois de cada
 // resposta (prompt de extração); ela não conta como mensagem do chat.
 const chatCalls = () => calls.filter(c =>

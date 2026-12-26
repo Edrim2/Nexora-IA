@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Copy, Cpu, Download, FileCode2, FlaskConical, Globe, ImagePlus, Menu,
+  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Copy, Cpu, Download, Eye, EyeOff, FileCode2, FlaskConical, Globe, ImagePlus, Menu,
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
 } from "lucide-react";
 
@@ -38,6 +38,8 @@ import CodeLab from "./lab/CodeLab.tsx";
 import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
+import { MascotAvatar, NexoraMascot } from "./app/Mascot.tsx";
+import { deriveMascotState, loadMascotVisible, mascotSpeech, saveMascotVisible } from "./app/mascot.ts";
 import CollapsibleMessage from "./app/CollapsibleMessage.tsx";
 import CopyButton from "./app/CopyButton.tsx";
 import FilePreview from "./app/FilePreview.tsx";
@@ -63,6 +65,7 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
   const [drawer, setDrawer] = useState(false);
+  const [mascotVisible, setMascotVisible] = useState<boolean>(() => loadMascotVisible());
   const [prompt, setPrompt] = useState("");
   const [messages, setMessages] = useState<StoredMessage[]>([]);
   const [conversations, setConversations] = useState<Conversation[]>(() => loadConversations());
@@ -672,6 +675,18 @@ export default function App() {
     setSection("chat");
     setDrawer(false);
   }
+
+  function setMascotVisibility(visible: boolean) {
+    setMascotVisible(visible);
+    saveMascotVisible(visible);
+  }
+
+  const mascotState = deriveMascotState({ loading, streamingText });
+  const mascotMessage = mascotSpeech(mascotState, {
+    hasMessages: messages.length > 0,
+    error: Boolean(error) && !loading
+  });
+
     return (
     <div className="app">
       {drawer && (
@@ -878,6 +893,16 @@ export default function App() {
           )}
 
           <div className="top-status">
+            <button
+              type="button"
+              className="mascot-toggle"
+              onClick={() => setMascotVisibility(!mascotVisible)}
+              aria-label={mascotVisible ? "Esconder mascote" : "Mostrar mascote"}
+              title={mascotVisible ? "Esconder mascote" : "Mostrar mascote"}
+              aria-pressed={mascotVisible}
+            >
+              {mascotVisible ? <EyeOff size={13} /> : <Eye size={13} />}
+            </button>
             <i />
             <span>{aiProviderId === "opencode"
               ? "OpenCode mode"
@@ -936,9 +961,9 @@ export default function App() {
                       key={index}
                       className={`message-row ${message.role}`}
                     >
-                      <div className="message-avatar">
+                      <div className={`message-avatar${message.role === "assistant" ? " mascot-frame" : ""}`}>
                         {message.role === "assistant"
-                          ? <NexoraMark size={17} />
+                          ? <MascotAvatar size={27} alt="" />
                           : <Bot size={17} />}
                       </div>
 
@@ -1030,8 +1055,8 @@ export default function App() {
 
                   {loading && (
                     <div className="message-row assistant">
-                      <div className="message-avatar">
-                        <NexoraMark size={17} />
+                      <div className="message-avatar mascot-frame">
+                        <MascotAvatar size={27} alt="" />
                       </div>
 
                       <div className="message-bubble">
@@ -1532,6 +1557,13 @@ export default function App() {
           onClose={() => { setPreviewFile(null); setPreviewFiles([]); }}
         />
       )}
+
+      <NexoraMascot
+        state={mascotState}
+        visible={mascotVisible}
+        speech={mascotMessage}
+        onHide={() => setMascotVisibility(false)}
+      />
     </div>
   );
 }
