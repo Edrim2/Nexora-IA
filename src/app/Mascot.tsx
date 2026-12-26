@@ -86,45 +86,44 @@ function ExpressionFx({ expression }: { expression: MascotExpression }) {
     case "happy":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Heart className="fx fx-a" size={17} fill="currentColor" />
-          <Sparkles className="fx fx-b" size={15} />
-          <Heart className="fx fx-c" size={12} fill="currentColor" />
+          <Heart className="fx fx-a" size={14} fill="currentColor" />
+          <Sparkles className="fx fx-b" size={12} />
         </span>
       );
     case "excited":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Star className="fx fx-a" size={17} fill="currentColor" />
-          <Sparkles className="fx fx-b" size={16} />
-          <Star className="fx fx-c" size={13} fill="currentColor" />
+          <Star className="fx fx-a" size={14} fill="currentColor" />
+          <Sparkles className="fx fx-b" size={13} />
+          <Star className="fx fx-c" size={10} fill="currentColor" />
         </span>
       );
     case "curious":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <CircleHelp className="fx fx-b" size={19} />
-          <Sparkles className="fx fx-c" size={13} />
+          <CircleHelp className="fx fx-b" size={16} />
+          <Sparkles className="fx fx-c" size={10} />
         </span>
       );
     case "focused":
       return (
         <span className="mascot-fx" aria-hidden="true">
-          <Zap className="fx fx-a" size={16} fill="currentColor" />
-          <Zap className="fx fx-b" size={13} fill="currentColor" />
+          <Zap className="fx fx-a" size={14} fill="currentColor" />
+          <Zap className="fx fx-b" size={11} fill="currentColor" />
         </span>
       );
     case "surprised":
       return (
         <span className="mascot-fx" aria-hidden="true">
           <span className="fx fx-a mascot-fx-text">!</span>
-          <Sparkles className="fx fx-b" size={15} />
+          <Sparkles className="fx fx-b" size={12} />
         </span>
       );
     case "worried":
       return (
         <span className="mascot-fx" aria-hidden="true">
           <span className="fx fx-a mascot-fx-drop" />
-          <CloudRain className="fx fx-b" size={18} />
+          <CloudRain className="fx fx-b" size={15} />
         </span>
       );
     case "sleepy":
@@ -228,16 +227,20 @@ export function NexoraMascot({
   const timerRef = useRef<number | null>(null);
   const walking = state === "idle" && expression === "calm" && !reducedMotion && visible;
   const [walkFrame, setWalkFrame] = useState(0);
+  // `stepping` = de fato se movendo (não é a pausa entre passos): fora do
+  // passo, as pernas congelam na pose de passagem em vez de ciclar paradas.
+  const [stepping, setStepping] = useState(false);
+  const stepTimerRef = useRef<number | null>(null);
 
-  // Ciclo de caminhada: avança os frames enquanto ela anda pela barrinha.
+  // Ciclo de caminhada: avança os frames somente durante o passo.
   useEffect(() => {
-    if (!walking) return;
+    if (!walking || !stepping) return;
     const id = window.setInterval(
       () => setWalkFrame(current => (current + 1) % WALK_SIDE_FRAMES.length),
       WALK_FRAME_MS
     );
     return () => window.clearInterval(id);
-  }, [walking]);
+  }, [walking, stepping]);
 
   useEffect(() => {
     const onResize = () => {
@@ -278,9 +281,17 @@ export function NexoraMascot({
         timerRef.current = null;
       }
     };
+    const clearStepTimer = () => {
+      if (stepTimerRef.current !== null) {
+        window.clearTimeout(stepTimerRef.current);
+        stepTimerRef.current = null;
+      }
+    };
 
     if (!walking) {
       clearTimer();
+      clearStepTimer();
+      setStepping(false);
       const motion = motionRef.current;
       if (motion) {
         const point = interpolateMotion(motion);
@@ -288,7 +299,7 @@ export function NexoraMascot({
         pointRef.current = point;
         setPosition(previous => ({ ...previous, x: point.x, y: point.y, durationMs: 0 }));
       }
-      return () => { cancelled = true; clearTimer(); };
+      return () => { cancelled = true; clearTimer(); clearStepTimer(); };
     }
 
     const scheduleStep = (delay: number) => {
@@ -316,6 +327,12 @@ export function NexoraMascot({
           view: mascotViewForDirection(step.direction),
           flip: step.direction === "right"
         });
+        setStepping(true);
+        clearStepTimer();
+        stepTimerRef.current = window.setTimeout(() => {
+          stepTimerRef.current = null;
+          if (!cancelled) setStepping(false);
+        }, step.durationMs);
         scheduleStep(step.durationMs + 1500 + Math.floor(Math.random() * 1700));
       }, delay);
     };
@@ -324,6 +341,8 @@ export function NexoraMascot({
     return () => {
       cancelled = true;
       clearTimer();
+      clearStepTimer();
+      setStepping(false);
     };
   }, [walking, view.width, view.height]);
 
@@ -339,19 +358,20 @@ export function NexoraMascot({
   // Parada: reação do pack de expressões (close-up) quando a expressão tem sprite.
   const exprSprite = walking ? null : mascotExpressionSprite(expression);
   const figureSrc = walking && shownView === "side"
-    ? WALK_SIDE_FRAMES[walkFrame % WALK_SIDE_FRAMES.length]
+    ? WALK_SIDE_FRAMES[stepping ? walkFrame % WALK_SIDE_FRAMES.length : 1]
     : exprSprite
       ? EXPR_SRC[exprSprite]
       : VIEW_SRC[shownView];
 
   return (
     <aside
-      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${flipRight ? " flip-right" : ""}${exprSprite ? " expr-bust" : ""}`}
+      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${stepping ? " stepping" : ""}${flipRight ? " flip-right" : ""}${exprSprite ? " expr-bust" : ""}`}
       data-state={state}
       data-expression={expression}
       data-expression-sprite={exprSprite ?? ""}
       data-view={shownView}
       data-walk-frame={walking ? String(walkFrame) : "-1"}
+      data-stepping={stepping ? "true" : "false"}
       data-walking={walking ? "true" : "false"}
       style={{
         left: `${position.x}px`,

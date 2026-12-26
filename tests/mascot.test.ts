@@ -261,6 +261,8 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   assert.ok(mascot.includes("mascot-shadow"));
   assert.ok(mascot.includes("WALK_SIDE_FRAMES"));
   assert.ok(mascot.includes("data-walk-frame"));
+  assert.ok(mascot.includes("data-stepping"));
+  assert.ok(mascot.includes("setStepping(true)"));
   assert.ok(mascot.includes("mascotFloorY"));
   assert.ok(mascot.includes("querySelector(\".composer\")"));
   for (const i of [1, 2, 3, 4]) {
@@ -293,7 +295,7 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
     ".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", ".mascot-blush", ".mascot-fx",
     "data-expression=\"happy\"", "data-expression=\"curious\"", "data-expression=\"focused\"",
     "data-expression=\"excited\"", "data-expression=\"surprised\"", "data-expression=\"worried\"",
-    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse", "expr-bust"
+    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse", "expr-bust", ".stepping"
   ]) {
     assert.ok(css.includes(token), token);
   }

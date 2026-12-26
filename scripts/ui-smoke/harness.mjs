@@ -91,8 +91,16 @@ assert(["front", "side", "back", "three-quarter"].includes(mascotCalm?.getAttrib
 assert(Boolean(mascotCalm?.querySelector(".mascot-shadow")), "sombra da mascote presente");
 assert(mascotCalm?.getAttribute("data-expression") === "calm", "expressão calma por padrão");
 const walkFrameA = mascotCalm?.getAttribute("data-walk-frame");
-await new Promise(r => setTimeout(r, 380));
-const walkFrameB = window.document.querySelector(".mascot-float")?.getAttribute("data-walk-frame");
+let walkFrameB = walkFrameA;
+let sawStepping = false;
+for (let attempt = 0; attempt < 12; attempt++) {
+  await new Promise(r => setTimeout(r, 400));
+  const el = window.document.querySelector(".mascot-float");
+  walkFrameB = el?.getAttribute("data-walk-frame");
+  if (el?.getAttribute("data-stepping") === "true") sawStepping = true;
+  if (walkFrameA !== walkFrameB) break;
+}
+assert(sawStepping, "mascote entra em passo de fato (pernas só se mexem andando)");
 assert(walkFrameA !== walkFrameB && walkFrameB !== "-1", "ciclo de caminhada avança os frames");
 window.document.querySelector(".mascot-figure")?.click();
 await new Promise(r => setTimeout(r, 150));
