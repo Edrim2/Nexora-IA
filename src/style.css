@@ -283,6 +283,11 @@ select{background:#0b0f13;border:1px solid #1e252d;border-radius:8px;color:#eef2
 .repo-row{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border:1px solid #1a2027;border-radius:8px;padding:8px 9px;background:#0b0f13;color:inherit;width:100%}
 .repo-row small{display:block;color:#7f8a95;font-size:9px;margin-top:3px}
 .repo-row b{font-size:10px;color:#f0f5f7}
+.remote-edit-box{margin-top:12px;padding-top:10px;border-top:1px solid #1a2327;display:flex;flex-direction:column;gap:8px}
+.remote-edit-box .search-box{flex:1 1 180px}
+.remote-file-list{display:flex;flex-direction:column;gap:4px;max-height:190px;overflow-y:auto;border:1px solid #1a2027;border-radius:8px;padding:6px;background:#080c0f}
+.remote-editor{display:flex;flex-direction:column;gap:6px}
+.remote-editor .code-editor{min-height:220px}
 
 /* ================= PESQUISA ================= */
 .research{display:flex;flex-direction:column;gap:12px;width:100%}

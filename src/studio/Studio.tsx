@@ -17,6 +17,10 @@ import {
   type PreparedCommit, type RepoAnalysis, type TestRunSummary
 } from "../devintelligence/index.ts";
 import { LinuxVmCommandRunner } from "./linuxVmRunner.ts";
+import {
+  applyPushedRemoteFile, buildFileCommitChanges, defaultCommitMessage,
+  filterRemoteFiles, hasRemoteChanges, type RemoteFileEdit, type RemoteTreeEntry
+} from "../devintelligence/githubFileEdit.ts";
 import type { AgentState } from "../devintelligence/DevBrain.ts";
 import { nexoraRuntime } from "../runtime/Runtime.ts";
 import {
@@ -83,8 +87,12 @@ export default function Studio() {
   const [ghBusy, setGhBusy] = useState(false);
   const [ghError, setGhError] = useState("");
   const [prepared, setPrepared] = useState<PreparedCommit | null>(null);
+  const [preparedSource, setPreparedSource] = useState<"local" | "github-file">("local");
   const [ghAuthorized, setGhAuthorized] = useState(false);
   const [pushResult, setPushResult] = useState("");
+  const [remoteTree, setRemoteTree] = useState<RemoteTreeEntry[]>([]);
+  const [remoteQuery, setRemoteQuery] = useState("");
+  const [remoteFile, setRemoteFile] = useState<RemoteFileEdit | null>(null);
 
   // ---- changes
   const [changes, setChanges] = useState<FileChange[]>([]);
@@ -120,6 +128,7 @@ export default function Studio() {
   useEffect(() => { setProjects(listProjects()); }, []);
 
   const connector = useMemo(() => new GitHubConnector({ tokenProvider: () => ghToken || null }), [ghToken]);
+  const remoteFiles = useMemo(() => filterRemoteFiles(remoteTree, remoteQuery), [remoteTree, remoteQuery]);
   const memory = useMemo(
     () => new ProjectMemory(project?.name ?? "nexora-studio"),
     [project?.name]
@@ -313,6 +322,7 @@ export default function Studio() {
         message: ghMessage, changes
       });
       setPrepared(commit);
+      setPreparedSource("local");
       setGhAuthorized(false);
       setPushResult("");
     });
@@ -324,8 +334,58 @@ export default function Studio() {
     await gh(async () => {
       const result = await connector.push(prepared, { authorized: true });
       setPushResult(`Commit enviado: ${result.sha}`);
+      if (preparedSource === "github-file") {
+        const pushed = prepared.files[0];
+        setRemoteFile(prev => prev && pushed && prev.path === pushed.path
+          ? applyPushedRemoteFile(prev, pushed.content)
+          : prev);
+      }
       setPrepared(null);
+      setPreparedSource("local");
       setGhAuthorized(false);
+    });
+  }
+
+  async function ghLoadTree() {
+    if (!ghOwner || !ghRepo) return;
+    await gh(async () => {
+      const tree = await connector.listTree(ghOwner, ghRepo, ghBranch);
+      setRemoteTree(tree);
+      const total = tree.filter(item => item.type === "blob").length;
+      setPushResult(`${total} arquivo(s) na branch ${ghBranch}.`);
+    });
+  }
+
+  async function ghOpenRemoteFile(path: string) {
+    if (hasRemoteChanges(remoteFile)) {
+      const discard = await dialog.confirm(
+        `Descartar as alterações não enviadas de ${remoteFile?.path}?`,
+        { danger: true }
+      );
+      if (!discard) return;
+    }
+    await gh(async () => {
+      const content = await connector.readFile(ghOwner, ghRepo, path, ghBranch);
+      setRemoteFile({ path, original: content, content });
+      setPrepared(null);
+      setPreparedSource("local");
+      setGhAuthorized(false);
+      setPushResult("");
+    });
+  }
+
+  async function ghSaveRemoteFile() {
+    if (!remoteFile || !hasRemoteChanges(remoteFile)) return;
+    await gh(async () => {
+      const commit = await connector.prepareCommit({
+        owner: ghOwner, repo: ghRepo, branch: ghBranch,
+        message: defaultCommitMessage(remoteFile.path, ghMessage),
+        changes: buildFileCommitChanges(remoteFile)
+      });
+      setPrepared(commit);
+      setPreparedSource("github-file");
+      setGhAuthorized(false);
+      setPushResult("");
     });
   }
 
@@ -587,9 +647,9 @@ export default function Studio() {
           </div>
 
           <div className="row wrap">
-            <input className="input inline" value={ghOwner} onChange={e => setGhOwner(e.target.value)} placeholder="owner" />
-            <input className="input inline" value={ghRepo} onChange={e => setGhRepo(e.target.value)} placeholder="repo" />
-            <input className="input inline" value={ghBranch} onChange={e => setGhBranch(e.target.value)} placeholder="branch" />
+            <input className="input inline" value={ghOwner} onChange={e => { setGhOwner(e.target.value); setRemoteTree([]); setRemoteFile(null); }} placeholder="owner" />
+            <input className="input inline" value={ghRepo} onChange={e => { setGhRepo(e.target.value); setRemoteTree([]); setRemoteFile(null); }} placeholder="repo" />
+            <input className="input inline" value={ghBranch} onChange={e => { setGhBranch(e.target.value); setRemoteTree([]); setRemoteFile(null); }} placeholder="branch" />
             <button disabled={ghBusy} onClick={ghListRepos}><FolderGit2 size={13} /> Listar repositórios</button>
             <button disabled={ghBusy || !ghOwner || !ghRepo} onClick={ghImportRepo}><Download size={13} /> Importar arquivos</button>
             <button disabled={ghBusy || !ghOwner || !ghRepo} onClick={ghCreateBranch}><GitBranch size={13} /> Criar branch</button>
@@ -598,15 +658,52 @@ export default function Studio() {
           {repos.length > 0 && (
             <div className="repo-list">
               {repos.map(r => (
-                <button key={r.id} className="repo-row" onClick={() => { setGhOwner(r.owner); setGhRepo(r.name); setGhBranch(r.defaultBranch); }}>
+                <button key={r.id} className="repo-row" onClick={() => { setGhOwner(r.owner); setGhRepo(r.name); setGhBranch(r.defaultBranch); setRemoteTree([]); setRemoteFile(null); setPrepared(null); setPreparedSource("local"); }}>
                   <b>{r.fullName}</b><small>{r.private ? "privado" : "público"} · {r.defaultBranch}{r.permissions?.push === false ? " · somente leitura" : ""}</small>
                 </button>
               ))}
             </div>
           )}
 
+          <div className="remote-edit-box">
+            <div className="panel-head"><b>Editar arquivo do GitHub</b><span className="muted small">nada é salvo sem confirmar</span></div>
+            <p className="muted small">Carregue os arquivos da branch, abra um arquivo, edite e salve com commit confirmado em <code>{ghOwner || "owner"}/{ghRepo || "repo"}@{ghBranch || "branch"}</code>.</p>
+            <div className="row wrap">
+              <button disabled={ghBusy || !ghOwner || !ghRepo || !ghBranch} onClick={ghLoadTree}><RefreshCw size={13} /> Carregar arquivos da branch</button>
+              <div className="search-box"><Search size={13} /><input value={remoteQuery} onChange={e => setRemoteQuery(e.target.value)} placeholder="Filtrar arquivos do GitHub" /></div>
+            </div>
+            {remoteTree.length > 0 && (
+              <div className="remote-file-list">
+                {remoteFiles.map(entry => (
+                  <div key={entry.path} className={`file-row ${remoteFile?.path === entry.path ? "active" : ""}`}>
+                    <button className="file-name" onClick={() => void ghOpenRemoteFile(entry.path)}>{entry.path}</button>
+                  </div>
+                ))}
+                {remoteFiles.length === 0 && <p className="muted small">Nenhum arquivo encontrado.</p>}
+              </div>
+            )}
+            {remoteFile && (
+              <div className="remote-editor">
+                <div className="panel-head">
+                  <b>{remoteFile.path}</b>
+                  <span className="muted small">{hasRemoteChanges(remoteFile) ? "alterado · não enviado" : "sem alterações"}</span>
+                  <button className="primary small" disabled={ghBusy || !hasRemoteChanges(remoteFile)} onClick={() => void ghSaveRemoteFile()}>
+                    <Save size={13} /> Salvar no GitHub…
+                  </button>
+                </div>
+                <textarea
+                  className="code-editor"
+                  spellCheck={false}
+                  value={remoteFile.content}
+                  onChange={e => setRemoteFile({ ...remoteFile, content: e.target.value })}
+                  placeholder="Conteúdo do arquivo remoto"
+                />
+              </div>
+            )}
+          </div>
+
           <label className="field">Mensagem de commit
-            <input value={ghMessage} onChange={e => setGhMessage(e.target.value)} placeholder="feat: ..." /></label>
+            <input value={ghMessage} onChange={e => setGhMessage(e.target.value)} placeholder="feat: ... (vazia no arquivo único = edit: caminho)" /></label>
           <div className="row">
             <button disabled={ghBusy || !project || !ghOwner || !ghRepo || !ghMessage.trim()} onClick={ghPrepareCommit}>
               <GitCommit size={13} /> Preparar commit (prévia, sem enviar)
@@ -616,9 +713,13 @@ export default function Studio() {
 
           {prepared && (
             <div className="commit-box">
-              <h4>Commit preparado — nada enviado ainda</h4>
+              <h4>{preparedSource === "github-file" ? "Commit do arquivo preparado — nada enviado ainda" : "Commit preparado — nada enviado ainda"}</h4>
               <p><b>{prepared.message}</b> · {prepared.files.length} arquivo(s) · base {prepared.baseSha.slice(0, 7)} → {prepared.branch}</p>
-              <small className="muted">Todos os arquivos locais serão incluídos; <b>nada é removido</b> no remoto. Revise o diff antes de autorizar.</small>
+              <small className="muted">
+                {preparedSource === "github-file"
+                  ? "Somente o arquivo editado será atualizado na branch; os demais arquivos do repositório ficam intactos. Revise o diff antes de autorizar."
+                  : "Todos os arquivos locais serão incluídos; nada é removido no remoto. Revise o diff antes de autorizar."}
+              </small>
               <label className="check"><input type="checkbox" checked={ghAuthorized} onChange={e => setGhAuthorized(e.target.checked)} />
                 Autorizo explicitamente enviar este commit para <code>{prepared.owner}/{prepared.repo}@{prepared.branch}</code></label>
               <button className="danger" disabled={!ghAuthorized || ghBusy} onClick={ghPush}>Enviar commit autorizado</button>
