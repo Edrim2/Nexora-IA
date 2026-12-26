@@ -60,9 +60,15 @@ export class NodeCommandRunner implements CommandRunner {
       let timedOut = false;
       let settled = false;
 
-      const child = spawn(argv[0], argv.slice(1), {
+      // No Windows, npm/npx/yarn/pnpm são arquivos .cmd: o spawn direto sem
+      // shell é recusado pelo Node (CVE-2024-27980), então esses comandos
+      // específicos rodam via shell com o executável .cmd resolvido.
+      const isWindows = process.platform === "win32";
+      const usesCmdShim = isWindows && ["npm", "npx", "yarn", "pnpm"].includes(argv[0]);
+      const executable = usesCmdShim ? `${argv[0]}.cmd` : argv[0];
+      const child = spawn(executable, argv.slice(1), {
         cwd: cwdAbsolute,
-        shell: false,
+        shell: usesCmdShim,
         env,
         stdio: ["ignore", "pipe", "pipe"]
       });

@@ -53,7 +53,15 @@ test("NodeWorkspaceFs bloqueia symlink escapando", async () => {
   const dir = await makeTempProject();
   const outside = await fs.mkdtemp(path.join(os.tmpdir(), "nexora-outside-"));
   await fs.writeFile(path.join(outside, "secret.txt"), "segredo");
-  await fs.symlink(outside, path.join(dir, "link"));
+  try {
+    // "junction": diretórios no Windows sem exigir privilégio de symlink.
+    await fs.symlink(outside, path.join(dir, "link"), "junction");
+  } catch {
+    // Plataforma sem permissão de symlink/junction: nada a verificar aqui.
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(outside, { recursive: true, force: true });
+    return;
+  }
 
   const ws = new NodeWorkspaceFs(dir);
   await assert.rejects(() => ws.read("link/secret.txt"), /simbólico|fora do workspace/i);
@@ -94,8 +102,9 @@ test("tokenize sem shell", () => {
 test("cwd fora do workspace bloqueado", async () => {
   const dir = await makeTempProject();
   const runner = new NodeCommandRunner(dir);
+  const outsideCwd = path.join(path.dirname(dir), "nexora-outside-cwd");
   await assert.rejects(
-    () => runner.run("node --test", { cwd: "/etc", authorized: true }),
+    () => runner.run("node --test", { cwd: outsideCwd, authorized: true }),
     /fora do workspace/i
   );
   await fs.rm(dir, { recursive: true, force: true });
