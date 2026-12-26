@@ -1,5 +1,5 @@
 {
-  "version": "0.1.0",
-  "notes": "Primeira versão pública: chat com IA (grátis sem chave, com sua chave ou no seu servidor), modo local no Android e builds para Android, Windows e Mac.",
-  "url": "https://github.com/Edrim2/Nexora-IA/releases/latest"
+  "version": "1.0.29",
+  "notes": "Leitura e criação de imagens no chat (anexar PNG/JPEG/WEBP/GIF para analisar e gerar imagem grátis), além do port adaptado das Sprints 1-6 sobre a branch de desenvolvimento.",
+  "url": "https://github.com/Edrim2/Nexora-IA/releases/tag/V1.0.29"
 }

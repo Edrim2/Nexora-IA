@@ -7,6 +7,8 @@ on:
     branches:
       - main
       - feature/nexora-dev-intelligence
+    tags:
+      - "V*"
     paths:
       - "electron/**"
       - "build/**"
@@ -19,7 +21,7 @@ on:
       - ".github/workflows/desktop-exe.yml"
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -76,3 +78,20 @@ jobs:
           path: release/*.exe
           if-no-files-found: error
           retention-days: 14
+
+      # Em push de tag V*, anexa o EXE à release (cria se o Android ainda não criou).
+      - name: Attach EXE to GitHub release (tag only)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="${GITHUB_REF_NAME}"
+          if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" \
+              --notes "Release gerada pelo workflow (AAB/APK Android assinados e EXE Windows)." \
+              || gh release upload "$TAG" release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
+          fi
