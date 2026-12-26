@@ -45,13 +45,16 @@ test("workflow Android revisado", () => {
     /kotlin-gradle-plugin/.test(prepare)
   );
 
-  // Permissões
+  // Permissões: contents: write é necessário para o passo final publicar o
+  // APK na release quando a tag V* é enviada (usa só secrets.GITHUB_TOKEN).
   assert.match(
     workflow,
-    /permissions:\s*\n\s*contents: read/
+    /permissions:\s*\n\s*contents: write/
   );
 
-  assert.ok(!/contents: write/.test(workflow));
+  // O token com escrita só pode ser usado no passo de publicação da release.
+  assert.ok(workflow.includes("if: ${{ github.ref_type == 'tag' }}"));
+  assert.ok(!/actions: write|packages: write|id-token: write/.test(workflow));
 
   // APK
   assert.ok(workflow.includes("assembleDebug"));
