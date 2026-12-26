@@ -46,7 +46,7 @@ Saída esperada em `release/`:
 Nexora-IA-<versao>-setup.exe
 Nexora-IA-<versao>-portable.exe
 Nexora-IA-<versao>-mac-universal.dmg / .zip
-Nexora-IA-<versao>-linux-x64.AppImage / .deb
+Nexora-IA-<versao>-linux-x86_64.AppImage / Nexora-IA-<versao>-linux-amd64.deb
 ```
 
 Para gerar apenas a pasta desempacotada do Windows (mais rápido, útil para diagnóstico):

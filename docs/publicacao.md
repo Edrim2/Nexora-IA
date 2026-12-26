@@ -20,7 +20,7 @@ Release (cada um cria a release se ainda não existir) e também aceitam
 | Android (release assinado) | `android-release.yml` | `Nexora-AI-APK-Release-v<versao>` + `SHA256SUMS.txt` (manual; exige secrets) |
 | Windows | `desktop-exe.yml` | `Nexora-IA-<versao>-setup.exe` (NSIS) + `Nexora-IA-<versao>-portable.exe` + `SHA256SUMS-windows.txt` |
 | macOS | `macos.yml` | `Nexora-IA-<versao>-mac-universal.dmg` + `.zip` (Intel + Apple Silicon) + `SHA256SUMS-macos.txt` |
-| Linux | `linux.yml` | `Nexora-IA-<versao>-linux-x64.AppImage` + `.deb` + `SHA256SUMS-linux.txt` |
+| Linux | `linux.yml` | `Nexora-IA-<versao>-linux-x86_64.AppImage` + `Nexora-IA-<versao>-linux-amd64.deb` + `SHA256SUMS-linux.txt` |
 | Web | `web-build.yml` | `Nexora-AI-<versao>-web.zip` + `SHA256SUMS-web.txt` + artefato `dist/` |
 
 Os instaladores desktop saem **sem assinatura** por enquanto (sem certificado
