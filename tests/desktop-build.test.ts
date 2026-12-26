@@ -72,6 +72,9 @@ test("workflows desktop usam o config certo, release/ e publicam na tag", () => 
   assert.ok(macos.includes('CSC_IDENTITY_AUTO_DISCOVERY: "false"'));
   assert.ok(macos.includes("release/*.dmg"));
   assert.ok(macos.includes("release/*.zip"));
+  assert.ok(macos.includes("macos-15-intel"), "macOS: runner Intel principal");
+  assert.ok(macos.includes("build-mac-retry"), "macOS: segunda tentativa em outro pool Intel");
+  assert.ok(macos.includes("macos-26-intel"), "macOS: retry usa macos-26-intel");
 
   // Linux: AppImage + deb.
   assert.ok(linux.includes("release/*.AppImage"));

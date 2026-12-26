@@ -28,6 +28,9 @@ const TO_DOWNLOAD = [
   { url: "https://i.copy.sh/buildroot-bzimage68.bin", to: "buildroot-bzimage68.bin", min: 1024 * 1024 }
 ];
 
+/** Rede instável no CI: cada download é tentado várias vezes antes de falhar. */
+const DOWNLOAD_ATTEMPTS = 4;
+
 async function copyIf(src, dest, minBytes = 0) {
   const data = await fs.readFile(src);
   if (data.length < minBytes) throw new Error(`Arquivo fonte menor que mínimo: ${src} (${data.length} bytes)`);
@@ -37,13 +40,26 @@ async function copyIf(src, dest, minBytes = 0) {
 }
 
 async function downloadIf(url, dest, minBytes = 0) {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error(`Download falhou (${res.status}) para ${url}`);
-  const buf = Buffer.from(await res.arrayBuffer());
-  if (buf.length < minBytes) throw new Error(`Download pequeno demais (${buf.length} bytes) de ${url}`);
-  await fs.mkdir(path.dirname(dest), { recursive: true });
-  await fs.writeFile(dest, buf);
-  return buf.length;
+  let lastError = new Error(`Download não tentado: ${url}`);
+  for (let attempt = 1; attempt <= DOWNLOAD_ATTEMPTS; attempt++) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(`Download falhou (${res.status}) para ${url}`);
+      const buf = Buffer.from(await res.arrayBuffer());
+      if (buf.length < minBytes) throw new Error(`Download pequeno demais (${buf.length} bytes) de ${url}`);
+      await fs.mkdir(path.dirname(dest), { recursive: true });
+      await fs.writeFile(dest, buf);
+      return buf.length;
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error));
+      if (attempt < DOWNLOAD_ATTEMPTS) {
+        // Rede instável (CI): espera crescente antes de tentar de novo.
+        console.warn(`[fetch-v86] Tentativa ${attempt}/${DOWNLOAD_ATTEMPTS} falhou em ${url}: ${lastError.message}`);
+        await new Promise(resolve => setTimeout(resolve, attempt * 2000));
+      }
+    }
+  }
+  throw lastError;
 }
 
 async function main() {

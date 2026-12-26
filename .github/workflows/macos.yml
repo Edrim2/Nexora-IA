@@ -91,3 +91,71 @@ jobs:
           done
           echo "Não foi possível anexar os builds macOS à release $TAG." >&2
           exit 1
+
+  # Segunda tentativa em outro pool de runners Intel caso o job principal não
+  # consiga ser adquirido (falha recorrente de capacidade do GitHub Actions).
+  build-mac-retry:
+    needs: build-mac
+    if: ${{ always() && !success() }}
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - run: npm ci
+
+      - run: npm run build
+
+      - run: npm run electron:compile
+
+      - name: Build macOS universal (unsigned)
+        run: npx electron-builder --mac --universal --config electron/electron-builder.yml --publish never
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+
+      - name: Generate SHA-256 checksums
+        run: |
+          set -euo pipefail
+          ls -lh release/*.dmg release/*.zip
+          cd release
+          shasum -a 256 *.dmg *.zip > SHA256SUMS-macos.txt
+          cat SHA256SUMS-macos.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Nexora-AI-macOS
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/SHA256SUMS-macos.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Attach macOS builds to GitHub release (tag only)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
+          fi
+          for attempt in $(seq 1 20); do
+            if gh release upload "$TAG" release/*.dmg release/*.zip release/SHA256SUMS-macos.txt --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Não foi possível anexar os builds macOS à release $TAG." >&2
+          exit 1
