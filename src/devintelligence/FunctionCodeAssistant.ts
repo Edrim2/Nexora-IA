@@ -11,9 +11,11 @@ import type { CodeAssistant } from "./AutoFix.ts";
  * Sem função real → não há IA. `DevBrain.aiAssisted` permanece false.
  */
 export class FunctionCodeAssistant implements CodeAssistant {
-  constructor(
-    private readonly generate: (prompt: string, systemPrompt?: string) => Promise<string>
-  ) {}
+  private readonly generate: (prompt: string, systemPrompt?: string) => Promise<string>;
+
+  constructor(generate: (prompt: string, systemPrompt?: string) => Promise<string>) {
+    this.generate = generate;
+  }
 
   async proposeFix(prompt: string, systemPrompt?: string): Promise<string> {
     return this.generate(prompt, systemPrompt);

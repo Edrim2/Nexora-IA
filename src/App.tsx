@@ -1009,9 +1009,14 @@ export default function App() {
                         )}
 
                         {message.sources && message.sources.length > 0 && (
-                          <small className="muted-note" style={{ display: "block", marginTop: 6 }}>
-                            Fonte: {message.sources.join(", ")}
-                          </small>
+                          <div className="message-sources">
+                            <span className="muted-note">Fontes:</span>
+                            {message.sources.map((source, index) => /^https?:\/\//i.test(source) ? (
+                              <a key={`${source}-${index}`} href={source} target="_blank" rel="noreferrer">{source}</a>
+                            ) : (
+                              <span key={`${source}-${index}`}>{source}</span>
+                            ))}
+                          </div>
                         )}
 
                         {message.failures && message.failures.length > 0 && (

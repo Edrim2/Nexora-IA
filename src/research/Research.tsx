@@ -4,7 +4,7 @@ import { BookOpen, Download, Link2, Plus, RefreshCw, Search, ShieldCheck, Trash2
 import { generateWithAi } from "../ai/aiSettings.ts";
 import { useDialog } from "../app/dialogs.tsx";
 import { appFetch } from "../app/capacitorFetch.ts";
-import { NO_WEB_SEARCH_MESSAGE, NoSearchProvider, SearXngProvider, type SearchProvider, type SearchResult } from "./SearchProvider.ts";
+import { NO_WEB_SEARCH_MESSAGE, NoSearchProvider, SearXngProvider, SEARXNG_STORAGE_KEY, type SearchProvider, type SearchResult } from "./SearchProvider.ts";
 import { fetchSourceText, ResearchNotebook, type ResearchTopic, type SourceKind } from "./ResearchNotebook.ts";
 
 const notebook = new ResearchNotebook();
@@ -17,7 +17,7 @@ export default function Research() {
   const [results, setResults] = useState<SearchResult[]>([]);
   const [searchError, setSearchError] = useState("");
   const [searching, setSearching] = useState(false);
-  const [searxngUrl, setSearxngUrl] = useState(() => localStorage.getItem("nexora.searxng.url") ?? "");
+  const [searxngUrl, setSearxngUrl] = useState(() => localStorage.getItem(SEARXNG_STORAGE_KEY) ?? "");
   const [fetchNote, setFetchNote] = useState("");
   const [aiNote, setAiNote] = useState("");
   const [aiBusy, setAiBusy] = useState(false);
@@ -91,7 +91,7 @@ export default function Research() {
 
         <label className="field">Provedor de busca web (opcional, self-hosted gratuito)
           <input value={searxngUrl} placeholder="http://127.0.0.1:8080 (SearXNG)"
-            onChange={e => { setSearxngUrl(e.target.value); localStorage.setItem("nexora.searxng.url", e.target.value); }} />
+            onChange={e => { setSearxngUrl(e.target.value); localStorage.setItem(SEARXNG_STORAGE_KEY, e.target.value); }} />
         </label>
 
         <div className="search-box wide"><Search size={14} />

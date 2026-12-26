@@ -1,5 +1,8 @@
 /** Motor de pesquisa. Sem provedor pago. */
 
+/** Chave de localStorage compartilhada entre a aba Pesquisa e o chat. */
+export const SEARXNG_STORAGE_KEY = "nexora.searxng.url";
+
 export interface SearchResult {
   title: string;
   url: string;
@@ -30,7 +33,8 @@ export class NoSearchProvider implements SearchProvider {
 export class SearXngProvider implements SearchProvider {
   id = "searxng";
   label = "SearXNG (self-hosted)";
-  constructor(private readonly baseUrl: string) {}
+  private readonly baseUrl: string;
+  constructor(baseUrl: string) { this.baseUrl = baseUrl; }
 
   async available(): Promise<boolean> {
     if (!this.baseUrl) return false;

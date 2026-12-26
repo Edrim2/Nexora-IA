@@ -18,6 +18,8 @@ import { StorageService } from "../storage/StorageService.ts";
 import { buildProfileSystemPrompt } from "../storage/Profile.ts";
 import { loadPendingSuggestions } from "../storage/autoMemory.ts";
 import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
+import { buildResearchPrompt, parseResearchCommand, readSearxngUrl, runWebResearch, type WebResearchOutcome } from "./chatResearch.ts";
+import type { SearchProvider } from "../research/SearchProvider.ts";
 import { normalizeAssistantText } from "./assistantText.ts";
 import { detectAutonomousIntent, extractRepo } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
@@ -70,6 +72,9 @@ export interface ChatTurnOptions {
   maxTokens?: number;
   store?: KeyValueStore;
   fetcher?: PageFetcher;
+  /** Injeção para testes da pesquisa web do chat (padrão: SearXNG configurado). */
+  searchProvider?: SearchProvider;
+  searxngUrl?: string;
   /** Arquivos de texto anexados à mensagem (enviados no prompt, não no histórico). */
   attachments?: ChatAttachment[];
   /** Imagens anexadas à mensagem (enviadas como image_url ao provedor com visão). */
@@ -141,6 +146,7 @@ export async function runChatTurn(
         "/skill [owner/repo | on nome | off nome | remover nome] — instala e gerencia skills (SKILL.md) pelo chat.",
         "/splits — divide o dataset em treino/validação/teste e grava em /workspace/nexora-splits/.",
         "/lembrar <fato> e /esquecer — memória entre conversas.",
+        "/pesquisar <consulta> — pesquisa na web pelo SearXNG configurado em Pesquisa e responde citando fontes (também funciona com “pesquise sobre ...” ou “busque na web ...”).",
         "Envie um link do GitHub junto do objetivo para a NEXORA importar o repositório antes de trabalhar.",
         "Você não precisa abrir o Terminal: missões, testes, correção e entrega de arquivos acontecem pelo chat.",
         "Com o Dev Core ativo, a verificação roda de verdade e o resultado aparece na resposta; sem ele, a VM embutida é usada."
@@ -291,6 +297,7 @@ export async function runChatTurn(
         `Token do GitHub: ${settings.githubToken ? "configurado" : "ausente"}`,
         `Lições aprendidas: ${lessons} (${recipes} receita(s) verificada(s))`,
         `Skills instaladas: ${loadSkills().length}`,
+        `Pesquisa web (SearXNG): ${readSearxngUrl() ? "configurada" : "não configurada"}`,
         `Perfil: ${profile.name ? `nome ${profile.name}` : "sem nome"} · ${loadFacts(options.store).length} fato(s) do chat · ${pendingMemories} sugestão(ões) de memória pendente(s)`,
         `Dataset: ${dataset.total} registro(s) · ${dataset.rate}% de sucesso`
       ].join("\n"),
@@ -795,6 +802,31 @@ export async function runChatTurn(
     }
   }
 
+  const researchQuery = parseResearchCommand(message);
+  let research: WebResearchOutcome | null = null;
+  if (researchQuery) {
+    research = await runWebResearch(researchQuery, {
+      provider: options.searchProvider,
+      searxngUrl: options.searxngUrl,
+      fetcher: options.fetcher,
+      limit: 6
+    });
+    if (!research.ok || research.results.length === 0) {
+      return {
+        text: `Não consegui concluir a pesquisa por "${researchQuery}": ${research.error ?? "nenhum resultado encontrado."}`,
+        sources: [],
+        failures: research.failures,
+        kind: "answer"
+      };
+    }
+    for (const result of research.results) {
+      if (!sources.includes(result.url)) sources.push(result.url);
+    }
+    for (const failure of research.failures) {
+      if (!failures.includes(failure)) failures.push(failure);
+    }
+  }
+
   let prompt = message;
   const attachments = (options.attachments ?? []).filter(item => item.content.trim());
   if (attachments.length > 0) {
@@ -808,6 +840,9 @@ export async function runChatTurn(
   }
   if (pageBlocks.length > 0) {
     prompt += `\n\nConteúdo das páginas consultadas (use somente isto como fonte):\n\n${pageBlocks.join("\n\n")}`;
+  }
+  if (research) {
+    prompt += `\n\n${buildResearchPrompt(research.query, research)}`;
   }
   if (failures.length > 0) {
     prompt += `\n\nO app NÃO conseguiu abrir estes endereços, então você não tem o conteúdo deles: ${failures.join("; ")}. Diga isso ao usuário e não descreva o conteúdo.`;
