@@ -9,14 +9,16 @@ import type { DeviceInfo, AppStorageInfo } from "../services/DeviceService.ts";
 import type { CompatibilityResult } from "../compatibility/CompatibilityTypes.ts";
 import { backupLocalStorage, clearLocalStorage, listLocalStorage, prettyJson, type StorageItem } from "./localTools.ts";
 import AiSettingsTool from "./AiSettingsTool.tsx";
+import AgentsTool from "./AgentsTool.tsx";
 import HealthTool from "./HealthTool.tsx";
 import MemoryTool from "./MemoryTool.tsx";
 import { loadPendingSuggestions } from "../storage/autoMemory.ts";
 
-type ToolTab = "ai" | "memory" | "health" | "device" | "diff" | "json" | "secrets" | "storage";
+type ToolTab = "ai" | "agents" | "memory" | "health" | "device" | "diff" | "json" | "secrets" | "storage";
 
 const TOOLS: { id: ToolTab; label: string }[] = [
   { id: "ai", label: "IA · Configurações" },
+  { id: "agents", label: "Agentes" },
   { id: "memory", label: "Memória" },
   { id: "health", label: "Conexões" },
   { id: "device", label: "Diagnóstico" },
@@ -40,6 +42,7 @@ export default function Tools() {
         ))}
       </div>
       {tab === "ai" && <AiSettingsTool />}
+      {tab === "agents" && <AgentsTool />}
       {tab === "memory" && <MemoryTool onPendingChange={setPendingMemories} />}
       {tab === "health" && <HealthTool onOpenAi={() => setTab("ai")} />}
       {tab === "device" && <DeviceTool />}
