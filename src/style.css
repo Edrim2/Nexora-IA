@@ -372,6 +372,21 @@ select option{background:#0b0f13;color:#eef2f7}
 .attachment-chip button{display:inline-flex;border:0;background:none;color:#7f8a95;padding:0;margin-left:2px}
 .attach-button{width:26px;height:26px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #1e252d;border-radius:7px;background:#0b0f13;color:#8a949e;flex-shrink:0}
 .attach-button:hover{border-color:#2a5a4e;color:#7cf7d4}
+.attach-button.active{border-color:#2a5a4e;color:#7cf7d4;background:#12352c}
+.image-attach-chip{display:inline-flex;align-items:center;gap:6px;padding:3px 7px 3px 3px;border:1px solid #1f3a35;border-radius:999px;background:#0b1412;color:#9adbc9;font-size:9px;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.image-attach-thumb{width:22px;height:22px;object-fit:cover;border-radius:999px;flex-shrink:0}
+.image-attach-chip button{display:inline-flex;border:0;background:none;color:#7f8a95;padding:0}
+.image-vision-hint{font-size:9px;color:#8a7f5c;margin-bottom:8px}
+.image-gen-panel{border:1px solid #1f3a35;border-radius:12px;background:#0b1412;padding:10px;margin-bottom:8px}
+.image-gen-row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.image-gen-row input{flex:1 1 200px;min-width:0;background:#0b0f13;border:1px solid #1e252d;border-radius:8px;color:#e6edf3;padding:8px 10px;font-size:12px}
+.image-gen-row select{background:#0b0f13;border:1px solid #1e252d;border-radius:8px;color:#e6edf3;padding:8px;font-size:12px}
+.image-gen-row button{background:#12352c;border:1px solid #2a5a4e;border-radius:8px;color:#7cf7d4;padding:8px 12px;font-size:12px}
+.image-gen-row button:disabled{opacity:.5}
+.image-gen-result{display:block;width:100%;max-height:320px;object-fit:contain;border-radius:10px;margin-top:10px;background:#05080a}
+.image-gen-links{display:flex;gap:12px;align-items:center;margin-top:8px;font-size:11px;flex-wrap:wrap}
+.image-gen-links a{color:#7cf7d4}
+.image-gen-note{font-size:10px;color:#8a949e}
 .speed-row{flex-wrap:wrap}
 .inline-code{padding:1px 5px;border-radius:5px;background:#0b1513;border:1px solid #1b2c28;color:#9adbc9;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92em}
 

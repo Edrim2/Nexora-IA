@@ -2,8 +2,10 @@ import type {
   AIEngine,
   ChatMessage,
   GenerateOptions,
-  GenerateResult
+  GenerateResult,
+  MessageRole
 } from "./types.ts";
+import { buildUserContent, type UserContentPart } from "./images.ts";
 import { aiFetch, type AiFetchResponse } from "./aiFetch.ts";
 import { streamChatCompletion } from "./streaming.ts";
 
@@ -281,11 +283,11 @@ export class CopilotEngine implements AIEngine {
     const message = prompt.trim();
     if (!message) throw new Error("Digite uma mensagem antes de enviar.");
 
-    const messages: ChatMessage[] = [];
+    const messages: Array<{ role: MessageRole; content: string | UserContentPart[] }> = [];
     const systemPrompt = options.systemPrompt?.trim();
     if (systemPrompt) messages.push({ role: "system", content: systemPrompt });
     messages.push(...(options.history ?? []));
-    messages.push({ role: "user", content: message });
+    messages.push({ role: "user", content: buildUserContent(message, options.images) });
 
     const model = (options.model ?? "").trim() || this.model;
     const payload = {

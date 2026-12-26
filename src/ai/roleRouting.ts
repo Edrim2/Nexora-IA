@@ -9,7 +9,7 @@
 import type { NexoraCore } from "../core/NexoraCore.ts";
 import type { AiProviderId, AiSettings } from "./aiSettings.ts";
 import { getModelForProvider } from "./aiSettings.ts";
-import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./types.ts";
+import type { ChatImageAttachment, ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./types.ts";
 
 export type AiRole = "chat" | "plan" | "coder" | "reviewer";
 
@@ -52,6 +52,8 @@ export function normalizeRoleRouting(input: Partial<Record<keyof RoleRouting, un
 export interface RoleGenerationOptions {
   history?: ChatMessage[];
   signal?: AbortSignal;
+  /** Imagens do turno atual, repassadas ao provedor com visão. */
+  images?: ChatImageAttachment[];
   maxTokens?: number;
   temperature?: number;
   systemPrompt?: string;
@@ -97,6 +99,7 @@ export async function generateForRole(
   const base = {
     history: options.history ?? [],
     signal: options.signal,
+    images: options.images,
     maxTokens: options.maxTokens ?? route.maxTokens,
     temperature: options.temperature ?? route.temperature,
     systemPrompt: options.systemPrompt,

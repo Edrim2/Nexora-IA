@@ -6,6 +6,7 @@ import { getAiCore, getModelForProvider, loadAiSettings } from "../ai/aiSettings
 import { generateForRole } from "../ai/roleRouting.ts";
 import type { NexoraCore } from "../core/NexoraCore.ts";
 import type {
+  ChatImageAttachment,
   ChatMessage,
   GenerateEvent,
   PermissionDecision,
@@ -68,6 +69,8 @@ export interface ChatTurnOptions {
   fetcher?: PageFetcher;
   /** Arquivos de texto anexados à mensagem (enviados no prompt, não no histórico). */
   attachments?: ChatAttachment[];
+  /** Imagens anexadas à mensagem (enviadas como image_url ao provedor com visão). */
+  images?: ChatImageAttachment[];
   /** Atualizações ao vivo do provedor (agente).
    */
   onEngineEvent?: (event: GenerateEvent) => void;
@@ -792,6 +795,11 @@ export async function runChatTurn(
     prompt += "\n\nArquivos anexados pelo usuário:\n\n" +
       attachments.map(item => `--- ${item.name} ---\n${item.content}`).join("\n\n");
   }
+  const turnImages = (options.images ?? []).filter(item => item.dataUrl);
+  if (turnImages.length > 0) {
+    prompt += `\n\n[O usuário anexou ${turnImages.length} imagem(ns): ${turnImages.map(item => item.name).join(", ")}. `
+      + "Analise as imagens anexadas quando o seu modelo tiver visão; se você não conseguir ver imagens, diga isso com todas as letras em vez de descrever algo que não viu.]";
+  }
   if (pageBlocks.length > 0) {
     prompt += `\n\nConteúdo das páginas consultadas (use somente isto como fonte):\n\n${pageBlocks.join("\n\n")}`;
   }
@@ -804,6 +812,7 @@ export async function runChatTurn(
     {
       history: options.history.map(({ role, content }) => ({ role, content })),
       signal: options.signal,
+      images: turnImages.length > 0 ? turnImages : undefined,
       maxTokens: options.maxTokens,
       systemPrompt: buildSystemPrompt(loadFacts(options.store), activeSkillContext(message, loadSkills())),
       onEvent: options.onEngineEvent,

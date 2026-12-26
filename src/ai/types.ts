@@ -5,6 +5,15 @@ export interface ChatMessage {
   content: string;
 }
 
+/** Imagem anexada pelo usuário para o modelo analisar (somente no turno atual). */
+export interface ChatImageAttachment {
+  name: string;
+  mimeType: string;
+  /** data URL (ex.: data:image/png;base64,...). Nunca persistida no histórico. */
+  dataUrl: string;
+  sizeBytes?: number;
+}
+
 export type EngineMode = "auto" | "local" | "cloud";
 
 /** Atualização ao vivo de um agente (ex.: OpenCode). */
@@ -26,6 +35,8 @@ export interface PermissionRequestView {
 export interface GenerateOptions {
   history: ChatMessage[];
   signal?: AbortSignal;
+  /** Imagens do turno atual (modelos com visão recebem como image_url). */
+  images?: ChatImageAttachment[];
   /** LocalAI v1.0.0: 1..4096, padrão 512. */
   maxTokens?: number;
   /** LocalAI v1.0.0: 0..2, padrão 0.7. */

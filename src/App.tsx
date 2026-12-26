@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Copy, Cpu, Download, FileCode2, FlaskConical, Globe, Menu,
+  ArrowUp, Braces, BrainCircuit, Bot, Code2, Compass, Copy, Cpu, Download, FileCode2, FlaskConical, Globe, ImagePlus, Menu,
   MessageSquare, Paperclip, Plus, RefreshCw, Search, Settings2, Sparkles, TerminalSquare, Upload, Wrench, X, Square
 } from "lucide-react";
 
@@ -12,7 +12,11 @@ import {
   exportConversations, importConversations, loadConversations, newConversationId,
   saveConversations, searchConversations, titleFrom, upsertConversation
 } from "./chat/conversations.ts";
-import type { ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
+import type { ChatImageAttachment, ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
+import {
+  buildImageGenerationUrl, fileToImageAttachment, modelMaySupportVision,
+  IMAGE_ASPECTS, MAX_IMAGE_ATTACHMENTS
+} from "./ai/images.ts";
 import { estimateMaxTokens } from "./ai/localAiContract.ts";
 import { trimHistoryWithSummary } from "./chat/history.ts";
 import { appFetch } from "./app/capacitorFetch.ts";
@@ -78,6 +82,13 @@ export default function App() {
   const [previewFiles, setPreviewFiles] = useState<Array<{ path: string; content: string }>>([]);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
+  const [imageAttachments, setImageAttachments] = useState<ChatImageAttachment[]>([]);
+  const [imageGenOpen, setImageGenOpen] = useState(false);
+  const [imageGenPrompt, setImageGenPrompt] = useState("");
+  const [imageAspectId, setImageAspectId] = useState(IMAGE_ASPECTS[0].id);
+  const [generatedImage, setGeneratedImage] = useState<{ url: string; prompt: string } | null>(null);
+  const [imageGenStatus, setImageGenStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
   const [permissionRequest, setPermissionRequest] = useState<PermissionRequestView | null>(null);
   const permissionResolver = useRef<((decision: PermissionDecision) => void) | null>(null);
@@ -288,6 +299,7 @@ export default function App() {
     if (!content || loading) return;
 
     const files = attachments;
+    const images = imageAttachments;
     const startedAt = Date.now();
 
     abortRef.current?.abort();
@@ -301,9 +313,9 @@ export default function App() {
       reserve: loadAiSettings().budgets.chatReserveTokens
     });
 
-    const shown = files.length > 0
-      ? `${content}\n\n${files.map(file => `📎 ${file.name}`).join("\n")}`
-      : content;
+    const shown = `${content}`
+      + (files.length > 0 ? `\n\n${files.map(file => `📎 ${file.name}`).join("\n")}` : "")
+      + (images.length > 0 ? `\n\n${images.map(image => `🖼️ ${image.name}`).join("\n")}` : "");
 
     setMessages(previous => [
       ...previous,
@@ -312,6 +324,7 @@ export default function App() {
 
     setPrompt("");
     setAttachments([]);
+    setImageAttachments([]);
     try {
       if (composerRef.current) {
         composerRef.current.style.height = "auto";
@@ -333,6 +346,7 @@ export default function App() {
           signal: controller.signal,
           maxTokens: autoMaxTokens,
           attachments: files,
+          images: images.length > 0 ? images : undefined,
           onProgress: event => setMissionLog(previous => [...previous, event]),
           onEngineEvent: (event: GenerateEvent) => setLiveEvents(previous => [...previous.slice(-11), event.text]),
           onToken: (delta: string) => setStreamingText(previous => previous + delta),
@@ -404,6 +418,41 @@ export default function App() {
       }
     }
     setAttachments(previous => [...previous, ...next].slice(0, 5));
+  }
+
+  async function attachImages(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    setAttachError("");
+    const room = Math.max(0, MAX_IMAGE_ATTACHMENTS - imageAttachments.length);
+    for (const file of Array.from(files).slice(0, room)) {
+      try {
+        const image = await fileToImageAttachment(file);
+        setImageAttachments(previous => [...previous, image].slice(0, MAX_IMAGE_ATTACHMENTS));
+      } catch (err) {
+        setAttachError(err instanceof Error ? err.message : `Não foi possível ler ${file.name}.`);
+      }
+    }
+    if (files.length > room) {
+      setAttachError(previous => previous || `Máximo de ${MAX_IMAGE_ATTACHMENTS} imagens por mensagem.`);
+    }
+  }
+
+  function generateImage() {
+    const text = imageGenPrompt.trim();
+    if (!text || imageGenStatus === "loading") return;
+    const aspect = IMAGE_ASPECTS.find(item => item.id === imageAspectId) ?? IMAGE_ASPECTS[0];
+    try {
+      const url = buildImageGenerationUrl(text, {
+        width: aspect.width,
+        height: aspect.height,
+        seed: Math.floor(Math.random() * 1_000_000_000)
+      });
+      setGeneratedImage({ url, prompt: text });
+      setImageGenStatus("loading");
+    } catch (err) {
+      setAttachError(err instanceof Error ? err.message : "Não consegui montar a imagem.");
+      setImageGenStatus("error");
+    }
   }
 
   function resolvePermission(decision: PermissionDecision) {
@@ -1034,6 +1083,89 @@ export default function App() {
               </div>
 
               <form className="composer" onSubmit={sendMessage}>
+                {imageGenOpen && (
+                  <div className="image-gen-panel">
+                    <div className="image-gen-row">
+                      <input
+                        value={imageGenPrompt}
+                        onChange={event => setImageGenPrompt(event.target.value)}
+                        onKeyDown={event => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            generateImage();
+                          }
+                        }}
+                        placeholder="Descreva a imagem (ex.: um robô desenhando, pixel art)"
+                        aria-label="Descrição da imagem a criar"
+                      />
+                      <select
+                        value={imageAspectId}
+                        onChange={event => setImageAspectId(event.target.value)}
+                        aria-label="Proporção da imagem"
+                      >
+                        {IMAGE_ASPECTS.map(aspect => (
+                          <option key={aspect.id} value={aspect.id}>{aspect.label}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={generateImage}
+                        disabled={!imageGenPrompt.trim() || imageGenStatus === "loading"}
+                      >
+                        {imageGenStatus === "loading" ? "Gerando..." : "Criar imagem"}
+                      </button>
+                    </div>
+                    {generatedImage ? (
+                      <>
+                        {imageGenStatus === "error" ? (
+                          <span className="image-gen-note">Não consegui carregar a imagem gerada. Confira a conexão e tente de novo. </span>
+                        ) : imageGenStatus === "loading" ? (
+                          <span className="image-gen-note">Gerando imagem, aguarde... </span>
+                        ) : null}
+                        <img
+                          className="image-gen-result"
+                          src={generatedImage.url}
+                          alt={generatedImage.prompt}
+                          onLoad={() => setImageGenStatus("ready")}
+                          onError={() => setImageGenStatus("error")}
+                        />
+                        <div className="image-gen-links">
+                          <a href={generatedImage.url} target="_blank" rel="noreferrer">Abrir imagem</a>
+                          <a href={generatedImage.url} download="nexora-imagem.jpg" target="_blank" rel="noreferrer">Baixar</a>
+                          <span className="image-gen-note">Grátis via Pollinations · “{generatedImage.prompt}”</span>
+                        </div>
+                      </>
+                    ) : (
+                      <span className="image-gen-note">Grátis via Pollinations. A imagem aparece aqui quando o servidor terminar de gerar.</span>
+                    )}
+                  </div>
+                )}
+
+                {imageAttachments.length > 0 && (
+                  <>
+                    <div className="attachment-row">
+                      {imageAttachments.map((image, index) => (
+                        <span key={`${image.name}-${index}`} className="image-attach-chip">
+                          <img className="image-attach-thumb" src={image.dataUrl} alt={image.name} />
+                          {image.name}
+                          <button
+                            type="button"
+                            aria-label={`Remover ${image.name}`}
+                            onClick={() => setImageAttachments(previous => previous.filter((_, i) => i !== index))}
+                          >
+                            <X size={11} />
+                          </button>
+                        </span>
+                      ))}
+                    </div>
+                    <div className="image-vision-hint">
+                      {modelMaySupportVision(aiModel)
+                        ? `Modelo ${aiModel} parece aceitar imagens.`
+                        : `Atenção: o modelo atual (${aiModel}) pode não aceitar imagens. Se a resposta disser que não vê, use um modelo com visão (ex.: gpt-4o) ou um servidor local com visão.`}
+                    </div>
+                  </>
+                )}
+
                 {attachments.length > 0 && (
                   <div className="attachment-row">
                     {attachments.map((file, index) => (
@@ -1096,6 +1228,34 @@ export default function App() {
                       aria-label="Anexar arquivo"
                     >
                       <Paperclip size={14} />
+                    </button>
+                    <input
+                      ref={imageInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif"
+                      multiple
+                      hidden
+                      onChange={event => { void attachImages(event.target.files); event.target.value = ""; }}
+                    />
+                    <button
+                      type="button"
+                      className="attach-button"
+                      onClick={() => imageInputRef.current?.click()}
+                      disabled={loading}
+                      title="Anexar imagem para o modelo analisar"
+                      aria-label="Anexar imagem"
+                    >
+                      <ImagePlus size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      className={`attach-button${imageGenOpen ? " active" : ""}`}
+                      onClick={() => setImageGenOpen(previous => !previous)}
+                      disabled={loading}
+                      title="Criar imagem"
+                      aria-label="Criar imagem"
+                    >
+                      <Sparkles size={14} />
                     </button>
                     {loading
                       ? "NEXORA está processando..."
