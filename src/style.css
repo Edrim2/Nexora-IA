@@ -656,6 +656,9 @@ button:disabled{opacity:.6}
 .mascot-figure{position:absolute;left:calc(var(--mascot-size) * -.5);top:calc(var(--mascot-size) * -.51);width:var(--mascot-size);height:calc(var(--mascot-size) * 1.02);margin:0;padding:0;border:0;background:transparent;color:inherit;font:inherit;cursor:pointer;pointer-events:auto;display:block;filter:drop-shadow(0 10px 16px rgba(0,0,0,.45));animation:mascot-bob 3.6s ease-in-out infinite;-webkit-tap-highlight-color:transparent}
 .mascot-figure img{width:100%;height:100%;display:block;object-fit:contain;object-position:bottom center;user-select:none;-webkit-user-drag:none;transition:transform .28s ease;transform-origin:50% 50%}
 .mascot-float.flip-right .mascot-figure img{transform:scaleX(-1)}
+/* Reação em close-up (busto do pack de expressões): amplia e esconde a sombra do chão. */
+.mascot-float.expr-bust .mascot-figure img{transform:scale(1.5)}
+.mascot-float.expr-bust .mascot-shadow{display:none}
 .mascot-shadow{position:absolute;left:50%;bottom:-3px;width:68%;height:11px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(ellipse at center,rgba(0,0,0,.55),rgba(0,0,0,0) 70%);pointer-events:none;opacity:.55}
 .mascot-float.walking .mascot-shadow{animation:mascot-shadow-pulse .6s ease-in-out infinite}
 

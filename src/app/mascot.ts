@@ -290,3 +290,17 @@ export function mascotViewForDirection(direction: MascotDirection): MascotView {
   if (direction === "left" || direction === "right") return "side";
   return direction === "up" ? "back" : "front";
 }
+
+/** Slug do sprite de reação (pack de expressões) para cada expressão; null = vista frontal. */
+export function mascotExpressionSprite(expression: MascotExpression): string | null {
+  switch (expression) {
+    case "happy": return "happy";
+    case "excited": return "excited";
+    case "surprised": return "surprised";
+    case "curious": return "confused";
+    case "focused": return "smug";
+    case "worried": return "crying";
+    case "sleepy": return "sleepy";
+    default: return null;
+  }
+}

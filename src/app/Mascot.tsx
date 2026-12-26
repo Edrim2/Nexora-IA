@@ -9,11 +9,19 @@ import walkSide1Url from "../../assets/mascot/walk-side-1.png";
 import walkSide2Url from "../../assets/mascot/walk-side-2.png";
 import walkSide3Url from "../../assets/mascot/walk-side-3.png";
 import walkSide4Url from "../../assets/mascot/walk-side-4.png";
+import exprConfusedUrl from "../../assets/mascot/expr-confused.png";
+import exprCryingUrl from "../../assets/mascot/expr-crying.png";
+import exprExcitedUrl from "../../assets/mascot/expr-excited.png";
+import exprHappyUrl from "../../assets/mascot/expr-happy.png";
+import exprSleepyUrl from "../../assets/mascot/expr-sleepy.png";
+import exprSmugUrl from "../../assets/mascot/expr-smug.png";
+import exprSurprisedUrl from "../../assets/mascot/expr-surprised.png";
 import {
   clampMascotPoint,
   initialMascotPoint,
   mascotExpressionLabel,
   mascotExpressionSpeech,
+  mascotExpressionSprite,
   mascotFigureSize,
   mascotSpeech,
   mascotStateLabel,
@@ -36,6 +44,17 @@ const VIEW_SRC: Record<MascotView, string> = {
 /** Frames do ciclo de caminhada lateral (passada/passagem), olhando para a esquerda. */
 const WALK_SIDE_FRAMES = [walkSide1Url, walkSide2Url, walkSide3Url, walkSide4Url];
 const WALK_FRAME_MS = 150;
+
+/** Sprites de reação do pack de expressões (slug -> imagem). */
+const EXPR_SRC: Record<string, string> = {
+  happy: exprHappyUrl,
+  excited: exprExcitedUrl,
+  surprised: exprSurprisedUrl,
+  confused: exprConfusedUrl,
+  smug: exprSmugUrl,
+  crying: exprCryingUrl,
+  sleepy: exprSleepyUrl
+};
 
 /**
  * Avatar da NEXORA nas mensagens e no indicador de digitação.
@@ -317,15 +336,20 @@ export function NexoraMascot({
   // Andando: sprite da direção do passo. Parada/pensando: vista frontal do pack.
   const shownView: MascotView = walking ? position.view : "front";
   const flipRight = walking && shownView === "side" && position.flip;
+  // Parada: reação do pack de expressões (close-up) quando a expressão tem sprite.
+  const exprSprite = walking ? null : mascotExpressionSprite(expression);
   const figureSrc = walking && shownView === "side"
     ? WALK_SIDE_FRAMES[walkFrame % WALK_SIDE_FRAMES.length]
-    : VIEW_SRC[shownView];
+    : exprSprite
+      ? EXPR_SRC[exprSprite]
+      : VIEW_SRC[shownView];
 
   return (
     <aside
-      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${flipRight ? " flip-right" : ""}`}
+      className={`mascot-float mascot-${state}${walking ? " walking" : ""}${flipRight ? " flip-right" : ""}${exprSprite ? " expr-bust" : ""}`}
       data-state={state}
       data-expression={expression}
+      data-expression-sprite={exprSprite ?? ""}
       data-view={shownView}
       data-walk-frame={walking ? String(walkFrame) : "-1"}
       data-walking={walking ? "true" : "false"}

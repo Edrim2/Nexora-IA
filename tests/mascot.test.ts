@@ -7,6 +7,7 @@ import {
   deriveMascotExpression,
   deriveMascotState,
   inferMascotExpression,
+  mascotExpressionSprite,
   initialMascotPoint,
   loadMascotVisible,
   MASCOT_SLEEP_AFTER_MS,
@@ -217,6 +218,27 @@ test("frames do ciclo de caminhada existem como PNG", () => {
   }
 });
 
+test("pack de expressões mapeia cada reação da NEXORA para um sprite", () => {
+  assert.equal(mascotExpressionSprite("calm"), null);
+  assert.equal(mascotExpressionSprite("happy"), "happy");
+  assert.equal(mascotExpressionSprite("excited"), "excited");
+  assert.equal(mascotExpressionSprite("surprised"), "surprised");
+  assert.equal(mascotExpressionSprite("curious"), "confused");
+  assert.equal(mascotExpressionSprite("focused"), "smug");
+  assert.equal(mascotExpressionSprite("worried"), "crying");
+  assert.equal(mascotExpressionSprite("sleepy"), "sleepy");
+
+  const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
+  for (const slug of ["happy", "excited", "surprised", "confused", "smug", "crying", "sleepy"]) {
+    const sprite = readFileSync(new URL(`../assets/mascot/expr-${slug}.png`, import.meta.url));
+    assert.equal(sprite.subarray(1, 4).toString(), "PNG", slug);
+    assert.ok(mascot.includes(`assets/mascot/expr-${slug}.png`), slug);
+  }
+  assert.ok(mascot.includes("EXPR_SRC"));
+  assert.ok(mascot.includes("mascotExpressionSprite(expression)"));
+  assert.ok(mascot.includes("data-expression-sprite={exprSprite ?? \"\"}"));
+});
+
 test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
   const mascot = readFileSync(new URL("../src/app/Mascot.tsx", import.meta.url), "utf8");
   const app = readFileSync(new URL("../src/App.tsx", import.meta.url), "utf8");
@@ -271,7 +293,7 @@ test("mascote usa o PNG original, anda pela tela e expressa emoções", () => {
     ".mascot-avatar", ".mascot-float", ".mascot-bubble", ".mascot-toggle", ".mascot-blush", ".mascot-fx",
     "data-expression=\"happy\"", "data-expression=\"curious\"", "data-expression=\"focused\"",
     "data-expression=\"excited\"", "data-expression=\"surprised\"", "data-expression=\"worried\"",
-    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse"
+    "data-expression=\"sleepy\"", "mascot-walk", "flip-right", ".mascot-shadow", "mascot-shadow-pulse", "expr-bust"
   ]) {
     assert.ok(css.includes(token), token);
   }
