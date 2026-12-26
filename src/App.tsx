@@ -16,8 +16,13 @@ import {
 import type { ChatImageAttachment, ChatMessage, GenerateEvent, PermissionDecision, PermissionRequestView } from "./ai/types";
 import {
   buildImageGenerationUrl, fileToImageAttachment, modelMaySupportVision,
-  IMAGE_ASPECTS, MAX_IMAGE_ATTACHMENTS
+  IMAGE_ASPECTS, IMAGE_EDIT_MODEL, MAX_IMAGE_ATTACHMENTS
 } from "./ai/images.ts";
+import {
+  addImageHistory, clearImageHistory, dataUrlMime, dataUrlToBytes, imageFileName,
+  imageUrlToDataUrl, loadImageHistory, removeImageHistory, type ImageHistoryEntry
+} from "./ai/imageHistory.ts";
+import { saveImageToDevice, shareImageFromDevice } from "./app/mediaPlugin.ts";
 import { estimateMaxTokens } from "./ai/localAiContract.ts";
 import { trimHistoryWithSummary } from "./chat/history.ts";
 import { appFetch } from "./app/capacitorFetch.ts";
@@ -87,8 +92,12 @@ export default function App() {
   const [imageGenOpen, setImageGenOpen] = useState(false);
   const [imageGenPrompt, setImageGenPrompt] = useState("");
   const [imageAspectId, setImageAspectId] = useState(IMAGE_ASPECTS[0].id);
-  const [generatedImage, setGeneratedImage] = useState<{ url: string; prompt: string } | null>(null);
+  const [generatedImage, setGeneratedImage] = useState<{ url: string; prompt: string; aspectId: string; sourceUrl?: string } | null>(null);
   const [imageGenStatus, setImageGenStatus] = useState<"idle" | "loading" | "ready" | "error">("idle");
+  const [imageEditSource, setImageEditSource] = useState<{ url: string; prompt: string } | null>(null);
+  const [imageHistory, setImageHistory] = useState<ImageHistoryEntry[]>(() => loadImageHistory());
+  const [imageActionBusy, setImageActionBusy] = useState<"" | "save" | "share" | "attach">("");
+  const [imageNote, setImageNote] = useState("");
   const imageInputRef = useRef<HTMLInputElement | null>(null);
   const [liveEvents, setLiveEvents] = useState<string[]>([]);
   const [permissionRequest, setPermissionRequest] = useState<PermissionRequestView | null>(null);
@@ -452,13 +461,102 @@ export default function App() {
       const url = buildImageGenerationUrl(text, {
         width: aspect.width,
         height: aspect.height,
-        seed: Math.floor(Math.random() * 1_000_000_000)
+        seed: Math.floor(Math.random() * 1_000_000_000),
+        ...(imageEditSource ? { referenceImage: imageEditSource.url } : {})
       });
-      setGeneratedImage({ url, prompt: text });
+      setGeneratedImage({
+        url,
+        prompt: text,
+        aspectId: aspect.id,
+        ...(imageEditSource ? { sourceUrl: imageEditSource.url } : {})
+      });
       setImageGenStatus("loading");
+      setImageNote("");
     } catch (err) {
       setAttachError(err instanceof Error ? err.message : "Não consegui montar a imagem.");
       setImageGenStatus("error");
+    }
+  }
+
+  function imageLoaded() {
+    setImageGenStatus("ready");
+    if (!generatedImage) return;
+    setImageHistory(addImageHistory({
+      prompt: generatedImage.prompt,
+      url: generatedImage.url,
+      aspectId: generatedImage.aspectId,
+      model: generatedImage.sourceUrl ? IMAGE_EDIT_MODEL : "flux",
+      ...(generatedImage.sourceUrl ? { sourceUrl: generatedImage.sourceUrl } : {})
+    }));
+  }
+
+  function editCurrentImage() {
+    if (!generatedImage) return;
+    setImageEditSource({ url: generatedImage.url, prompt: generatedImage.prompt });
+    setImageGenPrompt("");
+    setImageNote("Modo edição: descreva o que deve mudar na imagem.");
+  }
+
+  function editHistoryImage(entry: ImageHistoryEntry) {
+    setGeneratedImage({
+      url: entry.url,
+      prompt: entry.prompt,
+      aspectId: entry.aspectId,
+      ...(entry.sourceUrl ? { sourceUrl: entry.sourceUrl } : {})
+    });
+    setImageAspectId(entry.aspectId);
+    setImageEditSource({ url: entry.url, prompt: entry.prompt });
+    setImageGenPrompt("");
+    setImageGenStatus("ready");
+    setImageNote("Modo edição: descreva o que deve mudar na imagem.");
+  }
+
+  function openHistoryImage(entry: ImageHistoryEntry) {
+    setGeneratedImage({
+      url: entry.url,
+      prompt: entry.prompt,
+      aspectId: entry.aspectId,
+      ...(entry.sourceUrl ? { sourceUrl: entry.sourceUrl } : {})
+    });
+    setImageAspectId(entry.aspectId);
+    setImageEditSource(null);
+    setImageGenPrompt(entry.prompt);
+    setImageGenStatus("ready");
+    setImageNote("");
+  }
+
+  async function handleImageAction(kind: "save" | "share" | "attach") {
+    if (!generatedImage || imageActionBusy) return;
+    setImageActionBusy(kind);
+    setImageNote(kind === "save" ? "Preparando imagem para salvar..." : kind === "share" ? "Preparando imagem para compartilhar..." : "Anexando imagem ao chat...");
+    try {
+      const dataUrl = await imageUrlToDataUrl(generatedImage.url);
+      if (kind === "save") {
+        const result = await saveImageToDevice(dataUrl, generatedImage.prompt);
+        setImageNote(result.native ? `Imagem salva em ${result.location}.` : "Imagem baixada para o seu dispositivo.");
+      } else if (kind === "share") {
+        const result = await shareImageFromDevice(dataUrl, generatedImage.prompt);
+        setImageNote(result === "shared" ? "Compartilhamento aberto." : result === "downloaded" ? "Compartilhamento indisponível aqui: imagem baixada." : "Compartilhamento cancelado.");
+      } else {
+        if (imageAttachments.length >= MAX_IMAGE_ATTACHMENTS) {
+          setImageNote(`Máximo de ${MAX_IMAGE_ATTACHMENTS} imagens por mensagem.`);
+          return;
+        }
+        const mime = dataUrlMime(dataUrl);
+        const bytes = dataUrlToBytes(dataUrl).bytes;
+        const attachment: ChatImageAttachment = {
+          name: imageFileName(generatedImage.prompt, mime),
+          mimeType: mime,
+          dataUrl,
+          sizeBytes: bytes.length
+        };
+        setImageAttachments(previous => [...previous, attachment].slice(0, MAX_IMAGE_ATTACHMENTS));
+        setImageNote("Imagem anexada ao chat. Escreva o que quer fazer com ela e envie.");
+      }
+    } catch (err) {
+      setImageNote(err instanceof Error ? err.message : "Não foi possível concluir a ação com a imagem.");
+    } finally {
+      setImageActionBusy("");
     }
   }
 
@@ -1092,6 +1190,19 @@ export default function App() {
               <form className="composer" onSubmit={sendMessage}>
                 {imageGenOpen && (
                   <div className="image-gen-panel">
+                    {imageEditSource && (
+                      <div className="image-edit-chip">
+                        <img src={imageEditSource.url} alt="Imagem de referência para edição" />
+                        <span className="image-gen-note">Editando a imagem: “{imageEditSource.prompt}”</span>
+                        <button
+                          type="button"
+                          className="link-button"
+                          onClick={() => { setImageEditSource(null); setImageNote(""); }}
+                        >
+                          <X size={11} /> Cancelar edição
+                        </button>
+                      </div>
+                    )}
                     <div className="image-gen-row">
                       <input
                         value={imageGenPrompt}
@@ -1102,8 +1213,10 @@ export default function App() {
                             generateImage();
                           }
                         }}
-                        placeholder="Descreva a imagem (ex.: um robô desenhando, pixel art)"
-                        aria-label="Descrição da imagem a criar"
+                        placeholder={imageEditSource
+                          ? "Descreva o que mudar (ex.: fundo azul, sorriso maior)"
+                          : "Descreva a imagem (ex.: um robô desenhando, pixel art)"}
+                        aria-label={imageEditSource ? "Descrição da edição da imagem" : "Descrição da imagem a criar"}
                       />
                       <select
                         value={imageAspectId}
@@ -1119,7 +1232,7 @@ export default function App() {
                         onClick={generateImage}
                         disabled={!imageGenPrompt.trim() || imageGenStatus === "loading"}
                       >
-                        {imageGenStatus === "loading" ? "Gerando..." : "Criar imagem"}
+                        {imageGenStatus === "loading" ? "Gerando..." : imageEditSource ? "Editar imagem" : "Criar imagem"}
                       </button>
                     </div>
                     {generatedImage ? (
@@ -1133,17 +1246,86 @@ export default function App() {
                           className="image-gen-result"
                           src={generatedImage.url}
                           alt={generatedImage.prompt}
-                          onLoad={() => setImageGenStatus("ready")}
+                          onLoad={imageLoaded}
                           onError={() => setImageGenStatus("error")}
                         />
                         <div className="image-gen-links">
                           <a href={generatedImage.url} target="_blank" rel="noreferrer">Abrir imagem</a>
-                          <a href={generatedImage.url} download="nexora-imagem.jpg" target="_blank" rel="noreferrer">Baixar</a>
+                          <button
+                            type="button"
+                            className="primary"
+                            disabled={imageGenStatus !== "ready" || imageActionBusy !== ""}
+                            onClick={() => void handleImageAction("save")}
+                          >
+                            <Download size={12} /> {imageActionBusy === "save" ? "Salvando..." : "Salvar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={imageGenStatus !== "ready" || imageActionBusy !== ""}
+                            onClick={() => void handleImageAction("share")}
+                          >
+                            <Upload size={12} /> {imageActionBusy === "share" ? "Compartilhando..." : "Compartilhar"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={imageGenStatus !== "ready" || imageActionBusy !== ""}
+                            onClick={() => void handleImageAction("attach")}
+                          >
+                            <ImagePlus size={12} /> {imageActionBusy === "attach" ? "Anexando..." : "Usar no chat"}
+                          </button>
+                          <button
+                            type="button"
+                            disabled={imageGenStatus !== "ready"}
+                            onClick={editCurrentImage}
+                          >
+                            <Sparkles size={12} /> Editar
+                          </button>
+                          {imageNote && <span className="image-actions-note">{imageNote}</span>}
                           <span className="image-gen-note">Grátis via Pollinations · “{generatedImage.prompt}”</span>
                         </div>
                       </>
                     ) : (
                       <span className="image-gen-note">Grátis via Pollinations. A imagem aparece aqui quando o servidor terminar de gerar.</span>
+                    )}
+                    {imageHistory.length > 0 && (
+                      <div className="image-history">
+                        <div className="image-history-head">
+                          <span className="image-gen-note">Imagens recentes (salvas só neste dispositivo)</span>
+                          <button
+                            type="button"
+                            className="link-button"
+                            onClick={() => { clearImageHistory(); setImageHistory([]); }}
+                          >
+                            Limpar
+                          </button>
+                        </div>
+                        <div className="image-history-row">
+                          {imageHistory.slice().reverse().map(entry => (
+                            <div key={entry.id} className="image-history-item">
+                              <button
+                                type="button"
+                                className="image-history-open"
+                                title={entry.prompt}
+                                aria-label={`Abrir imagem: ${entry.prompt}`}
+                                onClick={() => openHistoryImage(entry)}
+                              >
+                                <img src={entry.url} alt={entry.prompt} loading="lazy" />
+                              </button>
+                              <div className="image-history-actions">
+                                <button type="button" className="link-button" onClick={() => editHistoryImage(entry)}>Editar</button>
+                                <button
+                                  type="button"
+                                  className="link-button"
+                                  aria-label="Remover do histórico"
+                                  onClick={() => setImageHistory(removeImageHistory(entry.id))}
+                                >
+                                  <X size={11} />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
                     )}
                   </div>
                 )}

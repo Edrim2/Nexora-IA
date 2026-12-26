@@ -221,6 +221,13 @@ allprojects {
   if (!mainActivity.includes("registerPlugin(LocalAIPlugin.class)")) {
     throw new Error("MainActivity não registra LocalAIPlugin.");
   }
+  if (!mainActivity.includes("registerPlugin(MediaPlugin.class)")) {
+    throw new Error("MainActivity não registra MediaPlugin.");
+  }
+  const mediaPluginKt = await fs.readFile(path.join(kotlinDir, "MediaPlugin.kt"), "utf8");
+  if (!mediaPluginKt.includes('@CapacitorPlugin(name = "Media")')) {
+    throw new Error("MediaPlugin.kt sem @CapacitorPlugin(name=\"Media\").");
+  }
 
   const pluginKt = await fs.readFile(path.join(kotlinDir, "LocalAIPlugin.kt"), "utf8");
   if (!pluginKt.includes('@CapacitorPlugin(name = "LocalAI")')) {

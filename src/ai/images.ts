@@ -29,7 +29,7 @@ export interface ImageFileInput {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-function bytesToBase64(bytes: Uint8Array): string {
+export function bytesToBase64(bytes: Uint8Array): string {
   let binary = "";
   const chunkSize = 0x8000;
   for (let i = 0; i < bytes.length; i += chunkSize) {
@@ -119,21 +119,29 @@ function clampDimension(value: number | undefined, fallback: number): number {
   return Math.min(2048, Math.max(256, rounded));
 }
 
+export const IMAGE_EDIT_MODEL = "kontext";
+
 /**
- * URL de geração de imagem (Pollinations, sem chave). A imagem é gerada
+ * URL de geração/edição de imagem (Pollinations, sem chave). A imagem é gerada
  * quando o navegador carrega a URL; a seed permite variar o resultado.
+ * Com `referenceImage` (URL pública), usa o modelo de edição (kontext).
  */
 export function buildImageGenerationUrl(
   prompt: string,
-  options: { width?: number; height?: number; seed?: number; model?: string } = {}
+  options: { width?: number; height?: number; seed?: number; model?: string; referenceImage?: string } = {}
 ): string {
   const text = prompt.trim();
   if (!text) throw new Error("Descreva a imagem que você quer criar.");
 
+  const reference = options.referenceImage?.trim();
+  if (reference && !/^https?:\/\//i.test(reference)) {
+    throw new Error("A imagem de referência precisa de uma URL pública (http/https).");
+  }
+
   const width = clampDimension(options.width, 1024);
   const height = clampDimension(options.height, 1024);
   const seed = options.seed ?? Math.floor(Math.random() * 1_000_000_000);
-  const model = options.model?.trim() || "flux";
+  const model = options.model?.trim() || (reference ? IMAGE_EDIT_MODEL : "flux");
 
   const params = new URLSearchParams({
     width: String(width),
@@ -142,6 +150,20 @@ export function buildImageGenerationUrl(
     nologo: "true",
     model
   });
+  if (reference) params.set("image", reference);
 
   return `https://image.pollinations.ai/prompt/${encodeURIComponent(text)}?${params.toString()}`;
+}
+
+/** URL pronta para editar uma imagem existente mantendo o que já foi gerado. */
+export function buildImageEditUrl(
+  prompt: string,
+  referenceImage: string,
+  options: { width?: number; height?: number; seed?: number } = {}
+): string {
+  return buildImageGenerationUrl(prompt, {
+    ...options,
+    model: IMAGE_EDIT_MODEL,
+    referenceImage
+  });
 }

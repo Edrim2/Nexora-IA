@@ -11,6 +11,7 @@ public class MainActivity extends BridgeActivity {
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(LocalAIPlugin.class);
         registerPlugin(UpdatePlugin.class);
+        registerPlugin(MediaPlugin.class);
         super.onCreate(savedInstanceState);
     }
 }
