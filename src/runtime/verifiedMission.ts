@@ -78,17 +78,22 @@ export function correctionGoal(goal: string, issues: readonly string[]): string 
   return [
     goal,
     "",
-    "A entrega tem problemas apontados na verificação:",
+    "A entrega tem problemas reais encontrados na verificação (corrija com evidência):",
     ...issues.map(issue => `- ${issue}`),
     "",
-    "Corrija tudo, execute a verificação do projeto e entregue o projeto completo (todos os arquivos)."
+    "Como corrigir:",
+    "1) Leia o erro e identifique a causa exata (arquivo/linha/comando).",
+    "2) Faça a correção mínima no código-fonte (sem quebrar o que já funciona).",
+    "3) Rode a verificação/teste de novo para confirmar.",
+    "4) Só conclua quando a verificação passar ou quando o bloqueio real estiver explicado.",
+    "Não reescreva tudo do zero se der para corrigir o ponto certo."
   ].join("\n");
 }
 
 export async function runVerifiedMission(
   options: VerifiedMissionOptions
 ): Promise<VerifiedMissionResult> {
-  const maxRounds = Math.max(1, Math.min(5, options.maxRounds ?? 3));
+  const maxRounds = Math.max(1, Math.min(5, options.maxRounds ?? 4));
   const goal = options.goal.trim();
   let currentGoal = goal;
   let result: MissionResult | null = null;
@@ -102,10 +107,19 @@ export async function runVerifiedMission(
     rounds = round + 1;
     result = await options.runRound(currentGoal, round);
 
-    // A missão não resolveu o objetivo (bloqueio, erro não resolvido ou IA falhou):
-    // não inventa correção automática nem diz que terminou.
+    // Se a missão falhou mas deixou trabalho útil, tenta uma rodada de correção.
     if (!result.ok) {
-      issues = [result.summary];
+      files = await options.collectFiles();
+      const failure = result.summary || "Missão falhou sem resumo.";
+      const explicitBlock = /\bbloquead/i.test(failure);
+      const hasWork = files.length > 0 || result.steps.length > 0;
+      if (!explicitBlock && hasWork && round + 1 < maxRounds) {
+        issues = [`Missão não concluiu: ${failure}`];
+        currentGoal = correctionGoal(goal, issues);
+        options.onThought?.(`Auto-correção (rodada ${round + 2}): ${issues[0]}`);
+        continue;
+      }
+      issues = [failure];
       break;
     }
 
