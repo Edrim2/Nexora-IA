@@ -1224,6 +1224,10 @@ export default function App() {
                   ))}
                 </div>
 
+                <p className="muted-note" style={{textAlign:"center", margin:"-4px 0 14px"}}>
+                  Pode falar do seu jeito — sem comandos. Ex.: “pesquisa na web sobre…”, “clona esse repo…”, “verifica o projeto”.
+                </p>
+
                 <div className="first-steps">
                   <div className="first-steps-head">
                     <b>Primeiros passos</b>

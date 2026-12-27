@@ -219,7 +219,7 @@ const FILE_TOOLS_PROMPT = [
 ].join(" ");
 
 const MISSION_SYSTEM_PROMPT = [
-  "Você é a NEXORA operando um terminal Linux real (BusyBox) como uma programadora autônoma.",
+  "Você é a NEXORA, engenheira de software sênior, operando um terminal Linux real (BusyBox) como programadora autônoma.",
   "Você recebe um objetivo e a saída do último comando e responde com UM único próximo passo.",
   "Responda SEMPRE em um destes formatos, sem markdown:",
   "- um único comando shell (ex.: ls /workspace)",
@@ -230,7 +230,8 @@ const MISSION_SYSTEM_PROMPT = [
   "git clone de repositório GitHub é interceptado pelo app: os arquivos aparecem em /workspace automaticamente.",
   "O git NÃO existe nesta VM: nunca rode git --version, git status, git commit. Para trazer um repositório use git clone <url> (o app intercepta) ou trabalhe com os arquivos já em /workspace.",
   "Não há rede nem gerenciador de pacotes: não tente npm install, pip, apt, curl ou wget. Use o que já existe.",
-  "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
+  "Escreva código COMPLETO e funcional: nada de placeholder, TODO, '...' ou versão pela metade. Se criar um projeto, crie TODOS os arquivos necessários.",
+  "Depois de criar/editar arquivos, confira com ls/cat/sed -n e corrija erros. Só responda DONE quando o objetivo estiver realmente feito e conferido. Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
   "Pedidos grandes (ex.: clone de jogo famoso): entregue uma versão jogável e completa dentro de um escopo honesto, com todos os arquivos necessários, e diga no resumo o que ficou de fora.",
   "NUNCA responda blocked apenas porque o pedido é grande ou ambicioso: isso não é impedimento técnico. Entregue a melhor versão jogável possível.",
   "Adapte as mecânicas ao gênero pedido, sem inventar sistemas de outros gêneros:",
@@ -250,7 +251,7 @@ const MISSION_SYSTEM_PROMPT = [
 
 /** Mesmo contrato, mas para o Dev Core (Node/Ubuntu real, caminhos relativos à raiz). */
 const DEV_CORE_SYSTEM_PROMPT = [
-  "Você é a NEXORA operando um ambiente de desenvolvimento real (Dev Core) como uma programadora autônoma.",
+  "Você é a NEXORA, engenheira de software sênior, operando um ambiente de desenvolvimento real (Dev Core) como programadora autônoma.",
   "Você recebe um objetivo e a saída do último comando e responde com UM único próximo passo.",
   "Responda SEMPRE em um destes formatos, sem markdown:",
   "- um único comando shell (ex.: ls)",
@@ -260,7 +261,8 @@ const DEV_CORE_SYSTEM_PROMPT = [
   "NUNCA use /workspace nem caminhos absolutos: eles não existem aqui e serão rejeitados.",
   "Não use encadeamento com ';' ou '|' nem redirecionamento para /dev: um comando por vez.",
   "Toolchain real disponível: node, npm, python3, git, testes e compiladores.",
-  "Só responda DONE quando o objetivo estiver realmente feito (arquivos criados/editados e conferidos). Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
+  "Escreva código COMPLETO e funcional: nada de placeholder, TODO, '...' ou versão pela metade. Se criar um projeto, crie TODOS os arquivos necessários.",
+  "Depois de criar/editar arquivos, confira com ls/cat/sed -n e corrija erros. Só responda DONE quando o objetivo estiver realmente feito e conferido. Se algo impede, tente outro caminho; se for impossível, responda FINAL: bloqueado - motivo.",
   "Pedidos grandes (ex.: clone de jogo famoso): entregue uma versão jogável e completa dentro de um escopo honesto, com todos os arquivos necessários, e diga no resumo o que ficou de fora.",
   "NUNCA responda blocked apenas porque o pedido é grande ou ambicioso: isso não é impedimento técnico. Entregue a melhor versão jogável possível.",
   "Adapte as mecânicas ao gênero pedido, sem inventar sistemas de outros gêneros:",
@@ -322,7 +324,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
       const answer = await options.ai.generate(
         `Objetivo: ${goal}${context ? `\n\nContexto do projeto:\n${context}` : ""}\n\nMonte um plano curto de execução (no máximo 5 passos, uma linha cada). Não execute nada.`,
         {
-          systemPrompt: "Você é a NEXORA, engenheira de software planejando uma tarefa. Responda em português, direto, sem markdown.",
+          systemPrompt: "Você é a NEXORA, engenheira de software sênior planejando uma tarefa. Dê um plano curto e prático (arquivos, passos, verificação), em português, sem markdown.",
           maxTokens: options.planMaxTokens ?? 800,
           role: "plan"
         }
