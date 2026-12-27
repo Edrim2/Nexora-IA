@@ -246,7 +246,8 @@ const MISSION_SYSTEM_PROMPT = [
   "Para várias linhas: printf '%s\\n' 'a' 'b' 'c' > arquivo.txt",
   "Para editar: sed -i 's/antigo/novo/g' arquivo.txt",
   "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
-  "Se um comando falhar, leia o erro e tente outra abordagem."
+  "Se um comando falhar: 1) leia o erro real, 2) identifique a causa (sintaxe/import/caminho/dependência/lógica), 3) aplique correção mínima, 4) rode de novo para confirmar. Não repita o mesmo comando com erro.",
+  "Antes de concluir, faça uma auto-revisão rápida: arquivos criados, referências corretas, sem placeholder/TODO, e teste/verificação executada quando existir."
 ].join(" ");
 
 /** Mesmo contrato, mas para o Dev Core (Node/Ubuntu real, caminhos relativos à raiz). */
@@ -275,7 +276,8 @@ const DEV_CORE_SYSTEM_PROMPT = [
   "NUNCA use heredoc (<<EOF) nem editores interativos (vi, nano, less): eles travam o terminal.",
   "Para criar/editar arquivos prefira as ferramentas JSON (write/patch/edit) ou printf em uma linha.",
   "Nunca use sudo. Nunca apague a raiz. Edite arquivos específicos, não o sistema.",
-  "Se um comando falhar, leia o erro e tente outra abordagem."
+  "Se um comando falhar: 1) leia o erro real, 2) identifique a causa (sintaxe/import/caminho/dependência/lógica), 3) aplique correção mínima, 4) rode de novo para confirmar. Não repita o mesmo comando com erro.",
+  "Antes de concluir, faça uma auto-revisão rápida: arquivos criados, referências corretas, sem placeholder/TODO, e teste/verificação executada quando existir."
 ].join(" ");
 
 /** Comandos relacionados: mesmo prefixo ou mesmos arquivos citados. */

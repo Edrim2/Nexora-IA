@@ -61,11 +61,14 @@ export function detectAutonomousIntent(message: string, autonomyEnabled: boolean
     return { autonomous: true, explicit: false, goal: text };
   }
 
-  // Auto-reparo do próprio repositório da NEXORA (com autonomia ligada).
+  // Auto-reparo do próprio repositório da NEXORA (automático quando detectar bug).
   if (autonomyEnabled && looksLikeSelfRepairRequest(text)) {
     const hasRepo = REPO_URL.test(text) || /github\.com\//i.test(text);
-    const goal = hasRepo ? text : `${text}
-Repositório alvo (próprio): https://github.com/${NEXORA_SELF_REPO.owner}/${NEXORA_SELF_REPO.repo}`;
+    const goal = hasRepo
+      ? `[AUTO-REPARO NEXORA] ${text}`
+      : `[AUTO-REPARO NEXORA] ${text}
+Repositório alvo (próprio): https://github.com/${NEXORA_SELF_REPO.owner}/${NEXORA_SELF_REPO.repo}
+Diagnostique, corrija no código-fonte, rode verificação e reporte o que foi corrigido. Não publique sem confirmação.`;
     return { autonomous: true, explicit: false, goal };
   }
 
@@ -95,7 +98,13 @@ export function looksLikeSelfRepairRequest(message: string): boolean {
   if (!text) return false;
   const selfRef = /\b(seu (pr[oó]prio )?c[oó]digo|seu reposit[oó]rio|reposit[oó]rio da nexora|c[oó]digo da nexora|c[oó]digo fonte dela|pr[oó]prio c[oó]digo dela|se (auto\s*)?corrig|se conserte|se arrume|se melhore|voc[eê] mesma|sua pr[oó]pria base)\b/i.test(text);
   const action = /\b(corrig|consert|arrum|melhor|refator|bug|erro|falha|quebr|atualiz|revis|otimiz)\b/i.test(text);
-  return selfRef && action;
+  if (selfRef && action) return true;
+
+  // Automático: relato de bug/erro no próprio app NEXORA (sem o usuário pedir "corrija").
+  const mentionsNexora = /\b(nexora|esse app|este app|o app|seu app|aqui no app|na nexora)\b/i.test(text);
+  const bugSignal = /\b(bug|erro|quebrou|quebrado|n[aã]o funciona|n[aã]o abre|n[aã]o aparece|n[aã]o carrega|travou|trava|falha|falhou|sumiu|t[aá] errado|ficou errado|parou|crash|crasha)\b/i.test(text);
+  const asksHow = /^\s*(como|por que|porque|o que|qual|me explica|explica)\b/i.test(text);
+  return mentionsNexora && bugSignal && !asksHow;
 }
 
 /**
