@@ -118,13 +118,54 @@ export function checkDelimiters(path: string, content: string): CheckFinding[] {
 
 export function checkEmptyOrPlaceholder(path: string, content: string): CheckFinding[] {
   if (content.trim().length === 0) {
-    return [{ path, line: 1, severity: "warning", message: "Arquivo vazio." }];
+    return [{ path, line: 1, severity: "error", message: "Arquivo vazio." }];
   }
   if (/\b(TODO|FIXME|placeholder)\b/i.test(content) && CODE_EXTENSIONS.test(path)) {
     const line = content.split("\n").findIndex(text => /\b(TODO|FIXME|placeholder)\b/i.test(text)) + 1;
-    return [{ path, line, severity: "warning", message: "Marcador TODO/FIXME/placeholder no código." }];
+    return [{ path, line, severity: "error", message: "Marcador TODO/FIXME/placeholder no código." }];
   }
   return [];
+}
+
+/** Detecta conteúdo obviamente no arquivo errado (ex.: CSS dentro de .js). */
+export function checkWrongFileContent(path: string, content: string): CheckFinding[] {
+  const text = content.trim();
+  const findings: CheckFinding[] = [];
+  if (!text) return findings;
+
+  // Corrupção vista em missões: "Styles.css:body { ... }" dentro de game.js
+  const mislabeled = text.match(/^["'`]?[A-Za-z0-9_.\-/ ]+\.(css|html|js|ts|json)["'`]?:/i);
+  if (mislabeled) {
+    findings.push({ path, line: 1, severity: "error", message: `Conteúdo parece prefixado com nome de arquivo (${mislabeled[0].slice(0, 40)}). Arquivo corrompido.` });
+  }
+
+  if (/\.(js|mjs|cjs|jsx|ts|tsx)$/i.test(path)) {
+    const looksCss = /(^|\n)\s*(body|html|:root|\*|canvas|button|#\w+|\.[\w-]+)\s*\{/.test(text)
+      && /(margin|padding|color|background|font-family|display\s*:|position\s*:|overflow\s*:)/i.test(text)
+      && !/(function\b|const\b|let\b|var\b|import\b|export\b|class\b|=>|document\.|window\.|addEventListener|console\.)/.test(text);
+    if (looksCss) {
+      findings.push({ path, line: 1, severity: "error", message: "Arquivo JS/TS contém CSS (conteúdo no arquivo errado)." });
+    }
+    const looksHtml = /^\s*<!doctype html|^\s*<html\b|^\s*<head\b|^\s*<body\b/i.test(text);
+    if (looksHtml) {
+      findings.push({ path, line: 1, severity: "error", message: "Arquivo JS/TS contém HTML (conteúdo no arquivo errado)." });
+    }
+  }
+
+  if (/\.css$/i.test(path)) {
+    const looksJs = /(function\b|const\b|let\b|var\b|import\b|export\b|document\.|window\.|addEventListener\s*\()/.test(text)
+      && !/\{[^}]*:[^}]*;/.test(text.slice(0, 200));
+    const looksHtml = /^\s*<!doctype html|^\s*<html\b/i.test(text);
+    if (looksJs) findings.push({ path, line: 1, severity: "error", message: "Arquivo CSS contém JavaScript (conteúdo no arquivo errado)." });
+    if (looksHtml) findings.push({ path, line: 1, severity: "error", message: "Arquivo CSS contém HTML (conteúdo no arquivo errado)." });
+  }
+
+  if (/\.html?$/i.test(path)) {
+    const looksOnlyCss = /^\s*(body|html|:root|\*|[.#][\w-]+)\s*\{/.test(text) && !/<html|<!doctype|<head|<body|<script|<div/i.test(text);
+    if (looksOnlyCss) findings.push({ path, line: 1, severity: "error", message: "Arquivo HTML contém só CSS (conteúdo no arquivo errado)." });
+  }
+
+  return findings;
 }
 
 /** Roda todas as checagens estáticas em um conjunto de arquivos. */
@@ -136,6 +177,7 @@ export function runStaticChecks(files: Record<string, string>): CheckFinding[] {
     findings.push(...checkJsonFile(path, content));
     findings.push(...checkDelimiters(path, content));
     findings.push(...checkEmptyOrPlaceholder(path, content));
+    findings.push(...checkWrongFileContent(path, content));
   }
 
   // Erros primeiro, depois avisos; no máximo 40 para não inundar.

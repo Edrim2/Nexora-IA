@@ -205,6 +205,40 @@ export function parseMissionCommand(text: string): { kind: "command" | "done" | 
   return { kind: "command", value: withoutPrompt };
 }
 
+async function quickWorkspaceSanity(workspace: NonNullable<MissionOptions["workspace"]>): Promise<string> {
+  try {
+    if (!workspace.list) return "";
+    const listed = await Promise.resolve(workspace.list());
+    const files = listed.filter(p => !p.startsWith(".git/"));
+    if (files.length === 0) return "Não dá para concluir: nenhum arquivo foi criado no workspace.";
+    const suspicious: string[] = [];
+    for (const path of files.slice(0, 40)) {
+      if (!/\.(html?|css|js|mjs|cjs|ts|tsx|json)$/i.test(path)) continue;
+      let content = "";
+      try { content = await workspace.read(path); } catch { continue; }
+      const text = content.trim();
+      if (!text) { suspicious.push(`${path}: arquivo vazio`); continue; }
+      if (/^["'`]?[A-Za-z0-9_.\-/ ]+\.(css|html|js|ts|json)["'`]?:/i.test(text)) {
+        suspicious.push(`${path}: conteúdo corrompido (prefixo de nome de arquivo)`); continue;
+      }
+      if (/\.(js|mjs|cjs|jsx|ts|tsx)$/i.test(path)) {
+        const looksCss = /(^|\n)\s*(body|html|:root|\*|canvas|button|#\w+|\.[\w-]+)\s*\{/.test(text)
+          && /(margin|padding|color|background|font-family|display\s*:|position\s*:)/i.test(text)
+          && !/(function\b|const\b|let\b|var\b|import\b|export\b|class\b|=>|document\.|window\.|addEventListener|console\.)/.test(text);
+        if (looksCss) suspicious.push(`${path}: parece CSS dentro de arquivo JS`);
+        const looksHtml = /^\s*<!doctype html|^\s*<html\b|^\s*<head\b|^\s*<body\b/i.test(text);
+        if (looksHtml) suspicious.push(`${path}: parece HTML dentro de arquivo JS`);
+      }
+      if (/\.html?$/i.test(path)) {
+        if (!/<html|<!doctype|<body|<head/i.test(text)) suspicious.push(`${path}: HTML inválido/incompleto`);
+      }
+    }
+    return suspicious.length ? `Antes de concluir, corrija: ${suspicious.slice(0, 4).join("; ")}` : "";
+  } catch {
+    return "";
+  }
+}
+
 const FILE_TOOLS_PROMPT = [
   "Você também tem ferramentas de arquivo e pode responder com JSON em vez de shell:",
   '{"tool":"write","path":"src/a.ts","content":"arquivo completo"},',
@@ -418,7 +452,19 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     if (actionResult.actions.length > 0) {
       let completed: string | null = null;
       for (const action of actionResult.actions) {
-        if (action.tool === "done") { completed = action.summary || "Concluído."; break; }
+        if (action.tool === "done") {
+            const sanity = options.workspace ? await quickWorkspaceSanity(options.workspace) : "";
+            if (sanity) {
+              const sstep = steps.length + 1;
+              steps.push({ step: sstep, command: "done (bloqueado por verificação)", output: "", error: sanity });
+              emit({ type: "error", text: sanity, step: sstep });
+              lastOutput = sanity;
+              options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+              break;
+            }
+            completed = action.summary || "Concluído.";
+            break;
+          }
         if (action.tool === "blocked") {
           gaveUp = true;
           emit({ type: "error", text: action.reason, step: steps.length + 1 });
@@ -501,10 +547,28 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     if (parsed.kind === "final") {
       finalText = parsed.value;
       if (/^bloquead/i.test(finalText)) gaveUp = true;
+      if (!gaveUp) {
+        const sanity = options.workspace ? await quickWorkspaceSanity(options.workspace) : "";
+        if (sanity) {
+          steps.push({ step, command: "final (bloqueado por verificação)", output: "", error: sanity });
+          emit({ type: "error", text: sanity, step });
+          lastOutput = sanity;
+          options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+          continue;
+        }
+      }
       emit({ type: gaveUp ? "error" : "done", text: finalText, step });
       break;
     }
     if (parsed.kind === "done") {
+      const sanity = options.workspace ? await quickWorkspaceSanity(options.workspace) : "";
+      if (sanity) {
+        steps.push({ step, command: "done (bloqueado por verificação)", output: "", error: sanity });
+        emit({ type: "error", text: sanity, step });
+        lastOutput = sanity;
+        options.checkpoint?.({ steps: [...steps], lastOutput, plan });
+        continue;
+      }
       emit({ type: "done", text: "Objetivo concluído.", step });
       break;
     }
