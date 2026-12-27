@@ -137,6 +137,7 @@ export async function runChatTurn(
       text: [
         "Comandos da NEXORA (você também pode falar em linguagem natural, sem decorar comandos):",
         "Exemplos: \"pesquisa na web sobre ...\", \"clona esse repositório ...\", \"verifica o projeto\", \"roda npm test no terminal\", \"envia as mudanças\".",
+        "Você também pode pedir: \"corrija seu próprio código/repositório da NEXORA\" (ela importa o repo, tenta corrigir, verifica e te mostra o resultado; não publica sozinha).",
         "/sh <comando> — executa um comando no terminal Linux embutido.",
         "/agente <objetivo> ou /auto <objetivo> — a NEXORA trabalha sozinha no terminal até concluir.",
         "/missao <objetivo> — igual ao agente, com relatório de passos.",

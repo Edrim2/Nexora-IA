@@ -61,6 +61,14 @@ export function detectAutonomousIntent(message: string, autonomyEnabled: boolean
     return { autonomous: true, explicit: false, goal: text };
   }
 
+  // Auto-reparo do próprio repositório da NEXORA (com autonomia ligada).
+  if (autonomyEnabled && looksLikeSelfRepairRequest(text)) {
+    const hasRepo = REPO_URL.test(text) || /github\.com\//i.test(text);
+    const goal = hasRepo ? text : `${text}
+Repositório alvo (próprio): https://github.com/${NEXORA_SELF_REPO.owner}/${NEXORA_SELF_REPO.repo}`;
+    return { autonomous: true, explicit: false, goal };
+  }
+
   const hasRepo = REPO_URL.test(text);
   const wantsAction = ACTION_VERB.test(text);
   if (autonomyEnabled && hasRepo && wantsAction) {
@@ -77,6 +85,17 @@ export function extractRepo(message: string): { owner: string; repo: string } | 
   const owner = url[1].replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
   const repo = url[2].replace(/\.git$/i, "").replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF]/g, "").trim();
   return owner && repo ? { owner, repo } : null;
+}
+
+export const NEXORA_SELF_REPO = { owner: "Edrim2", repo: "Nexora-IA" } as const;
+
+/** Pedido para a NEXORA mexer/corrigir o próprio código/repositório. */
+export function looksLikeSelfRepairRequest(message: string): boolean {
+  const text = message.trim();
+  if (!text) return false;
+  const selfRef = /\b(seu (pr[oó]prio )?c[oó]digo|seu reposit[oó]rio|reposit[oó]rio da nexora|c[oó]digo da nexora|c[oó]digo fonte dela|pr[oó]prio c[oó]digo dela|se (auto\s*)?corrig|se conserte|se arrume|se melhore|voc[eê] mesma|sua pr[oó]pria base)\b/i.test(text);
+  const action = /\b(corrig|consert|arrum|melhor|refator|bug|erro|falha|quebr|atualiz|revis|otimiz)\b/i.test(text);
+  return selfRef && action;
 }
 
 /**
