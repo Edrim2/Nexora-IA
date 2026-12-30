@@ -1,31 +1,41 @@
---- a/src/devintelligence/DevBrain.ts
-+++ b/src/devintelligence/DevBrain.ts
-@@ -16,6 +16,7 @@ import type {
-   TestRunSummary,
-   WorkspaceFs
- } from "./types.ts";
-+import { explainError } from "./friendlyExplanation.ts";
-@@ -314,7 +315,10 @@ export class DevBrain {
-           });
+import { AutoFix, type CodeAssistant } from "./AutoFix.ts";
+import { CodeWriter } from "./CodeWriter.ts";
+import { Debugger } from "./Debugger.ts";
+import { ProjectMemory } from "./ProjectMemory.ts";
+import { RepoAnalyzer } from "./RepoAnalyzer.ts";
+import { TestRunner, type TestPolicy, DEFAULT_TEST_POLICY } from "./TestRunner.ts";
+import type { CommandRunner } from "./types.ts";
+import type {
+  DetectedError,
+  DevPlan,
+  DevReport,
+  FileChange,
+  PlanStep,
+  ReportStep,
+  RepoAnalysis,
+  TestRunSummary,
+  WorkspaceFs
+} from "./types.ts";
+import { explainError } from "./friendlyExplanation.ts";
  
-           if (!proposal.applicable) {
--            needsHuman.push(`Erro em ${proposal.path || "local desconhecido"}: ${error.message}`);
-+            const friendly = explainError(error);
-+            needsHuman.push(
-+              `Erro em ${proposal.path || "local desconhecido"}: ${error.message}. ${friendly.suggestion}`
-+            );
-             continue;
-           }
-@@ -342,7 +346,11 @@ export class DevBrain {
+/**
+ * DevBrain: coordenação das tarefas de desenvolvimento autônomo assistido.
+ *
+ * Ciclo:
+ *   analisar -> planejar -> modificar -> executar testes autorizados ->
+ *   analisar resultados -> corrigir -> repetir -> relatório final.
+ *
+ * Garantias:
+ * - nenhum comando roda sem autorização explícita;
+ * - nada é enviado ao GitHub (`githubPushed: false` sempre);
+ * - toda alteração local vira `FileChange` com diff, `before` e `after`;
+ * - sem motor de IA, `aiAssisted: false` e só heurísticas determinísticas;
+ * - parada honesta: sem progresso, limite de iterações, pausa ou stop.
+ */
  
-         if (mode === "dry-run" || mode === "propose") break;
-         if (appliedInIteration === 0) {
--          notes.push("Nenhuma correção automática segura foi aplicada.");
-+          const friendlySummaries = detected
-+            .slice(0, 5)
-+            .map(e => explainError(e).suggestion)
-+            .join(" ");
-+          notes.push(`Nenhuma correção automática segura foi aplicada. ${friendlySummaries}`.trim());
-           break;
-         }
-       }
+export type ApplyMode = "apply" | "propose" | "dry-run";
+ 
+export interface DevBrainOptions {
+  /** Motor de IA opcional. Ausente = modo determinístico. */
+  assistant?: CodeAssistant;
+  /** `apply` grava; `propose` só gera diff; `dry-run` não grava. */
