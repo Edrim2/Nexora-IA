@@ -30,11 +30,6 @@ import { subscribeStorageErrors } from "./app/storageEvents.ts";
 import { APP_VERSION, checkLatestRelease, isNewerVersion } from "./runtime/updateCheck.ts";
 import { canInstallNatively, installUpdate } from "./app/updateInstaller.ts";
 
-import Studio from "./studio/Studio";
-import Research from "./research/Research";
-import Tools from "./tools/Tools";
-import TerminalScreen from "./terminal/TerminalScreen";
-import CodeLab from "./lab/CodeLab.tsx";
 import CodeScreen from "./code/CodeScreen";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
@@ -54,16 +49,11 @@ import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
-type Section = "chat" | "studio" | "research" | "tools" | "terminal" | "lab" | "code";
+type Section = "chat" | "code";
 
 const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "chat", label: "Conversar", icon: MessageSquare },
-  { id: "studio", label: "Studio", icon: Code2 },
-  { id: "code", label: "Code", icon: Braces },
-  { id: "terminal", label: "Terminal", icon: TerminalSquare },
-  { id: "lab", label: "Laboratório", icon: FlaskConical },
-  { id: "research", label: "Pesquisa", icon: Compass },
-  { id: "tools", label: "Ferramentas", icon: Wrench }
+  { id: "code", label: "Code", icon: Braces }
 ];
 
 export default function App() {
@@ -148,7 +138,7 @@ export default function App() {
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      const valid: string[] = ["chat", "studio", "code", "terminal", "lab", "research", "tools"];
+      const valid: string[] = ["chat", "code"];
       if (typeof detail === "string" && valid.includes(detail)) {
         setSection(detail as Section);
         setDrawer(false);
@@ -917,8 +907,8 @@ export default function App() {
 
           <button
             className="nav-item settings"
-            onClick={() => setSection("tools")}
-            title="Configurações de IA e ferramentas"
+            onClick={() => setSection("code")}
+            title="Configurações de IA e modo Code"
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -984,40 +974,10 @@ export default function App() {
           </div>
         </header>
 
-        {section === "studio" ? (
-          <section className="content studio-content">
-            <ErrorBoundary label="Studio" resetKey={section}>
-              <Studio />
-            </ErrorBoundary>
-          </section>
-        ) : section === "terminal" ? (
-          <section className="content studio-content">
-            <ErrorBoundary label="Terminal" resetKey={section}>
-              <TerminalScreen />
-            </ErrorBoundary>
-          </section>
-        ) : section === "lab" ? (
-          <section className="content studio-content">
-            <ErrorBoundary label="Laboratório" resetKey={section}>
-              <CodeLab />
-            </ErrorBoundary>
-          </section>
-        ) : section === "code" ? (
+        {section === "code" ? (
           <section className="content studio-content code-content">
             <ErrorBoundary label="Code" resetKey={section}>
               <CodeScreen />
-            </ErrorBoundary>
-          </section>
-        ) : section === "research" ? (
-          <section className="content studio-content">
-            <ErrorBoundary label="Pesquisa" resetKey={section}>
-              <Research />
-            </ErrorBoundary>
-          </section>
-        ) : section === "tools" ? (
-          <section className="content studio-content">
-            <ErrorBoundary label="Ferramentas" resetKey={section}>
-              <Tools />
             </ErrorBoundary>
           </section>
         ) : (
@@ -1236,8 +1196,8 @@ export default function App() {
                     </span>
                   </div>
                   {[
-                    { label: "Conectar uma IA", done: aiConfigured, action: () => setSection("tools") },
-                    { label: "Conectar o GitHub", done: Boolean(aiSettings.githubToken), action: () => setSection("tools") },
+                    { label: "Conectar uma IA", done: aiConfigured, action: () => setSection("code") },
+                    { label: "Conectar o GitHub", done: Boolean(aiSettings.githubToken), action: () => setSection("code") },
                     { label: "Fazer sua primeira pergunta", done: conversations.length > 0, action: () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus() }
                   ].map(step => (
                     <div key={step.label} className={`first-step ${step.done ? "done" : ""}`}>
@@ -1249,28 +1209,10 @@ export default function App() {
                 </div>
 
                 <div className="cards">
-                  <button onClick={() => setSection("studio")}>
-                    <Code2 />
-                    <b>Criar um projeto</b>
-                    <small>Transforme uma ideia em software</small> 
-                                      </button>
-
-                  <button onClick={() => setSection("research")}>
-                    <Search />
-                    <b>Investigar</b>
-                    <small>Organize perguntas e evidências</small>
-                  </button>
-
                   <button onClick={() => setSection("code")}>
                     <Braces />
                     <b>Programar</b>
                     <small>Modo Code máximo com equipe</small>
-                  </button>
-
-                  <button onClick={() => setSection("tools")}>
-                    <BrainCircuit />
-                    <b>Explorar ferramentas</b>
-                    <small>Conheça os módulos da NEXORA</small>
                   </button>
                 </div>
 
@@ -1586,7 +1528,7 @@ export default function App() {
                 <div className="chat-error" role="status">
                   <b>Provedor de IA não configurado</b>
                   <span>{aiStatusMessage}</span>
-                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setSection("tools")}>
+                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setSection("code")}>
                     Configurar agora
                   </button>
                 </div>
