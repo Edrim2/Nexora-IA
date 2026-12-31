@@ -5,21 +5,34 @@
  * controles, sem tiro, sem pontuação). Aqui montamos o prompt do revisor e
  * lemos a resposta. Puro e testável.
  */
+import { formatCompletenessChecklist } from "../devintelligence/completenessChecklist.ts";
+
 export interface DeliveryFile {
   path: string;
   content: string;
 }
 
-const MAX_TOTAL = 12000;
+const MAX_TOTAL = 24000;
 
-export function buildDeliveryReviewPrompt(files: readonly DeliveryFile[], maxChars = MAX_TOTAL): string {
+export function buildDeliveryReviewPrompt(
+  files: readonly DeliveryFile[],
+  maxChars = MAX_TOTAL,
+  goal?: string
+): string {
   const parts: string[] = [
     "Revise os arquivos entregues por uma missão de programação.",
     "Aponte SOMENTE problemas reais e objetivos: erro de sintaxe, arquivo referenciado que não existe,",
     "jogo sem controles/objetivo/fim, função usada e não definida, CSS não ligado, código incompleto.",
-    "",
-    "Arquivos:"
+    ""
   ];
+
+  if (goal && goal.trim()) {
+    parts.push(`Objetivo original do usuário: ${goal.trim()}`);
+    parts.push(formatCompletenessChecklist(goal));
+    parts.push("");
+  }
+
+  parts.push("Arquivos:");
 
   let budget = maxChars;
   for (const file of files) {

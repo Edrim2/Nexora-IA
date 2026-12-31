@@ -730,7 +730,7 @@ export async function runChatTurn(
           return { ok: checked.ok, text: checked.text, checks: checked.checks };
         } : undefined,
         review: async deliveredFiles => generateForRole(
-          core ?? getAiCore(), settings, "reviewer", buildDeliveryReviewPrompt(deliveredFiles),
+          core ?? getAiCore(), settings, "reviewer", buildDeliveryReviewPrompt(deliveredFiles, 24000, goal),
           {
             history: [],
             systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."

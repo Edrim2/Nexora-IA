@@ -20,7 +20,8 @@ window.localStorage.setItem("nexora.ai.settings.v1", JSON.stringify({
   provider: "custom",
   customBaseUrl: "https://fake.example",
   customModel: "test-model",
-  customApiKey: ""
+  customApiKey: "",
+  terminalAutonomy: false
 }));
 
 const calls = [];
@@ -110,6 +111,22 @@ assert(chatCalls().length === 2, "Shift+Enter não envia");
 textarea.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
 await new Promise(r => setTimeout(r, 500));
 assert(chatCalls().length === 3, "Enter envia a mensagem");
+
+// Pedido de construção (jogo) com autonomia desligada: o chat oferece abrir no Code.
+setter.call(textarea, "crie um jogo de xadrez completo com regras");
+textarea.dispatchEvent(new window.Event("input", { bubbles: true }));
+await new Promise(r => setTimeout(r, 50));
+window.document.querySelector("form.composer").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+await new Promise(r => setTimeout(r, 700));
+const buildCta = window.document.querySelector(".build-cta");
+assert(Boolean(buildCta), "CTA 'Construir no Code' aparece para pedido de jogo");
+const buildBtn = buildCta && [...buildCta.querySelectorAll("button")].find(b => b.textContent?.includes("Construir no Code"));
+assert(Boolean(buildBtn), "botão Construir no Code existe");
+buildBtn?.click();
+await new Promise(r => setTimeout(r, 900));
+assert(Boolean(window.document.querySelector(".code-screen")), "CTA abre a tela Code");
+const codeGoalValue = window.document.querySelector(".code-composer textarea")?.value ?? "";
+assert(codeGoalValue.includes("xadrez"), "pedido do chat é levado para o composer do Code");
 
 // Navega até o Code: a tela deve montar com sessão, abas, workspace e composer.
 const codeNav = [...window.document.querySelectorAll(".nav-item")].find(el => el.textContent?.trim() === "Code");

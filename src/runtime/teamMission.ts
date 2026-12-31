@@ -9,8 +9,10 @@
  * evidência, orçamento de tarefas e rodadas de correção.
  */
 import { unifiedDiff } from "../devintelligence/diff.ts";
+import { formatCompletenessChecklist } from "../devintelligence/completenessChecklist.ts";
 import type { MissionTerminal } from "./MissionRunner.ts";
 import { applyDiff, applyEdit, parseMissionActions, type MissionAction } from "./missionActions.ts";
+import { parseDeliveryReview } from "./deliveryReview.ts";
 
 export type TeamRole = "coder" | "tester" | "reviewer" | "opencode";
 
@@ -133,7 +135,7 @@ export function withQualityTasks(tasks: readonly TeamTask[], hasVerify: boolean)
 }
 const MAX_FILE_CONTEXT = 10000;
 const MAX_TRANSCRIPT = 6000;
-const MAX_DIFF = 12000;
+const MAX_DIFF = 20000;
 
 // ------------------------------------------------------------------- plano
 
@@ -248,6 +250,10 @@ const WORKER_PROTOCOL = [
   "Sempre leia o arquivo antes de editá-lo e inclua contexto suficiente para o trecho ser único.",
   'Exemplo: [{"tool":"read","path":"src/a.ts"},{"tool":"edit","path":"src/a.ts","search":"const a = 1","replace":"const a = 2"},{"tool":"done","summary":"ajustei a constante"}]',
   "Não use heredoc nem editores interativos.",
+  "Entregue o comportamento COMPLETO do pedido, não apenas a interface ou o esqueleto: todas as regras, turnos, validações, estados de fim e reinício quando aplicáveis.",
+  "Crie TODOS os arquivos referenciados (HTML, CSS e JS) e garanta que eles sejam carregados; código de jogo/app deve funcionar offline em HTML/CSS/JS puro.",
+  "Nunca corte um arquivo no meio: numa ação write envie o conteúdo inteiro e sintaticamente válido. Se o arquivo for grande, escreva a base completa e use edit/patch para complementar.",
+  "Antes de dar done, revise mentalmente a sintaxe e o fluxo; se houver node no terminal, rode `node --check arquivo.js` nos scripts criados e corrija o que falhar.",
   "Quando a tarefa estiver completa, responda com done e um resumo curto."
 ].join(" ");
 
@@ -255,6 +261,7 @@ async function workerPrompt(context: WorkerContext, transcript: string): Promise
   const parts: string[] = [
     `Papel: ${context.task.role}`,
     `Objetivo geral: ${context.goal}`,
+    context.task.role === "coder" ? formatCompletenessChecklist(context.goal) : "",
     `Plano: ${context.plan.map(task => `${task.id} (${task.role}) ${task.title}`).join(" | ")}`,
     `Sua tarefa (${context.task.id}): ${context.task.title}`,
     context.task.accept ? `Critério de aceite: ${context.task.accept}` : "",
@@ -294,7 +301,9 @@ async function runWorker(context: WorkerContext): Promise<WorkerResult> {
     try {
       answer = await context.ai.generate(prompt, {
         systemPrompt: WORKER_PROTOCOL,
-        maxTokens: 2500,
+        // Arquivos completos (jogos/apps) precisam de mais saída do que o
+        // antigo teto de 2500 tokens, que cortava o código no meio.
+        maxTokens: 6000,
         model: context.model
       });
     } catch (error) {
@@ -617,22 +626,40 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
         emit({ type: "review", taskId: task.id, text: "Nada para revisar." });
       } else {
         try {
-          const review = await options.ai.generate(
-            `Objetivo: ${goal}\n\nRevise o diff abaixo e liste SOMENTE problemas reais (bugs, regressões, código incompleto). Se estiver tudo certo, responda exatamente OK.\n\n${diffText}`,
-            {
-              systemPrompt: "Você é a NEXORA revisora de código. Seja objetiva e em português. Não invente problemas.",
-              maxTokens: 800,
-              model: options.reviewerModel
-            }
-          );
+          const reviewPrompt = [
+            `Objetivo: ${goal}`,
+            "",
+            "Revise o diff abaixo contra o objetivo e o checklist de conclusão.",
+            formatCompletenessChecklist(goal),
+            "",
+            "Procure especialmente: código pela metade, regras ou mecânicas do pedido ausentes",
+            "(ex.: jogo sem regras de movimento/turno/vitória), funções usadas sem definição,",
+            "arquivos referenciados que não existem, erros de sintaxe e fluxos que não funcionam.",
+            "Não invente problema de estilo. Se a entrega estiver completa e correta, responda",
+            "exatamente OK na primeira linha. Caso contrário, liste no máximo 5 problemas reais,",
+            "um por linha, começando com '-' e citando o arquivo/trecho.",
+            "",
+            "Diff:",
+            diffText
+          ].join("\n");
+          const review = await options.ai.generate(reviewPrompt, {
+            systemPrompt: "Você é a NEXORA revisora de código. Seja objetiva e em português. Não invente problemas.",
+            maxTokens: 1400,
+            model: options.reviewerModel
+          });
           const clean = review.trim();
-          const approved = /^OK\.?$/i.test(clean.split("\n")[0]?.trim() ?? "");
-          outcomes.set(task.id, { task, status: "done", summary: approved ? "Revisão aprovada." : clean.slice(0, 500) });
-          completed.add(task.id);
+          const approved = parseDeliveryReview(clean).ok;
           emit({ type: "review", taskId: task.id, text: clean.slice(0, 2500) });
 
-          if (!approved && fixRounds < maxFixRounds) {
+          if (approved) {
+            outcomes.set(task.id, { task, status: "done", summary: "Revisão aprovada." });
+            completed.add(task.id);
+          } else if (fixRounds < maxFixRounds) {
+            // Revisão bloqueante: problemas viram tarefa de correção e a
+            // entrega só é aceita depois de uma nova revisão aprovada.
             fixRounds++;
+            outcomes.set(task.id, { task, status: "done", summary: `Revisão apontou problemas; correção agendada.` });
+            completed.add(task.id);
             const fixTask: TeamTask = {
               id: `fix${fixRounds}`,
               role: "coder",
@@ -642,7 +669,23 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
               accept: clean.slice(0, 500)
             };
             tasks.push(fixTask);
+            tasks.push({
+              id: `re-review${fixRounds}`,
+              role: "reviewer",
+              title: `Revisar correção (rodada ${fixRounds})`,
+              files: [],
+              dependsOn: [fixTask.id],
+              accept: "Retorno OK do revisor."
+            });
             emit({ type: "task", taskId: fixTask.id, text: `Nova tarefa de correção: ${fixTask.id}` });
+          } else {
+            // Esgotou as rodadas de correção e o revisor segue reprovando.
+            outcomes.set(task.id, {
+              task,
+              status: "failed",
+              summary: `Revisão reprovada após ${maxFixRounds} correção(ões): ${clean.slice(0, 500)}`
+            });
+            emit({ type: "error", taskId: task.id, text: "A revisão reprovou a entrega mesmo após correções." });
           }
         } catch (error) {
           outcomes.set(task.id, { task, status: "failed", summary: error instanceof Error ? error.message : "erro" });

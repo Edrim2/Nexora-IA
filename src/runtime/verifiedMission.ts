@@ -12,6 +12,7 @@ import type { MissionResult } from "./MissionRunner.ts";
 import { missingReferencedAssets } from "./htmlPreview.ts";
 import { parseDeliveryReview } from "./deliveryReview.ts";
 import { runStaticChecks } from "../devintelligence/staticChecks.ts";
+import { webProjectIssueLines } from "../devintelligence/webProjectChecks.ts";
 
 export interface VerifiedFile {
   path: string;
@@ -66,6 +67,13 @@ export function deterministicIssues(
   if (missing.length > 0) {
     return [`Arquivos referenciados pelo HTML e não criados: ${missing.join(", ")}.`];
   }
+
+  // Projetos web puros: sintaxe JS real e referências locais em HTML/CSS.
+  const webIssues = webProjectIssueLines(
+    Object.fromEntries(files.map(file => [file.path, file.content])),
+    5
+  );
+  if (webIssues.length > 0) return webIssues.slice(0, 6);
 
   return runStaticChecks(Object.fromEntries(files.map(file => [file.path, file.content])))
     .filter(finding => finding.severity === "error")

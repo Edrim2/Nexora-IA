@@ -6,7 +6,7 @@ O NEXORA AI é uma plataforma de inteligência artificial modular e multiplatafo
 
 A proposta é oferecer uma infraestrutura independente, capaz de hospedar serviços localmente, gerenciar módulos internos, armazenar memória e conectar diferentes dispositivos sem exigir obrigatoriamente um servidor externo.
 
-Estado atual: versão 1.0.56 (branch `feature/nexora-desktop-electron`). Todos os recursos descritos estão implementados e validados.
+Estado atual: versão 1.0.57 (branch `feature/nexora-desktop-electron`). Todos os recursos descritos estão implementados e validados.
 
 ---
 

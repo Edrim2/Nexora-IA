@@ -2,6 +2,7 @@ import type { AutonomyConfig } from "./autonomy.ts";
 import { applyDiff, applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
 import { errorSignature } from "./lessons.ts";
 import { compressToolOutput } from "./outputCompressor.ts";
+import { webProjectIssueLines } from "../devintelligence/webProjectChecks.ts";
 
 /**
  * NEXORA MISSIONS — a NEXORA agindo como o programador.
@@ -212,10 +213,12 @@ async function quickWorkspaceSanity(workspace: NonNullable<MissionOptions["works
     const files = listed.filter(p => !p.startsWith(".git/"));
     if (files.length === 0) return "Não dá para concluir: nenhum arquivo foi criado no workspace.";
     const suspicious: string[] = [];
+    const collected: Record<string, string> = {};
     for (const path of files.slice(0, 40)) {
       if (!/\.(html?|css|js|mjs|cjs|ts|tsx|json)$/i.test(path)) continue;
       let content = "";
       try { content = await workspace.read(path); } catch { continue; }
+      collected[path] = content;
       const text = content.trim();
       if (!text) { suspicious.push(`${path}: arquivo vazio`); continue; }
       if (/^["'`]?[A-Za-z0-9_.\-/ ]+\.(css|html|js|ts|json)["'`]?:/i.test(text)) {
@@ -233,7 +236,9 @@ async function quickWorkspaceSanity(workspace: NonNullable<MissionOptions["works
         if (!/<html|<!doctype|<body|<head/i.test(text)) suspicious.push(`${path}: HTML inválido/incompleto`);
       }
     }
-    return suspicious.length ? `Antes de concluir, corrija: ${suspicious.slice(0, 4).join("; ")}` : "";
+    // Gate web determinístico: sintaxe JS e arquivos referenciados que faltam.
+    for (const issue of webProjectIssueLines(collected, 4)) suspicious.push(issue);
+    return suspicious.length ? `Antes de concluir, corrija: ${suspicious.slice(0, 6).join("; ")}` : "";
   } catch {
     return "";
   }
@@ -272,6 +277,7 @@ const MISSION_SYSTEM_PROMPT = [
   "ex.: 'FPS estilo CS2' → menu, WASD, mira/tiro, inimigos, pontuação;",
   "'Minecraft' → grade de blocos, mineração/colocação, inventário, gravidade (SEM arma a menos que seja pedido);",
   "'puzzle' → regras, jogadas válidas, vitória/derrota. Tudo em HTML/CSS/JS puro.",
+  "'xadrez/damas/jogo da velha' → implemente TODAS as regras (movimento de cada peça, turno, capturas, xeque/xeque-mate/empate, reinício); não basta mover a peça clicada para qualquer casa.",
   "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
   "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
@@ -304,6 +310,7 @@ const DEV_CORE_SYSTEM_PROMPT = [
   "ex.: 'FPS estilo CS2' → menu, WASD, mira/tiro, inimigos, pontuação;",
   "'Minecraft' → grade de blocos, mineração/colocação, inventário, gravidade (SEM arma a menos que seja pedido);",
   "'plataforma' → gravidade, salto, plataformas, moedas e pontuação.",
+  "'xadrez/damas/jogo da velha' → implemente TODAS as regras (movimento de cada peça, turno, capturas, xeque/xeque-mate/empate, reinício); não basta mover a peça clicada para qualquer casa.",
   "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
   "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",

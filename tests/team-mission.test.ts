@@ -271,3 +271,65 @@ test("runTeamMission adiciona revisão automática quando o plano não tem", asy
   assert.ok(result.plan.some(task => task.role === "tester"));
   assert.equal(reviewerCalls, 1);
 });
+
+test("revisão reprovada vira correção e só aprova depois de nova revisão OK", async () => {
+  let reviews = 0;
+  let coderCalls = 0;
+  const worker = JSON.stringify([
+    { tool: "write", path: "src/a.ts", content: "x" },
+    { tool: "done", summary: "ok" }
+  ]);
+  const result = await runTeamMission({
+    goal: "criar regra completa",
+    ai: {
+      async generate(prompt, callOptions) {
+        const system = callOptions?.systemPrompt ?? "";
+        if (system.includes("planejando")) return VALID_PLAN;
+        if (system.includes("workspace real")) { coderCalls++; return worker; }
+        if (system.includes("revisora")) {
+          reviews++;
+          return reviews === 1
+            ? "Revisão\n- src/a.ts: falta a regra de xeque-mate"
+            : "OK";
+        }
+        return "OK";
+      }
+    },
+    terminal: terminal(),
+    files: memoryWorkspace(),
+    verify: async () => ({ ok: true, output: "ok" })
+  });
+
+  assert.equal(result.ok, true);
+  assert.equal(reviews, 2);
+  assert.equal(coderCalls, 2);
+  assert.ok(result.plan.some(task => task.id === "fix1"));
+  assert.ok(result.plan.some(task => task.id === "re-review1"));
+});
+
+test("revisão persistente reprova a missão depois das rodadas de correção", async () => {
+  const worker = JSON.stringify([
+    { tool: "write", path: "src/a.ts", content: "x" },
+    { tool: "done", summary: "ok" }
+  ]);
+  const result = await runTeamMission({
+    goal: "criar jogo completo",
+    maxFixRounds: 1,
+    ai: {
+      async generate(_prompt, callOptions) {
+        const system = callOptions?.systemPrompt ?? "";
+        if (system.includes("planejando")) return VALID_PLAN;
+        if (system.includes("workspace real")) return worker;
+        if (system.includes("revisora")) return "Revisão\n- src/a.ts: regra de movimento ausente";
+        return "OK";
+      }
+    },
+    terminal: terminal(),
+    files: memoryWorkspace(),
+    verify: async () => ({ ok: true, output: "ok" })
+  });
+
+  assert.equal(result.ok, false);
+  assert.equal(result.outcomes.filter(o => o.task.role === "reviewer").length, 2);
+  assert.ok(result.outcomes.some(o => o.task.role === "reviewer" && o.status === "failed"));
+});

@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 
 import { CODE_MAX_PRESET, codeSession, type CodeSessionState } from "./codeSession.ts";
+import { takeQueuedCodeGoal } from "./codeGoalBus.ts";
 import { buildCodeFeed, type CodeFeedItem } from "./codeFeed.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { getModelForProvider, getAiCore, loadAiSettings, generateWithAi } from "../ai/aiSettings.ts";
@@ -332,6 +333,14 @@ export default function CodeScreen() {
   const githubToken = settings.githubToken;
 
   useEffect(() => { saveProjects(listProjects()); setProjects(listProjects()); }, []);
+  // Pedido enviado pelo chat ("Construir no Code"): preenche o composer.
+  useEffect(() => {
+    const queued = takeQueuedCodeGoal();
+    if (queued) {
+      setGoal(queued);
+      setSideTab("agent");
+    }
+  }, []);
   useEffect(() => {
     if (!projectId && projects.length > 0) setProjectId(projects[0].id);
   }, [projectId, projects]);

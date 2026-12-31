@@ -32,6 +32,8 @@ import { canInstallNatively, installUpdate } from "./app/updateInstaller.ts";
 
 import CodeScreen from "./code/CodeScreen";
 import Tools from "./tools/Tools.tsx";
+import { queueCodeGoal } from "./code/codeGoalBus.ts";
+import { looksLikeBuildRequest } from "./chat/chatIntent.ts";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import { MascotAvatar, NexoraMascot } from "./app/Mascot.tsx";
@@ -65,6 +67,7 @@ const SECTION_TITLES: Record<Section, string> = {
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
+  const [dismissedBuildGoal, setDismissedBuildGoal] = useState("");
 
   // Test hook: permite mudar a seção programaticamente (usado no smoke test)
   useEffect(() => {
@@ -145,6 +148,23 @@ export default function App() {
     }
     return "";
   }, [messages]);
+
+  // Pedidos de construção (jogo/app/site) com autonomia desligada: o chat
+  // sozinho entrega só código; oferecemos abrir o Code, que constrói com
+  // arquivos, verificação e correção automática.
+  const showBuildCta =
+    section === "chat" &&
+    !loading &&
+    !aiSettings.terminalAutonomy &&
+    looksLikeBuildRequest(lastUserText) &&
+    dismissedBuildGoal !== lastUserText;
+
+  function openBuildInCode() {
+    queueCodeGoal(lastUserText);
+    setDismissedBuildGoal(lastUserText);
+    setSection("code");
+    setDrawer(false);
+  }
 
   // Navegação pedida por outras telas (ex.: "Configurar token" no Terminal).
   useEffect(() => {
@@ -1249,6 +1269,30 @@ export default function App() {
             )}
 
             <div className="composer-area">
+              {showBuildCta && (
+                <div className="build-cta" role="region" aria-label="Construir no Code">
+                  <div className="build-cta-text">
+                    <b>Quer que a NEXORA construa isso de verdade?</b>
+                    <span>
+                      No Code ela cria os arquivos do jogo/app, valida sintaxe e referências,
+                      revisa as regras e corrige sozinha antes de entregar.
+                    </span>
+                  </div>
+                  <div className="build-cta-actions">
+                    <button type="button" className="primary small" onClick={openBuildInCode}>
+                      <Braces size={13} /> Construir no Code
+                    </button>
+                    <button
+                      type="button"
+                      className="tiny"
+                      aria-label="Dispensar sugestão"
+                      onClick={() => setDismissedBuildGoal(lastUserText)}
+                    >
+                      <X size={13} />
+                    </button>
+                  </div>
+                </div>
+              )}
               <div className="composer-label">
                 <span>ASSISTENTE</span>
                 <span className="offline">

@@ -5,6 +5,7 @@ import { appFetch } from "../app/capacitorFetch.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { LinuxVmCommandRunner } from "../studio/linuxVmRunner.ts";
 import { DevCoreWorkspace } from "./devCoreWorkspace.ts";
+import { webProjectIssueLines } from "../devintelligence/webProjectChecks.ts";
 
 /**
  * Verifica o workspace atual: puxa os arquivos, detecta as checagens do
@@ -28,9 +29,20 @@ export async function verifyWorkspace(
   const files = filesOverride
     ?? (remote ? await new DevCoreWorkspace(remote, appFetch).pullFiles() : await linuxVm.pullFromVm());
   const checks = planVerification(files);
+  // Projetos web puros (sem package.json) ainda têm checagem de referências
+  // e sintaxe JS para não passar com arquivo quebrado.
+  const webIssues = webProjectIssueLines(files, 12);
 
   if (checks.length === 0) {
-    return { ok: true, text: "Nenhuma verificação automática detectada.", files, checks: 0 };
+    if (webIssues.length === 0) {
+      return { ok: true, text: "Nenhuma verificação automática detectada.", files, checks: 0 };
+    }
+    return {
+      ok: false,
+      text: `A verificação automática encontrou problemas:\n${webIssues.join("\n")}`,
+      files,
+      checks: 0
+    };
   }
 
   const runner = remote
@@ -43,5 +55,13 @@ export async function verifyWorkspace(
   });
 
   const summary = await verifier.verify(files, checks);
-  return { ok: summary.ok, text: summary.text, files, checks: checks.length };
+  if (webIssues.length === 0) {
+    return { ok: summary.ok, text: summary.text, files, checks: checks.length };
+  }
+  return {
+    ok: false,
+    text: `${summary.text}\n\nProblemas de arquivos web:\n${webIssues.join("\n")}`,
+    files,
+    checks: checks.length
+  };
 }

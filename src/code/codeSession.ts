@@ -17,6 +17,7 @@ import { planVerification } from "../devintelligence/verificationPlan.ts";
 import { unifiedDiff } from "../devintelligence/diff.ts";
 import type { MissionAction } from "../runtime/missionActions.ts";
 import { runTeamMission, type TeamMissionEvent, type TeamTask, type TeamTaskOutcome } from "../runtime/teamMission.ts";
+import { webProjectIssueLines } from "../devintelligence/webProjectChecks.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { computeWorkspaceDiffs } from "../runtime/workspaceDiff.ts";
@@ -478,11 +479,18 @@ class CodeSession {
 
   async verify(): Promise<{ ok: boolean; output: string }> {
     const current = await linuxVm.pullFromVm();
+    // Gate determinístico para projetos web puros (HTML/CSS/JS), que não têm
+    // package.json e antes passavam com "nenhuma verificação detectada".
+    const webIssues = webProjectIssueLines(current, 12);
     const checks = planVerification(current);
     if (checks.length === 0) {
-      const output = "Nenhuma verificação automática detectada.";
-      this.patch({ verification: { ok: true, text: output } });
-      return { ok: true, output };
+      const ok = webIssues.length === 0;
+      const output = ok
+        ? "Nenhuma checagem de build/teste detectada; análise web (referências e sintaxe JS) OK."
+        : `A verificação automática encontrou problemas:\n${webIssues.join("\n")}`;
+      this.patch({ verification: { ok, text: output } });
+      this.log("verify", ok ? "Verificação web OK." : `Verificação web falhou: ${webIssues.length} problema(s).`, undefined);
+      return { ok, output };
     }
 
     const remote = (loadAiSettings() && (storage()?.getItem("nexora.devcore.url") ?? "")).trim();
@@ -495,9 +503,15 @@ class CodeSession {
       timeoutMs: 300000
     });
     const summary = await verifier.verify(current, checks);
-    this.patch({ verification: { ok: summary.ok, text: summary.text } });
-    this.log("verify", summary.ok ? "Verificação passou." : "Verificação falhou.", undefined);
-    return { ok: summary.ok, output: summary.text };
+    let ok = summary.ok;
+    let output = summary.text;
+    if (webIssues.length > 0) {
+      ok = false;
+      output = `${summary.text}\n\nProblemas de arquivos web:\n${webIssues.join("\n")}`;
+    }
+    this.patch({ verification: { ok, text: output } });
+    this.log("verify", ok ? "Verificação passou." : "Verificação falhou.", undefined);
+    return { ok, output };
   }
 
   async publish(): Promise<string> {

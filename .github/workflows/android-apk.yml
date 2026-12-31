@@ -151,12 +151,26 @@ jobs:
           echo "APK generated successfully:"
           ls -lh "$APK"
 
+      # 17.1 Copia para um nome versionado, fácil de identificar na release.
+      - name: Versionar APK
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          APK_DIR="android/app/build/outputs/apk/debug"
+          APK_NAME="Nexora-AI-${VERSION}-android-debug.apk"
+          cp "$APK_DIR/app-debug.apk" "$APK_DIR/$APK_NAME"
+          echo "APK_NAME=$APK_NAME" >> "$GITHUB_ENV"
+          echo "Release asset: $APK_NAME"
+          ls -lh "$APK_DIR/$APK_NAME"
+
       # 18. Disponibilizar APK para download
       - name: Upload NEXORA APK
         uses: actions/upload-artifact@v4
         with:
           name: NEXORA-AI-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: |
+            android/app/build/outputs/apk/debug/app-debug.apk
+            android/app/build/outputs/apk/debug/Nexora-AI-*-android-debug.apk
           if-no-files-found: error
           retention-days: 14
 
@@ -169,17 +183,19 @@ jobs:
         run: |
           set -euo pipefail
           TAG="${GITHUB_REF_NAME}"
-          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APK_DIR="android/app/build/outputs/apk/debug"
+          APK="$APK_DIR/$APK_NAME"
           NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
-          cd android/app/build/outputs/apk/debug
-          sha256sum app-debug.apk > SHA256SUMS-android.txt
+          cd "$APK_DIR"
+          sha256sum "$APK_NAME" > SHA256SUMS-android.txt
+          cat SHA256SUMS-android.txt
           cd "$GITHUB_WORKSPACE"
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
               --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
           fi
           for attempt in $(seq 1 20); do
-            if gh release upload "$TAG" "$APK" "android/app/build/outputs/apk/debug/SHA256SUMS-android.txt" --repo "$GITHUB_REPOSITORY" --clobber; then
+            if gh release upload "$TAG" "$APK" "$APK_DIR/SHA256SUMS-android.txt" --repo "$GITHUB_REPOSITORY" --clobber; then
               exit 0
             fi
             sleep 3
