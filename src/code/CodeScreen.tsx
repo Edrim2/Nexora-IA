@@ -43,7 +43,6 @@ import { planVerification } from "../devintelligence/verificationPlan.ts";
 import { runStaticChecks } from "../devintelligence/staticChecks.ts";
 import { Verifier } from "../devintelligence/Verifier.ts";
 import { runTeamMission, type TeamFileWorkspace } from "../runtime/teamMission.ts";
-import Tools from "../tools/Tools.tsx";
 
 function createVmFilesWorkspace(initial: Record<string, string>): TeamFileWorkspace {
   const known = new Set(Object.keys(initial));
@@ -115,7 +114,7 @@ function readCheckpoint(): MissionCheckpointState | null {
   }
 }
 
-type SideTab = "agent" | "files" | "tests" | "delivery" | "linux" | "diagnostic" | "github" | "settings" | "preview";
+type SideTab = "agent" | "files" | "tests" | "delivery" | "linux" | "diagnostic" | "github" | "preview";
 
 const QUICK_ACTIONS = [
   "explique este arquivo",
@@ -1555,7 +1554,6 @@ export default function CodeScreen() {
             <button className={`code-tab ${sideTab === "linux" ? "active" : ""}`} onClick={() => setSideTab("linux")}>Linux VM</button>
             <button className={`code-tab ${sideTab === "diagnostic" ? "active" : ""}`} onClick={() => setSideTab("diagnostic")}>Diagnóstico</button>
             <button className={`code-tab ${sideTab === "github" ? "active" : ""}`} onClick={() => setSideTab("github")}>GitHub</button>
-            <button className={`code-tab ${sideTab === "settings" ? "active" : ""}`} onClick={() => setSideTab("settings")}>Configurações</button>
           </div>
 
           {sideTab === "agent" && (
@@ -1869,16 +1867,6 @@ export default function CodeScreen() {
               {ghError && <div className="chat-error" role="alert"><b>GitHub</b><span>{ghError}</span></div>}
               {pushResult && <p className="ok-note">{pushResult}</p>}
               {prResult && <p className="ok-note">Pull Request aberto: #{prResult.number} · <a href={prResult.htmlUrl} target="_blank" rel="noopener noreferrer">Ver no GitHub</a></p>}
-            </div>
-          )}
-
-          {sideTab === "settings" && (
-            <div className="code-settings">
-              <div className="panel-head">
-                <b>Configurações</b>
-                <span className="muted small">IA, conexões, memória e dispositivo</span>
-              </div>
-              <Tools />
             </div>
           )}
 

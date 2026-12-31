@@ -146,46 +146,41 @@ const agentTab = [...window.document.querySelectorAll(".code-tab")].find(el => e
 agentTab?.click();
 await new Promise(r => setTimeout(r, 200));
 const codeTabs = [...window.document.querySelectorAll(".code-tab")].map(el => el.textContent?.trim());
-assert(codeTabs.includes("Agente") && codeTabs.includes("Testes") && codeTabs.includes("Entrega") && codeTabs.includes("Configurações"), "abas do Code existem: " + codeTabs.join(","));
+assert(codeTabs.includes("Agente") && codeTabs.includes("Testes") && codeTabs.includes("Entrega"), "abas do Code existem: " + codeTabs.join(","));
+assert(!codeTabs.includes("Configurações"), "Configurações NÃO é aba dentro do Code (tela própria da engrenagem)");
 const maxPill = [...window.document.querySelectorAll(".composer-bar .pill")].find(el => el.textContent?.includes("Máximo"));
 assert(Boolean(maxPill), "preset Máximo visível no composer");
 assert(Boolean(window.document.querySelector(".code-conversation")), "conversa do Code monta");
 assert(Boolean(window.document.querySelector(".composer-bar .pill")), "chips do composer (permissão/modelo) existem");
 assert(Boolean(window.document.querySelector(".composer-bar .send")), "botão enviar do Code existe");
-// role-models não é usado na tela Code unificada
-
-// Verifica aba Configurações dentro do Code (IA, Conexões, Memória, Dispositivo, etc.)
-const settingsTab = [...window.document.querySelectorAll(".code-tab")].find(el => el.textContent?.trim() === "Configurações");
-assert(Boolean(settingsTab), "aba Configurações existe no Code");
-settingsTab.click();
-await new Promise(r => setTimeout(r, 300));
-assert(Boolean(window.document.querySelector(".code-settings")), "tela de Configurações monta no Code");
-assert(Boolean(window.document.querySelector(".provider-option")), "opções de provedor (IA) existem");
-assert(Boolean(window.document.querySelector(".studio-tabs")), "abas de ferramentas (IA, Agentes, Memória, Conexões, etc.) existem");
 
 // O seletor de tokens foi removido do chat.
 const chatNav2 = [...window.document.querySelectorAll(".nav-item")].find(el => el.textContent?.trim() === "Conversar");
 chatNav2.click();
-await new Promise(r => setTimeout(r, 300));
+await new Promise(r => setTimeout(r, 400));
 assert(!window.document.querySelector(".tokens"), "seletor manual de tokens removido");
 
-// Verifica OpenCode badge: ao selecionar OpenCode nas Configurações, o selo deve aparecer no chat
-const codeNav2 = [...window.document.querySelectorAll(".nav-item")].find(el => el.textContent?.trim() === "Code");
-codeNav2.click();
-await new Promise(r => setTimeout(r, 300));
-const settingsTab2 = [...window.document.querySelectorAll(".code-tab")].find(el => el.textContent?.trim() === "Configurações");
-settingsTab2.click();
-await new Promise(r => setTimeout(r, 200));
+// A engrenagem "Configurações" da sidebar abre uma tela PRÓPRIA (não o modo Code).
+const settingsGear = window.document.querySelector(".nav-item.settings");
+assert(Boolean(settingsGear), "engrenagem Configurações existe na sidebar");
+settingsGear.click();
+await new Promise(r => setTimeout(r, 700));
+assert(!window.document.querySelector(".code-screen"), "Code NÃO fica montado ao abrir Configurações");
+assert(Boolean(window.document.querySelector(".tools")), "tela própria de Configurações/Ferramentas monta");
+assert(Boolean(window.document.querySelector(".provider-option")), "opções de provedor (IA) existem");
+assert(Boolean(window.document.querySelector(".studio-tabs")), "abas de ferramentas (IA, Agentes, Memória, Conexões, etc.) existem");
+
+// Seleciona OpenCode na tela de Configurações: campos do servidor aparecem.
 const opencodeOption = [...window.document.querySelectorAll(".provider-option")].find(el => el.textContent?.includes("OpenCode"));
 assert(Boolean(opencodeOption), "opção OpenCode (agente) existe nas Configurações");
 opencodeOption.click();
-await new Promise(r => setTimeout(r, 200));
+await new Promise(r => setTimeout(r, 300));
 assert([...window.document.querySelectorAll(".field")].some(el => el.textContent?.includes("URL do servidor OpenCode")), "campos do OpenCode aparecem");
 
 // Volta ao chat e verifica se o badge APARECE (provider agora é OpenCode)
 const chatNav = [...window.document.querySelectorAll(".nav-item")].find(el => el.textContent?.trim() === "Conversar");
 chatNav.click();
-await new Promise(r => setTimeout(r, 400));
+await new Promise(r => setTimeout(r, 500));
 assert(Boolean(window.document.querySelector(".opencode-badge")), "selo OpenCode APARECE quando provedor é OpenCode");
 assert(window.document.querySelector(".opencode-badge")?.textContent?.includes("OpenCode mode"), "selo tem o texto OpenCode mode");
 

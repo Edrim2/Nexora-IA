@@ -31,6 +31,7 @@ import { APP_VERSION, checkLatestRelease, isNewerVersion } from "./runtime/updat
 import { canInstallNatively, installUpdate } from "./app/updateInstaller.ts";
 
 import CodeScreen from "./code/CodeScreen";
+import Tools from "./tools/Tools.tsx";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
 import { NexoraMark } from "./app/NexoraMark.tsx";
 import { MascotAvatar, NexoraMascot } from "./app/Mascot.tsx";
@@ -49,12 +50,18 @@ import { nexoraRuntime } from "./runtime/Runtime";
 import type { CompatibilityResult } from "./compatibility/CompatibilityTypes";
 import type { DeviceInfo, AppStorageInfo } from "./services/DeviceService";
 
-type Section = "chat" | "code";
+type Section = "chat" | "code" | "settings";
 
 const sections: { id: Section; label: string; icon: typeof Bot }[] = [
   { id: "chat", label: "Conversar", icon: MessageSquare },
   { id: "code", label: "Code", icon: Braces }
 ];
+
+const SECTION_TITLES: Record<Section, string> = {
+  chat: "Conversar",
+  code: "Code",
+  settings: "Configurações"
+};
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
@@ -125,8 +132,7 @@ export default function App() {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
 
-  const title =
-    sections.find(item => item.id === section)?.label ?? "Conversar";
+  const title = SECTION_TITLES[section] ?? "Conversar";
 
   const filteredConversations = useMemo(
     () => searchConversations(conversations, convQuery),
@@ -144,9 +150,15 @@ export default function App() {
   useEffect(() => {
     const handler = (event: Event) => {
       const detail = (event as CustomEvent).detail;
-      const valid: string[] = ["chat", "code"];
-      if (typeof detail === "string" && valid.includes(detail)) {
-        setSection(detail as Section);
+      // "tools" era o nome antigo da tela de Configurações; mantido por compatibilidade.
+      const aliases: Record<string, Section> = {
+        chat: "chat",
+        code: "code",
+        settings: "settings",
+        tools: "settings"
+      };
+      if (typeof detail === "string" && aliases[detail]) {
+        setSection(aliases[detail]);
         setDrawer(false);
       }
     };
@@ -913,8 +925,8 @@ export default function App() {
 
           <button
             className="nav-item settings"
-            onClick={() => setSection("code")}
-            title="Configurações de IA e modo Code"
+            onClick={() => setSection("settings")}
+            title="Configurações de IA, GitHub e ferramentas"
           >
             <Settings2 size={18} />
             <span>Configurações</span>
@@ -980,7 +992,13 @@ export default function App() {
           </div>
         </header>
 
-        {section === "code" ? (
+        {section === "settings" ? (
+          <section className="content studio-content">
+            <ErrorBoundary label="Configurações" resetKey={section}>
+              <Tools />
+            </ErrorBoundary>
+          </section>
+        ) : section === "code" ? (
           <section className="content studio-content code-content">
             <ErrorBoundary label="Code" resetKey={section}>
               <CodeScreen />
@@ -1202,8 +1220,8 @@ export default function App() {
                     </span>
                   </div>
                   {[
-                    { label: "Conectar uma IA", done: aiConfigured, action: () => setSection("code") },
-                    { label: "Conectar o GitHub", done: Boolean(aiSettings.githubToken), action: () => setSection("code") },
+                    { label: "Conectar uma IA", done: aiConfigured, action: () => setSection("settings") },
+                    { label: "Conectar o GitHub", done: Boolean(aiSettings.githubToken), action: () => setSection("settings") },
                     { label: "Fazer sua primeira pergunta", done: conversations.length > 0, action: () => document.querySelector<HTMLTextAreaElement>(".composer textarea")?.focus() }
                   ].map(step => (
                     <div key={step.label} className={`first-step ${step.done ? "done" : ""}`}>
@@ -1534,7 +1552,7 @@ export default function App() {
                 <div className="chat-error" role="status">
                   <b>Provedor de IA não configurado</b>
                   <span>{aiStatusMessage}</span>
-                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setSection("code")}>
+                  <button className="small" style={{ alignSelf: "flex-start", marginTop: 4 }} onClick={() => setSection("settings")}>
                     Configurar agora
                   </button>
                 </div>
