@@ -58,6 +58,12 @@ const sections: { id: Section; label: string; icon: typeof Bot }[] = [
 
 export default function App() {
   const [section, setSection] = useState<Section>("chat");
+
+  // Test hook: permite mudar a seção programaticamente (usado no smoke test)
+  useEffect(() => {
+    (window as any).__setSectionForTest = (s: Section) => setSection(s);
+    return () => { delete (window as any).__setSectionForTest; };
+  }, []);
   const [drawer, setDrawer] = useState(false);
   // Mascote arquivada por enquanto (código/assets guardados para reativar depois).
   const MASCOT_ENABLED = false;

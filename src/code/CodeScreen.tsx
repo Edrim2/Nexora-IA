@@ -43,6 +43,7 @@ import { planVerification } from "../devintelligence/verificationPlan.ts";
 import { runStaticChecks } from "../devintelligence/staticChecks.ts";
 import { Verifier } from "../devintelligence/Verifier.ts";
 import { runTeamMission, type TeamFileWorkspace } from "../runtime/teamMission.ts";
+import Tools from "../tools/Tools.tsx";
 
 function createVmFilesWorkspace(initial: Record<string, string>): TeamFileWorkspace {
   const known = new Set(Object.keys(initial));
@@ -114,7 +115,7 @@ function readCheckpoint(): MissionCheckpointState | null {
   }
 }
 
-type SideTab = "agent" | "files" | "tests" | "delivery" | "linux" | "diagnostic" | "github" | "preview";
+type SideTab = "agent" | "files" | "tests" | "delivery" | "linux" | "diagnostic" | "github" | "settings" | "preview";
 
 const QUICK_ACTIONS = [
   "explique este arquivo",
@@ -1554,6 +1555,7 @@ export default function CodeScreen() {
             <button className={`code-tab ${sideTab === "linux" ? "active" : ""}`} onClick={() => setSideTab("linux")}>Linux VM</button>
             <button className={`code-tab ${sideTab === "diagnostic" ? "active" : ""}`} onClick={() => setSideTab("diagnostic")}>Diagnóstico</button>
             <button className={`code-tab ${sideTab === "github" ? "active" : ""}`} onClick={() => setSideTab("github")}>GitHub</button>
+            <button className={`code-tab ${sideTab === "settings" ? "active" : ""}`} onClick={() => setSideTab("settings")}>Configurações</button>
           </div>
 
           {sideTab === "agent" && (
@@ -1845,7 +1847,7 @@ export default function CodeScreen() {
                 <button disabled={ghBusy || !agentProject || !ghOwner || !ghRepo || !ghMessage.trim()} onClick={agentGhPrepareCommit}>
                   <GitCommit size={13} /> Preparar commit (prévia, sem enviar)
                 </button>
-                {prepared && <button onClick={() => { setPreviewChange(null); setSideTab("preview"); }}><GitCommit size={13} /> Ver diff</button>}
+                {prepared && <button onClick={() => setSideTab("preview")}><GitCommit size={13} /> Ver diff</button>}
               </div>
 
               {prepared && (
@@ -1867,6 +1869,40 @@ export default function CodeScreen() {
               {ghError && <div className="chat-error" role="alert"><b>GitHub</b><span>{ghError}</span></div>}
               {pushResult && <p className="ok-note">{pushResult}</p>}
               {prResult && <p className="ok-note">Pull Request aberto: #{prResult.number} · <a href={prResult.htmlUrl} target="_blank" rel="noopener noreferrer">Ver no GitHub</a></p>}
+            </div>
+          )}
+
+          {sideTab === "settings" && (
+            <div className="code-settings">
+              <div className="panel-head">
+                <b>Configurações</b>
+                <span className="muted small">IA, conexões, memória e dispositivo</span>
+              </div>
+              <Tools />
+            </div>
+          )}
+
+          {sideTab === "preview" && (
+            <div className="panel">
+              <div className="panel-head">
+                <b>Prévia do diff</b>
+                <button className="small" onClick={() => setSideTab("github")}><X size={12} /> Voltar</button>
+              </div>
+              {prepared ? (
+                <>
+                  <p className="muted small">
+                    <b>{prepared.message}</b> · {prepared.files.length} arquivo(s) · {prepared.owner}/{prepared.repo}@{prepared.branch}
+                  </p>
+                  <pre className="diff-view">{prepared.diff || "(sem diferença)"}</pre>
+                </>
+              ) : previewChange ? (
+                <>
+                  <p className="muted small"><code>{previewChange.path}</code> · {previewChange.kind}</p>
+                  <pre className="diff-view">{previewChange.diff || "(sem diferença)"}</pre>
+                </>
+              ) : (
+                <p className="muted small">Nenhum diff preparado. Prepare um commit na aba GitHub para revisar antes de enviar.</p>
+              )}
             </div>
           )}
 
