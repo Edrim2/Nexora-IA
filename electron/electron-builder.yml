@@ -33,14 +33,21 @@ win:
     - target: portable
       arch:
         - x64
+    # Pasta verde: descompactou, clicou no Nexora IA.exe e abriu,
+    # sem instalar nada e sem extração do portable a cada execução.
+    - target: zip
+      arch:
+        - x64
   icon: build/icon.ico
   artifactName: Nexora-IA-${version}-win-${arch}.${ext}
 
 nsis:
-  oneClick: false
+  # Instalador de um clique, por usuário (sem UAC): instala no AppData e abre
+  # o app no fim. Quem quiser pasta/atalho usa o ZIP portátil.
+  oneClick: true
   perMachine: false
   allowElevation: false
-  allowToChangeInstallationDirectory: true
+  runAfterFinish: true
   createDesktopShortcut: true
   createStartMenuShortcut: true
   shortcutName: Nexora IA

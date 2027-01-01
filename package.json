@@ -1,6 +1,6 @@
 {
   "name": "nexora-ai",
-  "version": "1.0.59",
+  "version": "1.0.60",
   "private": true,
   "description": "NEXORA AI — inteligência local, agente de desenvolvimento e execução no dispositivo.",
   "author": "Edrim2",
@@ -42,6 +42,8 @@
   },
   "devDependencies": {
     "@capacitor/cli": "^6.2.0",
+    "@fontsource/dm-sans": "^6.0.2",
+    "@fontsource/space-grotesk": "^6.0.2",
     "@types/node": "^26.6.11",
     "@types/react": "^18.3.18",
     "@types/react-dom": "^18.3.5",

@@ -1,6 +1,15 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
+// Fontes embutidas (woff2 no bundle): o app abre com a tipografia certa
+// sem precisar acessar fonts.googleapis.com na primeira pintura.
+import "@fontsource/dm-sans/400.css";
+import "@fontsource/dm-sans/500.css";
+import "@fontsource/dm-sans/600.css";
+import "@fontsource/dm-sans/700.css";
+import "@fontsource/space-grotesk/500.css";
+import "@fontsource/space-grotesk/600.css";
+import "@fontsource/space-grotesk/700.css";
 import "./style.css";
 import { DialogProvider } from "./app/dialogs.tsx";
 import { ErrorBoundary } from "./app/ErrorBoundary.tsx";
