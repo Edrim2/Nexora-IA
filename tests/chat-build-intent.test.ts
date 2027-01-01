@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { detectAutonomousIntent, looksLikeBuildRequest, slugifyGoal } from "../src/chat/chatIntent.ts";
+import { detectAutonomousIntent, isFreshWebBuildRequest, looksLikeBuildRequest, slugifyGoal } from "../src/chat/chatIntent.ts";
 
 test("pedidos de criação disparam missão", () => {
   for (const message of [
@@ -27,6 +27,28 @@ test("perguntas e outras tarefas não disparam missão", () => {
   ]) {
     assert.equal(looksLikeBuildRequest(message), false, message);
     assert.equal(detectAutonomousIntent(message, true).autonomous, false, message);
+  }
+});
+
+test("isFreshWebBuildRequest separa criação verde de modificação", () => {
+  for (const message of [
+    "Crie um jogo de xadrez em HTML",
+    "crie um jogo da velha completo em html",
+    "faça um site de receitas",
+    "desenvolva um app de tarefas em HTML"
+  ]) {
+    assert.equal(isFreshWebBuildRequest(message), true, message);
+  }
+
+  for (const message of [
+    "crie um jogo de xadrez em HTML e depois adicione timer",
+    "melhore o jogo de xadrez que você criou",
+    "corrija o bug do game.js",
+    "adicione um placar ao meu jogo",
+    "crie um clone de https://github.com/edrim2/nexora-ia",
+    "como faço um jogo em HTML?"
+  ]) {
+    assert.equal(isFreshWebBuildRequest(message), false, message);
   }
 });
 

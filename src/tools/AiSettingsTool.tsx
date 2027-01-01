@@ -433,7 +433,7 @@ export default function AiSettingsTool() {
         {([
           ["chatReserveTokens", "Reserva do chat (tokens)", 256, 2048, 64],
           ["planMaxTokens", "Plano da missão (tokens)", 150, 2000, 50],
-          ["codeMaxTokens", "Passo de código (tokens)", 512, 4096, 256],
+          ["codeMaxTokens", "Passo de código (tokens)", 512, 16000, 256],
           ["reviewMaxTokens", "Revisão da entrega (tokens)", 300, 3000, 100],
           ["contextChars", "Contexto do projeto (caracteres)", 4000, 48000, 2000],
           ["outputChars", "Saída de cada comando (caracteres)", 3000, 24000, 1000]

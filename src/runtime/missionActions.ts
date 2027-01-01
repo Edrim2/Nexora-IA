@@ -13,6 +13,7 @@ export interface DiffHunk {
 export type MissionAction =
   | { tool: "run"; command: string }
   | { tool: "write"; path: string; content: string }
+  | { tool: "append"; path: string; content: string }
   | { tool: "edit"; path: string; search: string; replace: string }
   | { tool: "patch"; path: string; hunks: DiffHunk[] }
   | { tool: "read"; path: string }
@@ -145,6 +146,15 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
     return { action: { tool, path, content: record.content } };
   }
 
+  if (tool === "append") {
+    const pathError = requirePath();
+    if (pathError) return { error: `append: ${pathError}` };
+    if (typeof record.content !== "string") return { error: "append: content (string) obrigatório." };
+    if (!record.content) return { error: "append: content não pode ser vazio." };
+    if (record.content.length > MAX_CONTENT) return { error: "append: conteúdo grande demais." };
+    return { action: { tool, path, content: record.content } };
+  }
+
   if (tool === "edit") {
     const pathError = requirePath();
     if (pathError) return { error: `edit: ${pathError}` };
@@ -188,7 +198,34 @@ function validate(raw: unknown): { action?: MissionAction; error?: string } {
     return { action: { tool, reason: reason.slice(0, 2000) } };
   }
 
-  return { error: `Ferramenta desconhecida: "${tool}". Use run, write, edit, patch, read, done ou blocked.` };
+  return { error: `Ferramenta desconhecida: "${tool}". Use run, write, append, edit, patch, read, done ou blocked.` };
+}
+
+/**
+ * Detecta quando a resposta da IA parece ter sido cortada no limite de tokens
+ * (ação JSON de write incompleta) e devolve uma instrução de recuperação.
+ * Retorna string vazia quando não há sinal de truncamento.
+ */
+export function truncationRecoveryHint(rawAnswer: string): string {
+  const text = (rawAnswer ?? "").trim();
+  if (!text) return "";
+  // Já é JSON completo e válido: nada a sugerir.
+  if (extractJsonObjects(text).length > 0) return "";
+  const mentionsWrite = /"tool"\s*:\s*"(write|append)"/i.test(text) || /\bwrite\s+\S+\.(js|ts|html?|css|json|py|java|kt|md)\b/i.test(text);
+  if (!mentionsWrite) return "";
+  // Chaves/colchetes abertos sem fechamento ou string de conteúdo terminando aberta.
+  const opens = (text.match(/[{[]/g) ?? []).length;
+  const closes = (text.match(/[}\]]/g) ?? []).length;
+  const unbalanced = opens > closes;
+  const openContentString = /"(?:content|replace|search)"\s*:\s*"[^"]*$/.test(text);
+  if (!unbalanced && !openContentString) return "";
+  return [
+    "Sua resposta anterior foi CORTADA antes de completar o arquivo (limite de tokens).",
+    "Recupere assim: 1) use write para a primeira parte do arquivo (até ~3000 chars);",
+    "2) use ações append sucessivas com o restante, cada uma começando exatamente de onde a outra parou;",
+    "3) não repita o conteúdo já enviado; 4) só dê done depois que o arquivo inteiro existir.",
+    'Exemplo: {"tool":"append","path":"game.js","content":"continuação do código..."}'
+  ].join(" ");
 }
 
 export function parseMissionActions(text: string): ParsedActions {

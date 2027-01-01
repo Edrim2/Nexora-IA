@@ -21,7 +21,7 @@ import { extractUrls, fetchPageText, type PageFetcher } from "./webReader.ts";
 import { buildResearchPrompt, parseResearchCommand, readSearxngUrl, runWebResearch, type WebResearchOutcome } from "./chatResearch.ts";
 import type { SearchProvider } from "../research/SearchProvider.ts";
 import { normalizeAssistantText } from "./assistantText.ts";
-import { detectAutonomousIntent, extractRepo, normalizeConversationalCommand } from "./chatIntent.ts";
+import { detectAutonomousIntent, extractRepo, isFreshWebBuildRequest, normalizeConversationalCommand } from "./chatIntent.ts";
 import { linuxVm } from "../studio/linuxVm.ts";
 import { importRepoToVm } from "../runtime/githubWorkspace.ts";
 import { createVmMissionTerminal } from "../runtime/vmMissionTerminal.ts";
@@ -51,7 +51,8 @@ import { createRunnerTerminal } from "../runtime/runnerTerminal.ts";
 import { appFetch } from "../app/capacitorFetch.ts";
 import { DEV_MISSION_POLICY, GitHubConnector, LocalAgentBridgeRunner } from "../devintelligence/index.ts";
 import { addLesson, findLessons, formatLessons, lessonsForScope, loadLessons, saveLessons } from "../runtime/lessons.ts";
-import { runVerifiedMission, type VerifiedFile } from "../runtime/verifiedMission.ts";
+import { runVerifiedMission, type VerifiedFile, type VerifiedMissionOptions, type VerifiedMissionResult } from "../runtime/verifiedMission.ts";
+import { runWebBuildMission } from "../runtime/webBuildMission.ts";
 import { describeToolchain, probeToolchain, resolveDevCoreUrl } from "../runtime/toolchainProbe.ts";
 import { buildMissionContext } from "../runtime/missionContext.ts";
 import { formatExamples, formatRecipes, promoteRecipe, retrieveSimilarExamples } from "../runtime/experience.ts";
@@ -629,9 +630,42 @@ export async function runChatTurn(
         : await linuxVm.pullFromVm().catch(() => files ?? {});
       const contextFiles = Object.keys(workspaceFiles).length > 0 ? workspaceFiles : files ?? {};
 
+      const missionWorkspace = devCoreWorkspace ?? {
+        read: (path: string) => linuxVm.readWorkspaceFile(path),
+        write: async (path: string, content: string) => { await linuxVm.writeWorkspaceFile(path, content); }
+      };
+
+      // Chamadas de IA da missão com fallback de teto: alguns provedores
+      // rejeitam max_tokens alto; reduzimos uma vez em vez de abortar.
+      const generateMissionAi = async (
+        prompt: string,
+        missionOptions?: { role?: "plan" | "coder"; systemPrompt?: string; maxTokens?: number }
+      ) => {
+        const role = missionOptions?.role ?? "coder";
+        const history = options.history.map(({ role: messageRole, content }) => ({ role: messageRole, content }));
+        const call = (maxTokens?: number) => generateForRole(
+          core ?? getAiCore(), settings, role, prompt,
+          { history, signal: options.signal, maxTokens, systemPrompt: missionOptions?.systemPrompt }
+        );
+        try {
+          return await call(missionOptions?.maxTokens);
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (missionOptions?.maxTokens && missionOptions.maxTokens > 4096 &&
+              /max[_ ]?tokens|context length|too many tokens|token limit/i.test(message)) {
+            return await call(4096);
+          }
+          throw error;
+        }
+      };
+
+      // Pedido verde de jogo/app/site em HTML: construtor web direto (arquivo
+      // único + continuação + reparo), bem mais rápido que o loop de terminal.
+      const freshWebBuild = !repo && isFreshWebBuildRequest(goal);
+
       // Motor único de missão verificada: execução, assets, estática,
       // verificação real (Dev Core), revisão por IA e auto-correção.
-      const verified = await runVerifiedMission({
+      const verifiedOptions: VerifiedMissionOptions = {
         goal,
         maxRounds: 3,
         baseFiles: files ?? {},
@@ -674,24 +708,13 @@ export async function runChatTurn(
                 source: "chat"
               }));
             },
-            workspace: devCoreWorkspace ?? {
-              read: path => linuxVm.readWorkspaceFile(path),
-              write: async (path, content) => { await linuxVm.writeWorkspaceFile(path, content); }
-            },
+            workspace: missionWorkspace,
             onEvent: event => {
               options.onProgress?.(event);
               missionEvents.push(event);
             },
             ai: {
-              generate: async (prompt, missionOptions) => generateForRole(
-                core ?? getAiCore(), settings, missionOptions?.role ?? "coder", prompt,
-                {
-                  history: options.history.map(({ role, content }) => ({ role, content })),
-                  signal: options.signal,
-                  maxTokens: missionOptions?.maxTokens,
-                  systemPrompt: missionOptions?.systemPrompt
-                }
-              )
+              generate: (prompt, missionOptions) => generateMissionAi(prompt, missionOptions)
             },
             terminal: devCoreTarget
               ? createRunnerTerminal(
@@ -711,18 +734,56 @@ export async function runChatTurn(
         },
         collectFiles: async () => {
           const collected = new Map<string, VerifiedFile>();
-          for (const filePath of filesFromMissionSteps(lastResult?.steps ?? [])) {
-            try {
-              const content = devCoreWorkspace
-                ? await devCoreWorkspace.read(filePath)
-                : await linuxVm.readWorkspaceFile(filePath);
-              if (content.length > 200_000) continue;
+          const addFile = (filePath: string, content: string) => {
+            if (!filePath || content.length > 200_000) return;
+            if (/(^|\/)(node_modules|\.git|dist|build|\.gradle|__pycache__|\.next|coverage)(\/|$)/.test(filePath)) return;
+            if (/\.(apk|aab|jar|class|dex|png|jpe?g|gif|webp|ico|woff2?|ttf|otf|mp4|mp3|zip|tar|gz)$/i.test(filePath)) return;
+            if (!collected.has(filePath)) {
               collected.set(filePath, { path: filePath, content, kind: fileKind(filePath) });
-            } catch {
-              // arquivo removido ou binário
+            }
+          };
+
+          // 1) Arquivos citados em passos de escrita/edição (prioridade).
+          const stepPaths = filesFromMissionSteps(lastResult?.steps ?? []);
+
+          // 2) Workspace inteiro no final: garante arquivos criados em rounds
+          //    anteriores (ex.: game.js) que não foram tocados na última rodada.
+          let pulled: Record<string, string> = {};
+          try {
+            pulled = devCoreWorkspace
+              ? await devCoreWorkspace.pullFiles()
+              : await linuxVm.pullFromVm();
+          } catch {
+            pulled = {};
+          }
+
+          for (const filePath of stepPaths) {
+            if (pulled[filePath] !== undefined) {
+              addFile(filePath, pulled[filePath]);
+            } else {
+              try {
+                const content = devCoreWorkspace
+                  ? await devCoreWorkspace.read(filePath)
+                  : await linuxVm.readWorkspaceFile(filePath);
+                addFile(filePath, content);
+              } catch {
+                // arquivo removido ou binário
+              }
             }
           }
-          delivered = [...collected.values()];
+
+          // Snapshot do início: repositório importado OU estado pré-missão da VM.
+          // Assim arquivos antigos de outras conversas (workspace persistente)
+          // não viram entrega, mas tudo que a missão criou/alterou é coletado.
+          const baseline = files ?? workspaceFiles;
+          for (const [filePath, content] of Object.entries(pulled)) {
+            if (collected.has(filePath)) continue;
+            if (baseline[filePath] === content) continue;
+            addFile(filePath, content);
+            if (collected.size >= 40) break;
+          }
+
+          delivered = [...collected.values()].slice(0, 40);
           return delivered;
         },
         verify: devCoreWorkspace ? async () => {
@@ -736,7 +797,30 @@ export async function runChatTurn(
             systemPrompt: "Você é a NEXORA revisando uma entrega de código. Seja objetiva e não invente problemas."
           }
         )
-      });
+      };
+
+      let verified: VerifiedMissionResult;
+      if (freshWebBuild) {
+        try {
+          verified = await runWebBuildMission({
+            goal,
+            workspace: missionWorkspace,
+            shouldStop: () => options.signal?.aborted === true,
+            onEvent: event => {
+              options.onProgress?.(event);
+              missionEvents.push(event);
+            },
+            ai: { generate: (prompt, missionOptions) => generateMissionAi(prompt, missionOptions) }
+          });
+          delivered = verified.files;
+        } catch (directError) {
+          const message = directError instanceof Error ? directError.message : String(directError);
+          lines.push(`[build direto] falha (${message}); executando missão completa no terminal.`);
+          verified = await runVerifiedMission(verifiedOptions);
+        }
+      } else {
+        verified = await runVerifiedMission(verifiedOptions);
+      }
 
       const result = verified.result;
 

@@ -245,7 +245,8 @@ interface WorkerContext {
 
 const WORKER_PROTOCOL = [
   "Você trabalha em um workspace real e responde SOMENTE com ações em JSON, uma ou mais por resposta.",
-  'Ferramentas: {"tool":"read","path":"..."} · {"tool":"write","path":"...","content":"..."} · {"tool":"edit","path":"...","search":"trecho único","replace":"novo"} · {"tool":"run","command":"..."} · {"tool":"done","summary":"..."} · {"tool":"blocked","reason":"..."}',
+  'Ferramentas: {"tool":"read","path":"..."} · {"tool":"write","path":"...","content":"..."} · {"tool":"append","path":"...","content":"continuação"} · {"tool":"edit","path":"...","search":"trecho único","replace":"novo"} · {"tool":"run","command":"..."} · {"tool":"done","summary":"..."} · {"tool":"blocked","reason":"..."}',
+  "Arquivo grande: escreva a primeira parte com write e complete com append (sem repetir o que já foi enviado).",
   "Use caminhos relativos ao workspace. edit exige que o trecho exista uma única vez.",
   "Sempre leia o arquivo antes de editá-lo e inclua contexto suficiente para o trecho ser único.",
   'Exemplo: [{"tool":"read","path":"src/a.ts"},{"tool":"edit","path":"src/a.ts","search":"const a = 1","replace":"const a = 2"},{"tool":"done","summary":"ajustei a constante"}]',
@@ -328,7 +329,7 @@ async function runWorker(context: WorkerContext): Promise<WorkerResult> {
         return { status: "blocked", summary: action.reason, actions: actionsRun };
       }
 
-      const changesFile = action.tool === "write" || action.tool === "edit";
+      const changesFile = action.tool === "write" || action.tool === "append" || action.tool === "edit" || action.tool === "patch";
       if (changesFile) {
         await context.captureBefore?.(action);
         if (context.approve) {
@@ -358,6 +359,7 @@ function describeAction(action: MissionAction): string {
   switch (action.tool) {
     case "run": return `run ${action.command}`;
     case "write": return `write ${action.path} (${action.content.length} chars)`;
+    case "append": return `append ${action.path} (+${action.content.length} chars)`;
     case "edit": return `edit ${action.path}`;
     case "patch": return `patch ${action.path} (${action.hunks.length} hunk(s))`;
     case "read": return `read ${action.path}`;
@@ -409,6 +411,11 @@ async function executeAction(context: WorkerContext, action: MissionAction): Pro
     if (action.tool === "write") {
       await context.files.write(action.path, action.content);
       return `arquivo escrito (${action.content.length} chars).`;
+    }
+    if (action.tool === "append") {
+      const previous = await context.files.read(action.path).catch(() => "");
+      await context.files.write(action.path, previous + action.content);
+      return `conteúdo anexado (+${action.content.length} chars, total ${previous.length + action.content.length}).`;
     }
     if (action.tool === "edit") {
       const before = await context.files.read(action.path);
@@ -512,14 +519,14 @@ export async function runTeamMission(options: TeamMissionOptions): Promise<TeamM
       shouldStop: options.shouldStop,
       onEvent: emit,
       captureBefore: async action => {
-        if (action.tool !== "write" && action.tool !== "edit") return;
+        if (action.tool !== "write" && action.tool !== "append" && action.tool !== "edit" && action.tool !== "patch") return;
         if (diffs.has(action.path)) return;
         let before: string | null = null;
         try { before = await options.files.read(action.path); } catch { before = null; }
         diffs.set(action.path, { before, after: before ?? "" });
       },
       captureAfter: async action => {
-        if (action.tool !== "write" && action.tool !== "edit") return;
+        if (action.tool !== "write" && action.tool !== "append" && action.tool !== "edit" && action.tool !== "patch") return;
         try {
           const after = await options.files.read(action.path);
           diffs.set(action.path, { before: diffs.get(action.path)?.before ?? null, after });

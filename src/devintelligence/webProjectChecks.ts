@@ -50,6 +50,57 @@ export function checkJavaScriptSyntax(path: string, content: string): CheckFindi
   }
 }
 
+const INLINE_SCRIPT = /<script\b([^>]*)>([\s\S]*?)<\/script>/gi;
+
+/**
+ * Valida scripts JavaScript INLINE dentro de HTML (o caso do index.html
+ * autocontido). Scripts com src= são checados como arquivo .js separado;
+ * tipos não-JS (JSON, templates) são ignorados.
+ */
+export function checkInlineScripts(htmlPath: string, html: string): CheckFinding[] {
+  const findings: CheckFinding[] = [];
+  if (!/\.html?$/i.test(htmlPath) || !html) return findings;
+
+  for (const match of html.matchAll(INLINE_SCRIPT)) {
+    const attrs = match[1] ?? "";
+    const code = match[2] ?? "";
+    if (/\bsrc\s*=/i.test(attrs)) continue;
+    const typeMatch = attrs.match(/\btype\s*=\s*["']?([^"'\s>]+)/i);
+    const type = (typeMatch?.[1] ?? "").toLowerCase();
+    if (type && !/javascript|ecmascript|module/i.test(type)) continue;
+    if (!code.trim() || code.length > MAX_PARSE_CHARS) continue;
+    // Mesmas exclusões do checador de .js: ESM/TS/JSX não são parseáveis aqui.
+    if (/^\s*(import\s+[\w*{]|export\s+(default|const|let|var|function|class|\{))/m.test(code)) continue;
+    if (/\b(interface|type)\s+\w+\s*[={<]|:\s*(string|number|boolean)\b/.test(code)) continue;
+
+    // Linha de abertura da tag <script>; a primeira linha de código é a
+    // seguinte. Motores JS nem sempre expõem a linha exata do erro de parse
+    // (o Node, por exemplo, não traz), então citamos o início do bloco.
+    const openTagEnd = (match.index ?? 0) + match[0].indexOf(">") + 1;
+    const tagLine = html.slice(0, openTagEnd).split("\n").length;
+    const firstCodeLine = tagLine + 1;
+
+    try {
+      // eslint-disable-next-line no-new-func
+      new Function(code);
+    } catch (error) {
+      const raw = error instanceof Error ? error.message : String(error);
+      const messageLine = raw.match(/:(\d+)\b/)?.[1];
+      const relative = Number(messageLine ?? 0);
+      const line = Number.isFinite(relative) && relative >= 1 && /:\d+/.test(raw)
+        ? tagLine + Math.max(0, relative - 2)
+        : firstCodeLine;
+      findings.push({
+        path: htmlPath,
+        line: Math.max(1, line),
+        severity: "error",
+        message: `Erro de sintaxe no script inline: ${raw.replace(/\s*\(?\d+:\d+\)?\s*$/, "")}`
+      });
+    }
+  }
+  return findings;
+}
+
 /** Referências locais de HTML (CSS/JS) que não existem no conjunto de arquivos. */
 export function checkHtmlReferences(files: Record<string, string>): CheckFinding[] {
   const findings: CheckFinding[] = [];
@@ -78,6 +129,7 @@ export function runWebProjectChecks(files: Record<string, string>): CheckFinding
   const findings: CheckFinding[] = [];
   for (const [path, content] of Object.entries(files)) {
     findings.push(...checkJavaScriptSyntax(path, content));
+    findings.push(...checkInlineScripts(path, content));
   }
   findings.push(...checkHtmlReferences(files));
 

@@ -1,5 +1,5 @@
 import type { AutonomyConfig } from "./autonomy.ts";
-import { applyDiff, applyEdit, isSafeRepoPath, parseMissionActions, type MissionAction } from "./missionActions.ts";
+import { applyDiff, applyEdit, isSafeRepoPath, parseMissionActions, truncationRecoveryHint, type MissionAction } from "./missionActions.ts";
 import { errorSignature } from "./lessons.ts";
 import { compressToolOutput } from "./outputCompressor.ts";
 import { webProjectIssueLines } from "../devintelligence/webProjectChecks.ts";
@@ -171,6 +171,7 @@ function describeAction(action: MissionAction): string {
   switch (action.tool) {
     case "run": return `run ${action.command}`;
     case "write": return `write ${action.path} (${action.content.length} chars)`;
+    case "append": return `append ${action.path} (+${action.content.length} chars)`;
     case "edit": return `edit ${action.path}`;
     case "patch": return `patch ${action.path} (${action.hunks.length} hunk(s))`;
     case "read": return `read ${action.path}`;
@@ -247,12 +248,14 @@ async function quickWorkspaceSanity(workspace: NonNullable<MissionOptions["works
 const FILE_TOOLS_PROMPT = [
   "Você também tem ferramentas de arquivo e pode responder com JSON em vez de shell:",
   '{"tool":"write","path":"src/a.ts","content":"arquivo completo"},',
+  '{"tool":"append","path":"src/a.ts","content":"continuação do arquivo"},',
   '{"tool":"edit","path":"src/a.ts","search":"trecho único","replace":"novo"},',
   '{"tool":"patch","path":"src/a.ts","hunks":[{"search":"trecho único","replace":"novo"}]},',
   '{"tool":"read","path":"src/a.ts"},',
   '{"tool":"run","command":"ls"},',
   '{"tool":"done","summary":"..."}.',
-  "Para criar arquivos novos use write. Para alterar arquivos existentes use patch (vários hunks) ou edit,",
+  "Para criar arquivos novos use write. Se o arquivo for grande e a resposta puder cortar, escreva a primeira parte com write e complete com várias ações append (cada uma continua exatamente do final, sem repetir).",
+  "Para alterar arquivos existentes use patch (vários hunks) ou edit,",
   "ou blocos <<<<<<< SEARCH / ======= / >>>>>>> REPLACE dentro de write - nunca reescreva um arquivo grande só para mudar uma parte.",
   "Use run para comandos."
 ].join(" ");
@@ -278,6 +281,7 @@ const MISSION_SYSTEM_PROMPT = [
   "'Minecraft' → grade de blocos, mineração/colocação, inventário, gravidade (SEM arma a menos que seja pedido);",
   "'puzzle' → regras, jogadas válidas, vitória/derrota. Tudo em HTML/CSS/JS puro.",
   "'xadrez/damas/jogo da velha' → implemente TODAS as regras (movimento de cada peça, turno, capturas, xeque/xeque-mate/empate, reinício); não basta mover a peça clicada para qualquer casa.",
+  "Para jogo/site/app verde (workspace sem package.json/projeto existente), prefira UM ÚNICO index.html com CSS e JavaScript inline: é mais rápido e não corre risco de arquivo referenciado faltando. Só separe em arquivos (styles.css, game.js) quando o projeto já tiver estrutura ou quando o arquivo ficar grande demais — e nesse caso crie TODOS antes de dar DONE.",
   "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
   "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
@@ -311,6 +315,7 @@ const DEV_CORE_SYSTEM_PROMPT = [
   "'Minecraft' → grade de blocos, mineração/colocação, inventário, gravidade (SEM arma a menos que seja pedido);",
   "'plataforma' → gravidade, salto, plataformas, moedas e pontuação.",
   "'xadrez/damas/jogo da velha' → implemente TODAS as regras (movimento de cada peça, turno, capturas, xeque/xeque-mate/empate, reinício); não basta mover a peça clicada para qualquer casa.",
+  "Para jogo/site/app verde (workspace sem package.json/projeto existente), prefira UM ÚNICO index.html com CSS e JavaScript inline: é mais rápido e não corre risco de arquivo referenciado faltando. Só separe em arquivos (styles.css, game.js) quando o projeto já tiver estrutura ou quando o arquivo ficar grande demais — e nesse caso crie TODOS antes de dar DONE.",
   "Se um arquivo referencia outros (index.html chama styles.css e game.js), TODOS precisam ser criados.",
   "Um jogo só está pronto quando tem: tela de início, controles, objetivo, inimigos/obstáculos, pontuação, fim de jogo e reinício, com o CSS aplicado.",
   "Evite depender de CDN externo: prefira HTML/CSS/JS puro que funcione offline no preview do app.",
@@ -427,9 +432,19 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     const hintBlock = hints.length > 0
       ? `\n\nDicas de experiências anteriores:\n${hints.slice(-4).join("\n")}`
       : "";
+    // O modelo não recebe o histórico da conversa do terminal; sem um resumo
+    // dos passos recentes ele perde o fio de quais arquivos já criou.
+    const recentSteps = steps.slice(-8);
+    const historyBlock = recentSteps.length > 0
+      ? "\n\nPassos recentes (não repita o que já foi feito):\n" +
+        recentSteps.map(item => {
+          const outcome = (item.error || item.output || "").replace(/\s+/g, " ").slice(0, 220);
+          return `- ${item.command.slice(0, 160)} → ${outcome}`;
+        }).join("\n")
+      : "";
     const prompt = (lastOutput
-      ? `Objetivo: ${goal}${planBlock}\n\nSaída do último comando:\n${compressToolOutput(lastOutput, options.outputMaxChars ?? 12000)}\n\nQual é o próximo passo?`
-      : `Objetivo: ${goal}${planBlock}${contextBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`) + hintBlock;
+      ? `Objetivo: ${goal}${planBlock}${historyBlock}\n\nSaída do último comando:\n${compressToolOutput(lastOutput, options.outputMaxChars ?? 12000)}\n\nQual é o próximo passo?`
+      : `Objetivo: ${goal}${planBlock}${contextBlock}${historyBlock}\n\nArquivos do projeto ficam em /workspace. Qual é o primeiro passo?`) + hintBlock;
 
     let answer = "";
     try {
@@ -448,7 +463,9 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
     const actionResult = parseMissionActions(answer);
     const invalidJson = actionResult.errors.some(error => !error.startsWith("Nenhuma ação JSON"));
     if (actionResult.actions.length === 0 && invalidJson) {
-      const message = actionResult.errors.slice(0, 3).join(" ");
+      const baseMessage = actionResult.errors.slice(0, 3).join(" ");
+      const truncHint = truncationRecoveryHint(answer);
+      const message = truncHint ? `${baseMessage}\n\n${truncHint}` : baseMessage;
       const step = steps.length + 1;
       steps.push({ step, command: "(formato inválido)", output: "", error: message });
       emit({ type: "error", text: message, step });
@@ -506,6 +523,10 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
             } else if (action.tool === "write") {
               await options.workspace.write(action.path, action.content);
               output = `arquivo escrito (${action.content.length} chars).`;
+            } else if (action.tool === "append") {
+              const previous = await options.workspace.read(action.path).catch(() => "");
+              await options.workspace.write(action.path, previous + action.content);
+              output = `conteúdo anexado em ${action.path} (+${action.content.length} chars, total ${previous.length + action.content.length}).`;
             } else if (action.tool === "edit") {
               const before = await options.workspace.read(action.path);
               const edited = applyEdit(before, action.search, action.replace);
@@ -517,7 +538,7 @@ export async function runMission(options: MissionOptions): Promise<MissionResult
               if (!patched.ok) error = patched.error;
               else { await options.workspace.write(action.path, patched.content); output = `patch aplicado (${action.hunks.length} hunk(s)).`; }
             }
-            if (!error && options.verifyEdit && (action.tool === "write" || action.tool === "edit" || action.tool === "patch")) {
+            if (!error && options.verifyEdit && (action.tool === "write" || action.tool === "append" || action.tool === "edit" || action.tool === "patch")) {
               try {
                 const check = compressToolOutput(await options.verifyEdit(action.path), 3000);
                 if (check.trim()) output += `\n\nVerificação após edição:\n${check}`;

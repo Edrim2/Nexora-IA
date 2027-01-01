@@ -6,7 +6,8 @@ import {
   extractJsonObjects,
   isSafeRepoPath,
   normalizeActionPath,
-  parseMissionActions
+  parseMissionActions,
+  truncationRecoveryHint
 } from "../src/runtime/missionActions.ts";
 
 test("isSafeRepoPath aceita caminho relativo e recusa travessia/absoluto", () => {
@@ -53,6 +54,31 @@ test("parseMissionActions sem JSON devolve erro honesto", () => {
   const parsed = parseMissionActions("vou criar o arquivo agora");
   assert.deepEqual(parsed.actions, []);
   assert.match(parsed.errors[0], /Nenhuma ação JSON/);
+});
+
+test("parseMissionActions aceita append com conteúdo", () => {
+  const parsed = parseMissionActions(
+    JSON.stringify({ tool: "append", path: "game.js", content: "mais código" })
+  );
+  assert.equal(parsed.errors.length, 0);
+  assert.deepEqual(parsed.actions[0], { tool: "append", path: "game.js", content: "mais código" });
+
+  const missing = parseMissionActions(JSON.stringify({ tool: "append", path: "game.js" }));
+  assert.equal(missing.actions.length, 0);
+  assert.match(missing.errors[0], /content/);
+});
+
+test("truncationRecoveryHint sugere write+append para JSON cortado", () => {
+  const cut = 'Aqui vai:\n{"tool":"write","path":"game.js","content":"function x() { const board = [';
+  const hint = truncationRecoveryHint(cut);
+  assert.match(hint, /append/);
+  assert.match(hint, /CORTADA/);
+
+  // JSON completo não sugere nada.
+  const complete = JSON.stringify({ tool: "write", path: "a.js", content: "x" });
+  assert.equal(truncationRecoveryHint(complete), "");
+  // Texto sem ação de arquivo não sugere nada.
+  assert.equal(truncationRecoveryHint("vou pensar no problema"), "");
 });
 
 test("applyEdit exige ocorrência única", () => {

@@ -21,7 +21,9 @@ export interface TokenBudgets {
 
 export const TOKEN_BUDGET_DEFAULTS: TokenBudgets = {
   planMaxTokens: 800,
-  codeMaxTokens: 4096,
+  // Jogos/apps completos precisam de passos maiores; a continuação automática
+  // do construtor web e do loop de ações cobre respostas ainda maiores.
+  codeMaxTokens: 8192,
   reviewMaxTokens: 1536,
   chatReserveTokens: 1024,
   contextChars: 24000,
@@ -30,7 +32,7 @@ export const TOKEN_BUDGET_DEFAULTS: TokenBudgets = {
 
 const LIMITS: Record<keyof TokenBudgets, [number, number]> = {
   planMaxTokens: [150, 2000],
-  codeMaxTokens: [512, 4096],
+  codeMaxTokens: [512, 16000],
   reviewMaxTokens: [300, 3000],
   chatReserveTokens: [256, 2048],
   contextChars: [4000, 48000],

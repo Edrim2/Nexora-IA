@@ -31,6 +31,22 @@ export function looksLikeBuildRequest(message: string): boolean {
   return CREATE_VERB.test(text) && BUILD_OBJECT.test(text);
 }
 
+/**
+ * Pedido de criação VERDE (do zero) de jogo/app/site em HTML, sem repositório
+ * e sem linguagem de modificação de algo existente. Nesses casos o chat usa o
+ * construtor web direto (arquivo único + continuação) em vez do loop de terminal.
+ */
+const MODIFICATION_WORDS = /\b(modific\w*|alter\w*|ajust\w*|corrig\w*|consert\w*|arrum\w*|adicione?|adiciona|remova?|tire|atualiz\w*|melhor\w*|refator\w*|continue|prossiga|no seu|no jogo anterior|no app anterior|existente|atual|mesmo jogo|mesmo app)\b/i;
+const WEB_TARGET = /\b(html|p[aá]gina web|site|website|jogo|game|app|aplicativo|landing|dashboard|calculadora|ferramenta|canvas|navegador)\b/i;
+
+export function isFreshWebBuildRequest(message: string): boolean {
+  const text = (message ?? "").trim();
+  if (!looksLikeBuildRequest(text)) return false;
+  if (REPO_URL.test(text)) return false;
+  if (MODIFICATION_WORDS.test(text)) return false;
+  return WEB_TARGET.test(text);
+}
+
 /** Nome de pasta seguro a partir do objetivo. */
 export function slugifyGoal(goal: string): string {
   return goal

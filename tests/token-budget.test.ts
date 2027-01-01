@@ -14,7 +14,7 @@ test("normalizeTokenBudgets aplica limites e preserva padrões", () => {
     outputChars: 500
   });
   assert.equal(clamped.planMaxTokens, 150);
-  assert.equal(clamped.codeMaxTokens, 4096);
+  assert.equal(clamped.codeMaxTokens, 16000);
   assert.equal(clamped.contextChars, 12000);
   assert.equal(clamped.outputChars, 3000);
 });
