@@ -741,3 +741,16 @@ button:disabled{opacity:.6}
 .build-cta-actions .tiny{width:28px;height:28px;display:grid;place-items:center;border:1px solid #2a3742;border-radius:8px;background:#11171d;color:#93a1af}
 .build-cta-actions .tiny:hover{color:#eef3f7;border-color:#3a4a58}
 @media(max-width:680px){.build-cta{padding:10px 12px;gap:10px}.build-cta-actions{width:100%}.build-cta-actions .primary{flex:1}}
+
+/* ===== V1.0.59: painel de código gerado ao vivo + timer ===== */
+.live-timer{margin-left:7px;color:var(--muted);font-weight:500;font-size:9.5px;letter-spacing:.04em;font-variant-numeric:tabular-nums}
+.live-code-panel{margin:8px 0 4px;border:1px solid var(--line2);border-radius:12px;overflow:hidden;background:#070b10;box-shadow:inset 0 1px 0 rgba(255,255,255,.03)}
+.live-code-head{display:flex;align-items:center;gap:7px;padding:7px 10px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,rgba(124,247,212,.07),rgba(124,247,212,.02));color:var(--accent);font-family:'Space Grotesk',sans-serif}
+.live-code-head b{font-size:10.5px;font-weight:600;max-width:170px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.live-code-head svg{flex-shrink:0}
+.live-code-meta{margin-left:auto;color:var(--muted);font-family:'DM Sans',sans-serif;font-size:9px;letter-spacing:.03em;white-space:nowrap}
+.live-code-dot{width:7px;height:7px;border-radius:50%;background:var(--accent);box-shadow:0 0 0 0 rgba(124,247,212,.55);animation:livePulse 1.2s ease-out infinite;flex-shrink:0}
+@keyframes livePulse{0%{box-shadow:0 0 0 0 rgba(124,247,212,.5)}70%{box-shadow:0 0 0 6px rgba(124,247,212,0)}100%{box-shadow:0 0 0 0 rgba(124,247,212,0)}}
+.live-code-body{margin:0;padding:10px 12px;max-height:230px;overflow:auto;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:10px;line-height:1.55;color:#c9e7dd;white-space:pre;tab-size:2;scrollbar-width:thin}
+.live-code-body .stream-caret{display:inline-block;margin-left:1px}
+@media(max-width:680px){.live-code-body{max-height:190px;font-size:9.5px}.live-code-head b{max-width:130px}}

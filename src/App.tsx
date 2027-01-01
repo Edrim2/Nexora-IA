@@ -45,6 +45,7 @@ import {
 import CollapsibleMessage from "./app/CollapsibleMessage.tsx";
 import CopyButton from "./app/CopyButton.tsx";
 import FilePreview from "./app/FilePreview.tsx";
+import { LiveCodePanel, LiveTimer } from "./app/LiveProgress.tsx";
 import { fileName, fileLabel, formatBytes } from "./runtime/fileKind.ts";
 import type { MissionEvent } from "./runtime/MissionRunner.ts";
 
@@ -104,6 +105,8 @@ export default function App() {
   const [storageWarning, setStorageWarning] = useState("");
   const [previewFile, setPreviewFile] = useState<{ path: string; content: string } | null>(null);
   const [streamingText, setStreamingText] = useState("");
+  const [liveCode, setLiveCode] = useState<{ file: string; text: string } | null>(null);
+  const [busySince, setBusySince] = useState<number | null>(null);
   const [previewFiles, setPreviewFiles] = useState<Array<{ path: string; content: string }>>([]);
   const backupInputRef = useRef<HTMLInputElement | null>(null);
   const [attachments, setAttachments] = useState<Array<{ name: string; content: string }>>([]);
@@ -415,6 +418,8 @@ export default function App() {
     setMascotReaction(null);
     setMissionLog([]);
     setStreamingText("");
+    setLiveCode(null);
+    setBusySince(Date.now());
     setLiveEvents([]);
     setPermissionRequest(null);
     setLoading(true);
@@ -428,7 +433,19 @@ export default function App() {
           maxTokens: autoMaxTokens,
           attachments: files,
           images: images.length > 0 ? images : undefined,
-          onProgress: event => setMissionLog(previous => [...previous, event]),
+          onProgress: event => {
+            if (event.type === "code") {
+              const file = event.file ?? "arquivo";
+              setLiveCode(previous => {
+                if (event.reset || !previous || previous.file !== file) {
+                  return { file, text: event.text ?? "" };
+                }
+                return { file, text: previous.text + (event.text ?? "") };
+              });
+              return;
+            }
+            setMissionLog(previous => [...previous, event]);
+          },
           onEngineEvent: (event: GenerateEvent) => setLiveEvents(previous => [...previous.slice(-11), event.text]),
           onToken: (delta: string) => setStreamingText(previous => previous + delta),
           requestPermission: (request: PermissionRequestView) => new Promise<PermissionDecision>(resolve => {
@@ -479,6 +496,8 @@ export default function App() {
 
       setError(message);
     } finally {
+      setBusySince(null);
+      setLiveCode(null);
       if (abortRef.current === controller) {
         abortRef.current = null;
         setStreamingText("");
@@ -1138,19 +1157,23 @@ export default function App() {
                       </div>
 
                       <div className="message-bubble">
-                        <div className="message-meta">NEXORA</div>
+                        <div className="message-meta">
+                          NEXORA
+                          {busySince && <LiveTimer since={busySince} />}
+                        </div>
                         {streamingText ? (
                           <div className="message-text streaming-text">
                             {streamingText}
                             <span className="stream-caret" aria-hidden="true" />
                           </div>
-                        ) : (
+                        ) : liveCode ? null : (
                           <div className="typing-indicator">
                             <span />
                             <span />
                             <span />
                           </div>
                         )}
+                        {liveCode && <LiveCodePanel file={liveCode.file} text={liveCode.text} />}
                         {missionLog.length > 0 && (
                           <div className="mission-log">
                             {missionLog.map((event, index) => (

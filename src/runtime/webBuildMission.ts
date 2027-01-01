@@ -23,13 +23,15 @@ import {
 } from "../devintelligence/webProjectChecks.ts";
 import { htmlAssetStatus } from "./htmlPreview.ts";
 import { fileKind } from "./fileKind.ts";
-import type { MissionResult, MissionStep } from "./MissionRunner.ts";
+import type { MissionEvent, MissionResult, MissionStep } from "./MissionRunner.ts";
 import type { VerifiedFile, VerifiedMissionResult } from "./verifiedMission.ts";
 
 export interface WebBuildAi {
   generate(prompt: string, options?: {
     systemPrompt?: string;
     maxTokens?: number;
+    /** Trechos do código sendo gerado (streaming ao vivo). */
+    onToken?: (delta: string) => void;
   }): Promise<string>;
 }
 
@@ -38,11 +40,8 @@ export interface WebBuildWorkspace {
   write(path: string, content: string): Promise<void>;
 }
 
-export interface WebBuildEvent {
-  type: "plan" | "thought" | "command" | "output" | "error" | "done";
-  text: string;
-  step?: number;
-}
+/** Eventos da construção; inclui "code" para streaming de código ao vivo. */
+export type WebBuildEvent = MissionEvent;
 
 export interface WebBuildOptions {
   goal: string;
@@ -215,16 +214,54 @@ async function generateRobust(
   ai: WebBuildAi,
   prompt: string,
   systemPrompt: string,
-  maxTokens: number
+  maxTokens: number,
+  onToken?: (delta: string) => void
 ): Promise<string> {
   try {
-    return await ai.generate(prompt, { systemPrompt, maxTokens });
+    return await ai.generate(prompt, { systemPrompt, maxTokens, onToken });
   } catch (error) {
     if (maxTokens > SAFE_TOKENS && isTokenLimitError(error)) {
-      return await ai.generate(prompt, { systemPrompt, maxTokens: SAFE_TOKENS });
+      return await ai.generate(prompt, { systemPrompt, maxTokens: SAFE_TOKENS, onToken });
     }
     throw error;
   }
+}
+
+/**
+ * Encaminha os tokens do código gerado para a UI em lotes (throttle), para o
+ * painel de código ao vivo não ser inundado por evento por token.
+ */
+function createCodeStream(emit: (event: WebBuildEvent) => void) {
+  let file = "";
+  let buffer = "";
+  let lastFlush = 0;
+
+  function flush(force = false) {
+    if (!buffer) return;
+    const now = Date.now();
+    if (!force && buffer.length < 220 && now - lastFlush < 90) return;
+    emit({ type: "code", text: buffer, file });
+    buffer = "";
+    lastFlush = now;
+  }
+
+  return {
+    start(nextFile: string) {
+      flush(true);
+      file = nextFile;
+      buffer = "";
+      lastFlush = 0;
+      emit({ type: "code", text: "", file, reset: true });
+    },
+    token(delta: string) {
+      if (!delta) return;
+      buffer += delta;
+      flush();
+    },
+    end() {
+      flush(true);
+    }
+  };
 }
 
 function continuationPrompt(tail: string, kind: "html" | "js" | "css", fileName: string): string {
@@ -254,6 +291,8 @@ function continuationPrompt(tail: string, kind: "html" | "js" | "css", fileName:
 export async function runWebBuildMission(options: WebBuildOptions): Promise<VerifiedMissionResult> {
   const goal = options.goal.trim();
   const emit = (event: WebBuildEvent) => { try { options.onEvent?.(event); } catch { /* noop */ } };
+  const codeStream = createCodeStream(emit);
+  const elapsed = (startedAt: number) => `${((Date.now() - startedAt) / 1000).toFixed(1)}s`;
   const maxTokens = options.maxTokens ?? HIGH_TOKENS;
   const steps: MissionStep[] = [];
   let stepCount = 0;
@@ -285,8 +324,13 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
 
   let html = "";
   try {
-    const first = await generateRobust(options.ai, builderPrompt, BUILDER_SYSTEM, maxTokens);
+    codeStream.start("index.html");
+    const startedAt = Date.now();
+    const first = await generateRobust(
+      options.ai, builderPrompt, BUILDER_SYSTEM, maxTokens, codeStream.token
+    );
     html = extractHtmlDocument(first);
+    emit({ type: "thought", text: `index.html recebido em ${elapsed(startedAt)} (${first.length} chars).` });
     record("generate index.html", `resposta inicial (${first.length} chars), HTML extraído: ${html.length} chars`);
 
     for (let continuation = 0;
@@ -298,7 +342,8 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
         options.ai,
         continuationPrompt(html.slice(-TAIL_CHARS), "html", "index.html"),
         BUILDER_SYSTEM,
-        maxTokens
+        maxTokens,
+        codeStream.token
       );
       const piece = extractContinuationCode(answer);
       const before = html.length;
@@ -306,7 +351,9 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
       record(`continue index.html #${continuation + 1}`, `+${html.length - before} chars`);
       if (html.length - before < 8) break; // modelo não acrescentou nada novo
     }
+    codeStream.end();
   } catch (error) {
+    codeStream.end();
     const message = error instanceof Error ? error.message : String(error);
     record("generate index.html", "falha na IA", message);
     return fail(`Falha ao gerar o jogo/app: ${message}`, [message]);
@@ -351,7 +398,11 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
           "",
           `Pedido original: ${goal}`
         ].join("\n");
-        let code = extractContinuationCode(await generateRobust(options.ai, prompt, ASSET_SYSTEM, maxTokens));
+        codeStream.start(path);
+        const startedAt = Date.now();
+        let code = extractContinuationCode(
+          await generateRobust(options.ai, prompt, ASSET_SYSTEM, maxTokens, codeStream.token)
+        );
         record(`generate ${path}`, `conteúdo inicial (${code.length} chars)`);
 
         for (let i = 0; i < MAX_ASSET_CONTINUATIONS; i++) {
@@ -361,15 +412,19 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
             options.ai,
             continuationPrompt(code.slice(-TAIL_CHARS), kind, path),
             ASSET_SYSTEM,
-            maxTokens
+            maxTokens,
+            codeStream.token
           );
           const before = code.length;
           code = mergeCodeContinuation(code, extractContinuationCode(answer));
           record(`continue ${path} #${i + 1}`, `+${code.length - before} chars`);
           if (code.length - before < 8) break;
         }
+        codeStream.end();
+        emit({ type: "thought", text: `${path} gerado em ${elapsed(startedAt)} (${code.length} chars).` });
         if (code.trim()) await writeFile(path, code);
       } catch (error) {
+        codeStream.end();
         const message = error instanceof Error ? error.message : String(error);
         record(`generate ${path}`, "falha ao gerar asset", message);
       }
@@ -419,9 +474,13 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
           : "Devolva o arquivo COMPLETO corrigido, do início ao fim."
       ].join("\n");
       try {
-        const answer = await generateRobust(options.ai, prompt, REPAIR_SYSTEM, maxTokens);
+        codeStream.start(path);
+        const repairStartedAt = Date.now();
+        const answer = await generateRobust(
+          options.ai, prompt, REPAIR_SYSTEM, maxTokens, codeStream.token
+        );
         let repaired = isHtml ? extractHtmlDocument(answer) : extractContinuationCode(answer);
-        if (!repaired) continue;
+        if (!repaired) { codeStream.end(); continue; }
 
         // Reparo de HTML também pode ter sido cortado.
         if (isHtml) {
@@ -430,19 +489,23 @@ export async function runWebBuildMission(options: WebBuildOptions): Promise<Veri
               options.ai,
               continuationPrompt(repaired.slice(-TAIL_CHARS), "html", path),
               REPAIR_SYSTEM,
-              maxTokens
+              maxTokens,
+              codeStream.token
             );
             const before = repaired.length;
             repaired = mergeCodeContinuation(repaired, extractContinuationCode(cont));
             if (repaired.length - before < 8) break;
           }
         }
+        codeStream.end();
+        emit({ type: "thought", text: `Reparo de ${path} concluído em ${elapsed(repairStartedAt)}.` });
         if (repaired.trim().length > current.length * 0.5) {
           await writeFile(path, repaired);
           if (isHtml) html = repaired;
           record(`repair ${path}`, `arquivo reescrito (${repaired.length} chars)`);
         }
       } catch (error) {
+        codeStream.end();
         const message = error instanceof Error ? error.message : String(error);
         record(`repair ${path}`, "falha no reparo", message);
       }

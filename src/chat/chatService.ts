@@ -639,13 +639,24 @@ export async function runChatTurn(
       // rejeitam max_tokens alto; reduzimos uma vez em vez de abortar.
       const generateMissionAi = async (
         prompt: string,
-        missionOptions?: { role?: "plan" | "coder"; systemPrompt?: string; maxTokens?: number }
+        missionOptions?: {
+          role?: "plan" | "coder";
+          systemPrompt?: string;
+          maxTokens?: number;
+          onToken?: (delta: string) => void;
+        }
       ) => {
         const role = missionOptions?.role ?? "coder";
         const history = options.history.map(({ role: messageRole, content }) => ({ role: messageRole, content }));
         const call = (maxTokens?: number) => generateForRole(
           core ?? getAiCore(), settings, role, prompt,
-          { history, signal: options.signal, maxTokens, systemPrompt: missionOptions?.systemPrompt }
+          {
+            history,
+            signal: options.signal,
+            maxTokens,
+            systemPrompt: missionOptions?.systemPrompt,
+            onToken: missionOptions?.onToken
+          }
         );
         try {
           return await call(missionOptions?.maxTokens);
@@ -807,8 +818,10 @@ export async function runChatTurn(
             workspace: missionWorkspace,
             shouldStop: () => options.signal?.aborted === true,
             onEvent: event => {
+              // Tokens de código vão direto para o painel ao vivo da UI;
+              // não entram no log compactado da missão.
               options.onProgress?.(event);
-              missionEvents.push(event);
+              if (event.type !== "code") missionEvents.push(event);
             },
             ai: { generate: (prompt, missionOptions) => generateMissionAi(prompt, missionOptions) }
           });

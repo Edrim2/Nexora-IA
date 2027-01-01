@@ -188,6 +188,42 @@ test("runWebBuildMission repara erro de sintaxe no script inline", async () => {
   assert.match(result.files[0].content, /function broken\(x\)/);
 });
 
+test("runWebBuildMission transmite o código gerado em eventos code ao vivo", async () => {
+  const { workspace } = fakeWorkspace();
+  const codeEvents: Array<{ file?: string; reset?: boolean; text: string }> = [];
+
+  const ai: WebBuildAi = {
+    async generate(prompt, options) {
+      if (prompt.includes("Pedido do usuário")) {
+        options?.onToken?.("<!doctype html><html><body><script>");
+        options?.onToken?.("function ok() { return 1; }</script></body></html>");
+        return "```html\n" + CHESS_HTML + "\n```";
+      }
+      return "OK";
+    }
+  };
+
+  const result = await runWebBuildMission({
+    goal: "Crie um jogo da velha em HTML",
+    ai,
+    workspace,
+    onEvent: event => {
+      if (event.type === "code") {
+        codeEvents.push({ file: event.file, reset: event.reset, text: event.text });
+      }
+    }
+  });
+
+  assert.equal(result.ok, true, result.issues.join(" | "));
+  assert.ok(codeEvents.length >= 2, "deve emitir reset e pelo menos um delta");
+  const start = codeEvents[0];
+  assert.equal(start.reset, true);
+  assert.equal(start.file, "index.html");
+  const streamed = codeEvents.map(event => event.text).join("");
+  assert.match(streamed, /<!doctype html>/i);
+  assert.match(streamed, /function ok/);
+});
+
 test("runWebBuildMission devolve falha honesta quando a IA quebra", async () => {
   const { workspace } = fakeWorkspace();
   const ai = scriptedAi(() => { throw new Error("network down"); });

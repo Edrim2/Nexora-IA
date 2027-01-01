@@ -36,9 +36,13 @@ export interface MissionRepo {
 }
 
 export interface MissionEvent {
-  type: "plan" | "thought" | "command" | "output" | "error" | "done";
+  type: "plan" | "thought" | "command" | "output" | "error" | "done" | "code";
   text: string;
   step?: number;
+  /** Eventos type === "code": arquivo cujo código está sendo transmitido. */
+  file?: string;
+  /** Eventos type === "code": true indica início/troca de arquivo (text pode ser vazio). */
+  reset?: boolean;
 }
 
 export interface MissionResume {
