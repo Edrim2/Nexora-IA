@@ -1,0 +1,105 @@
+name: Build NEXORA AI Tauri Lite (Windows)
+
+on:
+  workflow_dispatch:
+
+  push:
+    branches:
+      - feature/nexora-desktop-electron
+    tags:
+      - "V*"
+    paths:
+      - "src-tauri/**"
+      - "src/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "version.json"
+      - ".github/workflows/desktop-tauri.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-tauri-windows:
+    name: Build Tauri Lite Windows EXE
+    runs-on: windows-latest
+    timeout-minutes: 70
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+
+      - name: Cache Cargo
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build web application
+        run: npm run build
+
+      - name: Build Tauri app
+        run: npm run tauri build
+
+      - name: Locate and rename installer
+        id: pkg
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          mkdir -p release
+          SETUP="$(ls src-tauri/target/release/bundle/nsis/*-setup.exe | head -1)"
+          echo "Setup encontrado: $SETUP"
+          cp "$SETUP" "release/Nexora-IA-${VERSION}-tauri-setup.exe"
+          cd release
+          sha256sum *.exe > SHA256SUMS-tauri-windows.txt
+          cat SHA256SUMS-tauri-windows.txt
+          ls -lh
+
+      - name: Upload Tauri artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NEXORA-AI-Tauri-Windows
+          path: |
+            release/*-tauri-setup.exe
+            release/SHA256SUMS-tauri-windows.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Attach Tauri EXE to GitHub release (tag only)
+        if: ${{ github.ref_type == 'tag' }}
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${GITHUB_REF_NAME}"
+          NOTES="$(node -e "const v=require('./version.json'); process.stdout.write(String(v.notes || ''))")"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
+          fi
+          for attempt in $(seq 1 20); do
+            if gh release upload "$TAG" release/*-tauri-setup.exe release/SHA256SUMS-tauri-windows.txt --repo "$GITHUB_REPOSITORY" --clobber; then
+              exit 0
+            fi
+            sleep 3
+          done
+          echo "Não foi possível anexar o EXE Tauri à release $TAG." >&2
+          exit 1

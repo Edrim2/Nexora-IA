@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "Capacidades mínimas do NEXORA AI Lite (o app é web; não usa IPC próprio).",
+  "windows": ["main"],
+  "permissions": ["core:default", "opener:default"]
+}

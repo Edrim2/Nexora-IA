@@ -180,3 +180,8 @@ server/dist-node/
 
 # UI smoke bundle
 scripts/ui-smoke/dist/
+
+# Tauri (Rust)
+src-tauri/target/
+src-tauri/gen/schemas/
+dist-lite/

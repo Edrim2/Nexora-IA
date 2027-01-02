@@ -12,6 +12,7 @@ on:
       - "src/**"
       - "index.html"
       - "vite.config.ts"
+      - "vite.config.lite.ts"
       - "package.json"
       - "package-lock.json"
       - "version.json"
@@ -41,21 +42,28 @@ jobs:
 
       - run: npm run build
 
+      - name: Build Lite (HTML único autocontido)
+        run: npm run build:lite
+
       # O artefato é a pasta dist/ (assets relativos graças ao base './' do Vite):
       # dá pra hospedar em qualquer servidor estático, sem etapa extra.
       - uses: actions/upload-artifact@v4
         with:
           name: Nexora-AI-Web-v${{ steps.version.outputs.version }}
-          path: dist
+          path: |
+            dist
+            dist-lite/index.html
           if-no-files-found: error
           retention-days: 30
 
-      - name: Package web zip + checksum
+      - name: Package web zip + Lite HTML + checksum
         run: |
           set -euo pipefail
           mkdir -p release
           (cd dist && zip -rq "../release/Nexora-AI-${{ steps.version.outputs.version }}-web.zip" .)
-          (cd release && sha256sum *.zip > SHA256SUMS-web.txt && cat SHA256SUMS-web.txt)
+          cp dist-lite/index.html "release/Nexora-AI-${{ steps.version.outputs.version }}-lite.html"
+          (cd release && sha256sum *.zip *.html > SHA256SUMS-web.txt && cat SHA256SUMS-web.txt)
+          ls -lh release
 
       - name: Attach web build to GitHub release (tag only)
         if: ${{ github.ref_type == 'tag' }}
@@ -71,10 +79,10 @@ jobs:
               --title "NEXORA AI $TAG" --notes "$NOTES" --target "$GITHUB_SHA" >/dev/null 2>&1 || true
           fi
           for attempt in $(seq 1 20); do
-            if gh release upload "$TAG" release/*.zip release/SHA256SUMS-web.txt --repo "$GITHUB_REPOSITORY" --clobber; then
+            if gh release upload "$TAG" release/*.zip release/*.html release/SHA256SUMS-web.txt --repo "$GITHUB_REPOSITORY" --clobber; then
               exit 0
             fi
             sleep 3
           done
-          echo "Não foi possível anexar o build web à release $TAG." >&2
+          echo "Não foi possível anexar o build web/lite à release $TAG." >&2
           exit 1
