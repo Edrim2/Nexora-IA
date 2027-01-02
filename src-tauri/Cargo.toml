@@ -1,6 +1,6 @@
 [package]
 name = "nexora-ai-lite"
-version = "1.0.60"
+version = "1.0.61"
 description = "NEXORA AI Lite — shell Tauri leve"
 authors = ["Edrim2"]
 edition = "2021"
