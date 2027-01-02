@@ -24,7 +24,7 @@
     "windows": {
       "nsis": {
         "installMode": "currentUser",
-        "languages": ["PortugueseBrazilian", "English"]
+        "languages": ["PortugueseBR", "English"]
       }
     }
   }

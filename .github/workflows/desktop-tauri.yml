@@ -55,7 +55,25 @@ jobs:
         run: npm run build
 
       - name: Build Tauri app
-        run: npm run tauri build
+        id: tauri-build
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run tauri build 2>&1 | tee tauri-build.log
+
+      # Os logs completos do Actions exigem token; publicamos o fim do log
+      # como anotações do check (legíveis via API pública) para diagnosticar.
+      - name: Publish build errors as annotations
+        if: failure() && steps.tauri-build.outcome == 'failure'
+        shell: bash
+        run: |
+          if [ -f tauri-build.log ]; then
+            grep -nE "error|Error|ERROR|failed|panic|-->|warning: unused" tauri-build.log | tail -n 35 | cut -c1-300 | while IFS= read -r line; do
+              escaped="${line//%/%25}"
+              escaped="${escaped//$'\r'/ }"
+              echo "::error title=tauri-log::${escaped}"
+            done
+          fi
 
       - name: Locate and rename installer
         id: pkg

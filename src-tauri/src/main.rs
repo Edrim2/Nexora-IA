@@ -14,7 +14,8 @@ fn main() {
         .setup(|app| {
             let handle = app.handle().clone();
 
-            let _window = WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
+            // on_navigation é do BUILDER (não da janela depois de pronta).
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::default())
                 .title("NEXORA AI Lite")
                 .inner_size(1200.0, 800.0)
                 .min_inner_size(960.0, 640.0)
